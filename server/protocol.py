@@ -1021,9 +1021,21 @@ def encode_mission_state(mission_id: int, progress: int, state: int) -> bytes:
     return _enc.encode_object({0: mission_id, 1: progress, 2: state})
 
 
-def encode_item_stack(item_id: int, count: int) -> bytes:
-    """Backpack element: {item_id(0), count(1)}."""
-    return _enc.encode_object({0: item_id, 1: count})
+def encode_item_stack(item_id: int, count: int, index_id: int = 0,
+                      quality: int = 0) -> bytes:
+    """Backpack map element: SprotoType.gameitem {indexId(0) int,
+    itemId(1) STRING, stack(5) int, quality(6) int}.
+
+    The client's sync_backpack_item handler reads `gameitems` as a
+    map<indexId, gameitem> and keys it by gameitem.indexId, so indexId must be
+    the stable per-row items.id. itemId is a STRING (GetItemByIndexId/itemId).
+    """
+    return _enc.encode_object({
+        0: int(index_id),
+        1: str(item_id),
+        5: int(count),
+        6: int(quality),
+    })
 
 
 def encode_reward_item(item_id, count: int, quality: int = 0) -> bytes:

@@ -315,7 +315,7 @@ class Database:
     # -- items / backpack -----------------------------------------------
     def list_items(self, char_id: int):
         return self._conn.execute(
-            "SELECT item_id, count FROM items WHERE char_id = ? ORDER BY item_id",
+            "SELECT id, item_id, count FROM items WHERE char_id = ? ORDER BY item_id",
             (char_id,),
         ).fetchall()
 

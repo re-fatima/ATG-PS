@@ -452,6 +452,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
         # Without this push those buttons stay hidden even at level 80.
         s.push(P.SYNC_COMMON_DATA, {0: int(time.time()), 1: 0, 2: 0, 3: 10000})
+        # populate the EQUIP_BACKPACK container (the Bag) with the character's
+        # items; without this the bag is empty at spawn.
+        self._sync_backpack(s, wp.char_id)
         # Only characters that already finished the download get start_enter_game
         # here: it sets PlayerData.IsFinishDownload=true (closing the download
         # panel) and refreshes the function buttons. New characters must see the
@@ -742,7 +745,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
 
     def _sync_backpack(self, s: Session, char_id: int) -> None:
         rows = self.server.db.list_items(char_id)
-        blobs = [P.encode_item_stack(r["item_id"], r["count"]) for r in rows]
+        blobs = [P.encode_item_stack(r["item_id"], r["count"], r["id"])
+                 for r in rows]
         s.push(P.SYNC_BACKPACK_ITEM, {0: sproto.encode_object_array(blobs)})
 
     def _check_auto_complete(self, s: Session, char_id: int,
