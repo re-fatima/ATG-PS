@@ -51,7 +51,8 @@ class PvpHandlersMixin:
         if row is None:
             s.respond(msg, {0: 1})
             return
-        copy_id = msg.body.get(0)
+        # mapInfoId is a STRING on the wire (SprotoType.enter_copy_scene)
+        copy_id = self._int(msg.body.get(0))
         cdef = economy.COPY_SCENES.get(copy_id)
         if cdef is None:
             s.respond(msg, {0: 2})   # unknown copy scene
@@ -86,15 +87,17 @@ class PvpHandlersMixin:
     async def h_single_copy_scene_npc_die(self, s: Session, msg) -> None:
         """Client-confirmed NPC kill inside a copy scene (tag 127).
 
-        body {npc_id(0)}; pays half the open-world kill payout per kill and
-        advances to the next wave when the current one is cleared.
+        body {characterId(0), npcdataid(1 STRING), pos_x(2), pos_z(3),
+        type(4)}; pays half the open-world kill payout per kill and advances
+        to the next wave when the current one is cleared.
         """
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        npc_id = msg.body.get(0)
+        # single_copy_scene_npc_die {characterId(0), npcdataid(1 STRING), ...}
+        npc_id = self._int(msg.body.get(1))
         state = self._copy_state(s)
         if state is None or npc_id not in state["npc_ids"]:
             s.respond(msg, {0: 2})
@@ -255,13 +258,30 @@ class PvpHandlersMixin:
         log.info("%s teleported %s -> 1", row["name"], old_map)
 
     async def h_update_player_map_info(self, s: Session, msg) -> None:
+        """Answer with a player's current map.
+
+        request {characterId(0)}; response: state(0), mapid(1 STRING),
+        pos(2 position object).
+        """
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        map_id = str(msg.body.get(0, economy.MAIN_CITY_MAP))
-        line = msg.body.get(1, 0)
-        s.respond(msg, {0: map_id, 1: line})
+        char_id = self._int(msg.body.get(0), row["id"])
+        if char_id == row["id"]:
+            wp = s.world_player
+        else:
+            wp = self.server.world.get_player_anywhere(char_id)
+        if wp is not None:
+            map_id = wp.map_id
+            pos = wp.pos
+        else:
+            tbl = self.server.db.get_character(char_id)
+            map_id = tbl["map_id"] if tbl and tbl["map_id"] \
+                else economy.MAIN_CITY_MAP
+            pos = {"x": 0, "y": 0, "z": 0, "o": 0}
+        s.respond(msg, {0: 0, 1: str(map_id),
+                        2: P.encode_position(**pos)})
 
     # ------------------------------------------------------------------
     # rank pvp (tianTi ladder)
@@ -564,6 +584,20 @@ class PvpHandlersMixin:
         db.add_currency(char_id, economy.CURRENCY_GOLD, pool)
         db.set_progress(char_id, "slot_pool", 0)
         s.respond(msg, {0: pool})
+
+    async def h_request_slot_reward(self, s: Session, msg) -> None:
+        """Ack a per-win slot reward claim.
+
+        request {uuid(0 STRING)}. The actual win payout is granted at spin
+        time (h_spin_slot credits gold directly), so there is no pending
+        per-uuid item queue to drain here — acknowledge the claim so the
+        client's wait box closes instead of timing out.
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        s.respond(msg, {0: 0})
 
     # ------------------------------------------------------------------
     # misc client progress

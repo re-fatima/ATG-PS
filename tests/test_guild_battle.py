@@ -73,7 +73,7 @@ async def test_real_cars_in_car_shop(server):
     c, char_id = await login_and_pick(game_port, "CarFan")
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
     # Thunder (goods 902 -> CarData 1002)
-    resp = await c.rpc(P.BUY_CAR_SHOP, {0: 902})
+    resp = await c.rpc(P.BUY_CAR_SHOP, {0: "902"})
     assert resp.body[0] == 0
     assert srv.db.get_character(char_id)["car_id"] == 1002
     # all 7 shop cars are real CarData vehicles (1008 is the variant model)
@@ -92,15 +92,16 @@ async def test_guild_battle_full_flow(server):
                                    account=fresh_account(srv))
     for client, name, cid in ((a, "RedGang", a_id), (b, "BlueGang", b_id)):
         await client.rpc(P.GUILD_CREATE, {0: name})
-    # leader signs up fighters (self); names go as a string array blob
+    # leader signs up fighters (self); the client sends member characterIds
+    # as an integer-array blob (SprotoType.set_guild_battle_member field 0)
     resp = await a.rpc(P.SET_GUILD_BATTLE_MEMBER,
-                       {0: sproto.encode_string_array(["WarChief"])})
+                       {0: sproto.encode_integer_array([a_id])})
     assert resp.body[0] == 0
     resp = await a.rpc(P.REQ_GUILD_BATTLE_MEMBER, {})
     names = [sproto.decode_typed(e, {0: "s"})[0]
              if isinstance(e, (bytes, bytearray)) else e[0]
              for e in resp.body[0]]
-    assert names == ["WarChief"]
+    assert names == [str(a_id)]
     # battle info: next round time + duration + max members
     resp = await a.rpc(P.REQ_GUILD_BATTLE_INFO, {})
     assert resp.body[1] > 0

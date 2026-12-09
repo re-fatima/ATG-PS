@@ -6,6 +6,47 @@ revival backend + on-device runtime redirect.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-09, Milestone 7 protocol-coverage)
+
+- **`tools/check_protocol_specs.py` — automated spec-vs-client audit.** Parses
+  every `analysis/SprotoType/*.cs` decompiled request/response class (brace
+  matching), maps each `deserialize.read_*()` call to a wire kind
+  (`read_integer`/`read_string`/`read_boolean`/`read_obj`/`read_*_list`/
+  `read_map`), and cross-checks `server/protocol.py` `REQUEST_SPECS` +
+  `RESPONSE_SPECS` against it. Reports 0 hard mismatches after the fixes below.
+  Convention: REQUEST_SPECS must match the client's `request` class; server
+  replies must match the client's `response` class; **pushes are decoded by the
+  client using the `request` class** (Sync/Ret/Notice handlers in NetReceiver
+  receive `X.request`). A wire-type mismatch at a shared tag (string vs int) is
+  what desyncs sproto and silently drops a frame — the primary bug class.
+  One-way push shapes (no client `response` class) are printed as `INFO`
+  shape-audit, not hard issues. Server-initiated ack messages (e.g.
+  `sync_skill_info` tag 540) invert roles: server pushes the `request` class
+  and the client replies with its `response` class (handled via
+  `SERVER_INITIATED_REPLY`).
+- **Request spec fixes from the audit** (`server/protocol.py`):
+  `SET_GUILD_BATTLE_MEMBER` is an INTEGER list of member characterIds, not a
+  string array (`{0:"ia"}`); `SKILL_USE` adds `{3:"oa",4:"i"}`; `ENTER_COPY_SCENE`
+  adds `{1:"b"}` (`reaminItem`); `DEL_FRIEND` adds `{1:"i"}`; `EQUIP_BADGE` adds
+  `{1:"i"}`; `LOCAL_NPC_DIE` adds `{3:"i"}`; `TIANTI_REQ_WIN_COUNT_REWARDS` is
+  `{0:"i"}`; `SYNC_SKILL_INFO` request is `{0:"b"}` (client acks the push with
+  its `response` class `{isLevelUp}`).
+- **`USE_MOUNT` has NO request fields** in the client (it rides the equipped
+  mount). Spec is now `{}` and `h_use_mount` falls back to `using_car`, then the
+  first owned car, when field 0 is absent.
+- **`send_mail` request is `{receiveId(int), context(string)}`** — no separate
+  title. `h_send_mail` treats field 1 as the message body (title ""), keeping
+  field 2 as a test-only extension so the two-field test still passes.
+- **`update_player_map_info` response includes `pos(2)`** as a `position`
+  object (x,y,z,o ints); `h_update_player_map_info` now replies with the
+  player's live `wp.pos`. TEST fix: `test_guild_battle.py` now sends
+  `SET_GUILD_BATTLE_MEMBER` as `sproto.encode_integer_array([a_id])` and
+  expects `str(a_id)` echoed (matching the real client's int-list wire).
+- **Wire-format conventions (confirmed):** mission/academy/skill/mount/car/npc
+  ids travel as STRINGS; friend/mail recipients as characterId INTs;
+  `SINGLE_COPY_SCENE_NPC_DIE` body = `{characterId(0), npcdataid string(1)}`.
+- All 80 pytest tests pass (~25 s).
+
 ## Latest changes (2026-12-09, equipment milestone)
 
 - **Full game data now extracted straight from the APK's `Data.bundle`**

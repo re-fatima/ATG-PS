@@ -302,8 +302,15 @@ async def test_full_login_flow(server):
     assert resp.body[1] > 0
 
     # --- second player joins the same map; movement must broadcast ---
+    # A second SIMULTANEOUS player needs its own account: character_create
+    # reuses the account's existing character (the v235 client re-enters the
+    # create flow on relaunch, so re-creating would re-roll the outfit).
+    acct2_id, acct2_key = srv.db.create_account()
     g2 = await _connect(game_port)
-    resp = await g2.rpc(P.LOGIN, {0: session_id, 1: account_id})
+    resp = await g2.rpc(P.VERFIY,
+                        {0: str(acct2_id), 1: acct2_key, 2: "14119"})
+    session2 = resp.body[1]
+    resp = await g2.rpc(P.LOGIN, {0: session2, 1: str(acct2_id)})
     general2 = sproto.encode_object({0: "SecondGangster", 2: 1})
     resp = await g2.rpc(P.CHARACTER_CREATE, {0: general2})
     char_id2 = sproto.decode_typed(sproto.as_bytes(resp.body[0]),

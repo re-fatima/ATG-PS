@@ -93,7 +93,8 @@ async def test_survive_run_full_flow(server):
 
     # kill the wave
     for npc_id in npc_ids:
-        resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE, {0: npc_id})
+        resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE, {0: char_id,
+                                                  1: str(npc_id)})
         assert resp.body[0] == 0
 
     # finish at wave 3 -> scaled reward + best recorded

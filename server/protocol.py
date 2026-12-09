@@ -655,7 +655,7 @@ def parse_frame(payload: bytes, response: bool = False,
 REQUEST_SPECS = {
     VISITOR: {},
     VERFIY: {0: "s", 1: "s", 2: "s"},
-    SET_GUILD_BATTLE_MEMBER: {0: "sa"},
+    SET_GUILD_BATTLE_MEMBER: {0: "ia"},   # list of member characterIds
     LOGIN: {0: "i", 1: "s", 2: "i", 3: "s", 4: "s", 5: "i", 6: "i"},
     CHARACTER_CREATE: {0: "o"},
     CHARACTER_PICK: {0: "i"},
@@ -663,92 +663,96 @@ REQUEST_SPECS = {
     MOVE: {0: "o", 1: "b", 2: "i", 3: "i"},
     CHAT: {0: "i", 1: "s", 2: "s", 3: "i", 4: "i", 5: "ia", 6: "sa"},
     HEART_BEAT: {0: "i", 1: "i"},
-    # provisional (no decompiled SprotoType survived for these):
-    ACCEPT_MISSION: {0: "i"},
-    COMPLETE_MISSION: {0: "i"},
-    ABANDON_MISSION: {0: "i"},
+    # Field types verified against the decompiled SprotoType classes in
+    # analysis/SprotoType/<name>.cs (mission/goods/skill ids are STRINGS on
+    # the wire; friend/mail/guild targets are character ids, not names).
+    ACCEPT_MISSION: {0: "s", 1: "s"},      # missionId(string), onlineId(string)
+    COMPLETE_MISSION: {0: "s", 1: "i"},    # missionId(string), parm
+    ABANDON_MISSION: {0: "s", 1: "i"},     # missionId(string), parm
     USE_ITEM: {0: "i", 1: "i", 2: "i"},
-    SELL_ITEM: {0: "i", 1: "i"},
-    ASK_SHOP_LIST: {0: "i"},
-    BUY_SHOP_ITEM: {0: "i", 1: "i"},
+    SELL_ITEM: {0: "i", 1: "i", 2: "i"},
+    ASK_SHOP_LIST: {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i"},
+    BUY_SHOP_ITEM: {0: "s", 1: "i", 2: "i"},   # ID(string goods id), count, type
     # inventory / equipment (provisional)
-    EQUIP_ITEM: {0: "i"},          # bag item indexId
+    EQUIP_ITEM: {0: "i", 1: "b"},          # bag item indexId, inherit(bool)
     UNEQUIP_ITEM: {0: "i"},        # worn item indexId (10000+slot)
-    EQUIP_BADGE: {0: "i"},         # bag badge indexId
+    EQUIP_BADGE: {0: "i", 1: "i"},   # bag badge indexId, pos
     UNEQUIP_BADGE: {0: "i"},       # worn badge indexId
     EQUIP_FASHION_ITEM: {0: "i"},  # bag fashion indexId
     UNEQUIP_FASHION_ITEM: {0: "i"},
     EQUIP_APPRAISE: {0: "i"},      # bag item indexId to appraise
-    OPEN_ITEM_PACKAGE: {0: "i"},   # item id of the package
+    OPEN_ITEM_PACKAGE: {0: "i", 1: "i", 2: "i"},   # indexId, indexId2, count
     PUT_ITEM_STORAGEPACK: {0: "i", 1: "i"},   # item id, count
     TAKE_ITEM_STORAGEPACK: {0: "i", 1: "i"},  # item id, count
     REQUEST_RANDOM_NAME: {0: "i"},  # sex
     CHANGE_ITEM_STATE: {0: "i", 1: "i"},
-    SKILL_USE: {0: "i", 1: "i"},   # skill id, target id
+    SKILL_USE: {0: "i", 1: "s", 2: "b", 3: "oa", 4: "i"},
     ACCEPT_DAMGE: {0: "oa"},   # damges: object array of acceptdamge
-    LOCAL_NPC_DIE: {0: "i"},       # npc id
-    ATTACK_LOCAL_NPC: {0: "i", 1: "i"},      # npc id, skill id
-    RELIFE_PLAYER: {},
+    LOCAL_NPC_DIE: {0: "s", 1: "i", 2: "i", 3: "i"},  # npcid, x, z, type
+    ATTACK_LOCAL_NPC: {0: "i", 1: "s"},   # npc id, skillId(string)
+    RELIFE_PLAYER: {0: "b"},              # isInplace(bool)
+    # client acks the skill_info push with sync_skill_info.response {isLevelUp}
+    SYNC_SKILL_INFO: {0: "b"},
     # guilds (provisional)
-    GUILD_CREATE: {0: "s"},                        # name
+    GUILD_CREATE: {0: "s", 1: "i", 2: "s", 3: "i"},  # name, icon, notice, cost
     GUILD_JOIN: {0: "i"},                          # guild id
-    GUILD_LEAVE: {},
-    GUILD_KICK: {0: "s"},                          # member name
-    GUILD_JOB_CHANGE: {0: "s", 1: "i"},           # member name, job
-    GUILD_APPROVE_RESVERVE: {0: "s", 1: "i"},     # name, approve(1)/deny(0)
-    REQ_GUILD_NOTICE: {},
-    GUILD_DONATE: {0: "i"},                        # gold amount
-    SEARCH_GUILD: {0: "s"},                        # name substring
+    GUILD_LEAVE: {0: "i", 1: "i"},                 # characterId, isCancel
+    GUILD_KICK: {0: "i"},                          # member characterId
+    GUILD_JOB_CHANGE: {0: "i", 1: "i"},           # member id, job
+    GUILD_APPROVE_RESVERVE: {0: "i", 1: "i"},     # char id, approve(1)/deny(0)
+    REQ_GUILD_NOTICE: {0: "s"},                    # notice text
+    GUILD_DONATE: {0: "s"},                        # amount (string)
+    SEARCH_GUILD: {0: "s", 1: "i", 2: "i"},        # name, guildId, rank
     # friends (provisional)
-    ADD_FRIEND: {0: "s"},          # character name
-    DEL_FRIEND: {0: "s"},
-    ASK_CHARACTER_INFO: {0: "s"},
+    ADD_FRIEND: {0: "i", 1: "i"},          # characterId, type
+    DEL_FRIEND: {0: "i", 1: "i"},          # characterId, type
+    ASK_CHARACTER_INFO: {0: "i"},          # characterId
     # mail (provisional)
-    SEND_MAIL: {0: "s", 1: "s", 2: "s"},   # to, title, body
+    SEND_MAIL: {0: "i", 1: "s", 2: "s"},   # receiveId(int), title, body
     MAIL_OPERATION: {0: "i", 1: "i"},       # mail id, op (0 read, 1 collect, 2 delete)
     # daily / sign-in
     REQUEST_DAILY_MISSION: {},
-    SIGN_WEEK: {},
-    SIGN_30_DAY: {},
+    SIGN_WEEK: {0: "i"},
+    SIGN_30_DAY: {0: "i"},
     # mounts
     REQUEST_MOUNT_INFO: {},
-    MOUNT_EQUIP: {0: "i"},
-    MOUNT_UNEQUIP: {},
-    USE_MOUNT: {0: "i"},
+    MOUNT_EQUIP: {0: "s"},         # mount ID (string)
+    MOUNT_UNEQUIP: {0: "s"},       # mount ID (string)
+    USE_MOUNT: {},                 # no fields: ride the equipped mount
     UNUSE_MOUNT: {},
-    BUY_CAR_SHOP: {0: "i"},        # car goods id
+    BUY_CAR_SHOP: {0: "s"},        # mountId (string)
     # copy scenes / dungeons (provisional)
-    ENTER_COPY_SCENE: {0: "i"},                 # copy scene id
+    ENTER_COPY_SCENE: {0: "s", 1: "b"},        # mapInfoId(string), reaminItem
     LEAVE_COPY_SCENE: {},
-    SINGLE_COPY_SCENE_NPC_DIE: {0: "i"},        # npc id
+    SINGLE_COPY_SCENE_NPC_DIE: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i"},
     ASK_COPYSCENES_INFO: {},
     ENTER_NEW_MAP: {0: "s"},                    # map id
     CHANGE_SCENE_LINE: {0: "i"},
     REQUEST_LINE_STATE: {0: "s"},
-    ENTER_TELEPORT_POINT: {0: "i"},
-    GATHER_OTHER_PLAYER: {0: "s"},
-    UPDATE_PLAYER_MAP_INFO: {0: "s", 1: "i"},
+    ENTER_TELEPORT_POINT: {0: "i", 1: "i", 2: "i", 3: "i"},  # x, y, z, index
+    GATHER_OTHER_PLAYER: {0: "i"},              # characterId (unsupported)
+    UPDATE_PLAYER_MAP_INFO: {0: "i"},           # characterId
     # rank pvp (provisional)
     REQUEST_RANDOM_RANK_PVP_OPPONENT: {},
     RANK_PVP_PLAYER_ATTACK: {0: "i", 1: "i"},   # damage, opponent hp
     RANK_PVP_OTHER_PLAYER_DIE: {},
     REQUEST_RANK_PVP_DATA: {},
     REQUEST_RANK_PVP_HISTORY: {},
-    TIANTI_REQ_WIN_COUNT_REWARDS: {},
+    TIANTI_REQ_WIN_COUNT_REWARDS: {0: "i"},   # index
     # tower (provisional)
     REQUEST_TOWER_COPY_INFO: {},
-    ENTER_TOWER_COPY_INFO: {},
+    ENTER_TOWER_COPY_INFO: {0: "i"},
     CONTINUE_TOWER_COPY: {},
-    GRANT_TOWER_REWARD: {},
+    GRANT_TOWER_REWARD: {0: "i", 1: "i"},
     TOWER_RESET: {},
-    TOWER_WIPE_OUT: {},
+    TOWER_WIPE_OUT: {0: "i"},
     # slot machine
     REQUEST_SLOT_INFO: {},
-    SPIN_SLOT: {},
+    SPIN_SLOT: {0: "s"},           # slot ID (string)
     REQUEST_SLOT_SUM_REWARD: {},
-    REQUEST_SLOT_REWARD: {0: "i"},
+    REQUEST_SLOT_REWARD: {0: "s"},   # slot win uuid (string)
     # misc
-    TUTORIAL_FINISH: {},
+    TUTORIAL_FINISH: {0: "i"},
     UNLOCK_FUNCTION_COMPLETE: {0: "s", 1: "i"},  # function id string + flag
     RE_NAME: {0: "s"},
     CHANGE_SHOW_TYPE: {0: "i"},
@@ -799,7 +803,7 @@ RESPONSE_SPECS = {
     SYNC_BADGEPACK_ITEM: {0: "oa"},
     SYNC_FASHION_BACKPACK_ITEM: {0: "oa"},
     SYNC_ITEM_PACK: {0: "oa"},
-    RET_SKILL_USE: {0: "i", 1: "i"},
+    RET_SKILL_USE: {0: "i", 1: "i", 2: "s"},  # sendderId, targetId, skillId(str)
     # sync_skill_info: the client reads tag 0 as map<string, skill_info> —
     # an OBJECT ARRAY of skill_info blobs (key taken from v.skillId)
     SYNC_SKILL_INFO: {0: "oa"},
@@ -861,7 +865,7 @@ RESPONSE_SPECS = {
     ENTER_NEW_MAP: {0: "i"},
     CHANGE_SCENE_LINE: {0: "i"},
     ENTER_TELEPORT_POINT: {0: "i"},
-    UPDATE_PLAYER_MAP_INFO: {0: "s", 1: "i"},
+    UPDATE_PLAYER_MAP_INFO: {0: "i", 1: "s", 2: "o"},  # state, mapid, pos
     RET_REQUEST_WILD_BOSS_INFO: {0: "s", 1: "i", 2: "i", 3: "i", 4: "i"},
     RET_REQUEST_SURVIVE_TOP: {0: "oa"},
     SURVIVE_BATTLE_FINISH: {0: "i", 1: "i", 2: "i"},

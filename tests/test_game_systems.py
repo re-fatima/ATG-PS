@@ -95,7 +95,7 @@ async def test_combat_kills_npc_and_grants_loot(server):
 
     # attack until the NPC dies (its hp is server-side)
     for _ in range(50):
-        resp = await c.rpc(P.ATTACK_LOCAL_NPC, {0: npc.npc_id, 1: 3})
+        resp = await c.rpc(P.ATTACK_LOCAL_NPC, {0: npc.npc_id, 1: "3"})
         if npc.hp == 0:
             break
     assert npc.hp == 0, "NPC must die after enough hits"
@@ -409,14 +409,14 @@ async def test_guild_create_join_donate_buy(server):
     assert resp.body[0] == 0
     reqs = srv.db.list_guild_requests(guild_id)
     assert len(reqs) == 1 and reqs[0]["name"] == "Capo"
-    resp = await leader.rpc(P.GUILD_APPROVE_RESVERVE, {0: "Capo", 1: 1})
+    capo_id = reqs[0]["char_id"]
+    # the client sends the applicant's characterId, not a name
+    resp = await leader.rpc(P.GUILD_APPROVE_RESVERVE, {0: capo_id, 1: 1})
     assert resp.body[0] == 0
-    capo_id = srv.db._conn.execute(
-        "SELECT id FROM characters WHERE name='Capo'").fetchone()["id"]
     assert srv.db.get_guild_by_member(capo_id) is not None
 
-    # donate gold to the guild
-    resp = await leader.rpc(P.GUILD_DONATE, {0: 1000})
+    # donate gold to the guild (amount arrives as a string on the wire)
+    resp = await leader.rpc(P.GUILD_DONATE, {0: "1000"})
     assert resp.body[0] == 0
     assert srv.db.get_guild(guild_id)["gold"] == 1000
 
@@ -432,8 +432,8 @@ async def test_guild_create_join_donate_buy(server):
     guilds = decode_object_array(resp.body[0])
     assert len(guilds) == 1
 
-    # kick the member
-    resp = await leader.rpc(P.GUILD_KICK, {0: "Capo"})
+    # kick the member (characterId on the wire)
+    resp = await leader.rpc(P.GUILD_KICK, {0: capo_id})
     assert resp.body[0] == 0
     await leader.close()
     await member.close()
@@ -448,7 +448,8 @@ async def test_friends_flow(server):
     # b's arrival generates an aoi_add push on a; drain it
     await a.drain(0.4)
 
-    resp = await a.rpc(P.ADD_FRIEND, {0: "FriendB"})
+    # the client sends the target characterId, not a name
+    resp = await a.rpc(P.ADD_FRIEND, {0: b_id})
     # ret_add_friend carries a friend_info object:
     # {characterId(0), friendId(1), name(2), level(3), ...}
     fr = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
@@ -460,14 +461,14 @@ async def test_friends_flow(server):
     friends_b = {f["friend_id"] for f in srv.db.list_friends(b_id)}
     assert a_id in friends_b
 
-    resp = await a.rpc(P.ASK_CHARACTER_INFO, {0: "FriendB"})
+    resp = await a.rpc(P.ASK_CHARACTER_INFO, {0: b_id})
     # the client's ask_character_info handler ignores the body (no-op), so we
     # answer with the same friend_info object as ret_add_friend
     entry = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
                                 {0: "i", 1: "i", 2: "s", 3: "i"})
     assert entry[1] == b_id and entry[2] == "FriendB"
 
-    resp = await a.rpc(P.DEL_FRIEND, {0: "FriendB"})
+    resp = await a.rpc(P.DEL_FRIEND, {0: b_id})
     assert resp.body[0] == 0
     assert srv.db.list_friends(a_id) == []
     await a.close()
@@ -482,7 +483,8 @@ async def test_mail_flow(server):
                                    account=fresh_account(srv))
     await a.drain(0.4)   # aoi_add for b's arrival
 
-    resp = await a.rpc(P.SEND_MAIL, {0: "MailReceiver", 1: "Hey", 2: "Pay up"})
+    # the client sends the recipient's characterId, not a name
+    resp = await a.rpc(P.SEND_MAIL, {0: b_id, 1: "Hey", 2: "Pay up"})
     assert resp.body[0] == 0
 
     # receiver opens the mailbox
@@ -540,7 +542,7 @@ async def test_buy_car_and_use_mount(server):
     c, char_id = await login_and_pick(game_port, "Driver")
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
 
-    resp = await c.rpc(P.BUY_CAR_SHOP, {0: 901})
+    resp = await c.rpc(P.BUY_CAR_SHOP, {0: "901"})
     assert resp.body[0] == 0
     # goods 901 is the real North Star voucher exchanging into CarData 1001
     assert srv.db.get_character(char_id)["car_id"] == 1001

@@ -450,7 +450,7 @@ async def test_syn_friend_info_single_object(server):
         await c.next_push(P.MAIN_PLAYER_CREATE)
     await a.drain(0.3)
 
-    resp = await a.rpc(P.ADD_FRIEND, {0: "FriendSyncB"})
+    resp = await a.rpc(P.ADD_FRIEND, {0: b_id})
     # ret_add_friend must carry a friend_info OBJECT
     fr = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
                              {0: "i", 1: "i", 2: "s", 3: "i"})

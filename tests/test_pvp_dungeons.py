@@ -44,7 +44,7 @@ async def test_copy_scene_full_dungeon_run(server):
     c, char_id = await login_and_pick(game_port, "Dungeoneer")
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
 
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: 1})
+    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "1"})
     assert resp.body[0] == 0
     cdef = economy.COPY_SCENES[1]
 
@@ -66,7 +66,9 @@ async def test_copy_scene_full_dungeon_run(server):
         wave_npc_ids = list(state["npc_ids"])
         assert wave_npc_ids, "wave %d npcs spawned" % wave_index
         for npc_id in wave_npc_ids:
-            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE, {0: npc_id})
+            # body is {characterId(0), npcdataid(1 STRING)} on the wire
+            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
+                               {0: char_id, 1: str(npc_id)})
             assert resp.body[0] == 0
         if wave_index + 1 < len(cdef["waves"]):
             nxt = await c.next_push(P.NEXT_WAVE)
@@ -104,7 +106,7 @@ async def test_copy_scene_full_dungeon_run(server):
 async def test_copy_scene_unknown_id_rejected(server):
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "LostDiver")
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: 999})
+    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "999"})
     assert resp.body[0] == 2
     await c.close()
 
@@ -224,6 +226,17 @@ async def test_slot_machine_spin_and_pool(server):
 
 
 @pytest.mark.asyncio
+async def test_slot_reward_claim_acks(server):
+    """request_slot_reward {uuid(0 STRING)} must decode and ack (0)."""
+    srv, gate_port, game_port = server
+    c, _ = await login_and_pick(game_port, "SlotWinner")
+
+    resp = await c.rpc(P.REQUEST_SLOT_REWARD, {0: "u6af0c1e"})
+    assert resp.body[0] == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_map_and_line_helpers(server):
     srv, gate_port, game_port = server
     a, a_id = await login_and_pick(game_port, "Mapper")
@@ -250,8 +263,9 @@ async def test_map_and_line_helpers(server):
     assert resp.body[0] == 0
     assert a_id in [p.char_id for p in srv.world.maps.get("11", {}).values()]
 
-    resp = await a.rpc(P.UPDATE_PLAYER_MAP_INFO, {0: "11", 1: 0})
-    assert resp.body[0] == "11"
+    # request carries a characterId; response is {state, mapid(string)}
+    resp = await a.rpc(P.UPDATE_PLAYER_MAP_INFO, {0: a_id})
+    assert resp.body[0] == 0 and resp.body[1] == "11"
     await a.close()
     await b.close()
 

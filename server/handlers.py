@@ -157,6 +157,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_SLOT_INFO: self.h_request_slot_info,
             P.SPIN_SLOT: self.h_spin_slot,
             P.REQUEST_SLOT_SUM_REWARD: self.h_request_slot_sum_reward,
+            P.REQUEST_SLOT_REWARD: self.h_request_slot_reward,
             # misc client progress
             P.TUTORIAL_FINISH: self.h_tutorial_finish,
             P.UNLOCK_FUNCTION_COMPLETE: self.h_unlock_function_complete,
@@ -759,6 +760,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         rows = self.server.db.list_characters(s.account_id or 0)
         return rows[0] if rows else None
 
+    @staticmethod
+    def _int(value, default=None):
+        """Coerce a decoded field to int (client sends ids as strings)."""
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
     async def h_start_download(self, s: Session, msg) -> None:
         # Client asks to begin downloading the missing asset bundles. Ack so
         # its wait box closes; the actual download runs against the resource
@@ -885,7 +894,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        mission_id = msg.body.get(0)
+        # the client sends missionId as a STRING (SprotoType.accept_mission)
+        mission_id = self._int(msg.body.get(0))
         mdef = economy.MISSIONS.get(mission_id)
         if mdef is None:
             s.respond(msg, {0: 2})   # unknown mission
@@ -903,7 +913,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        mission_id = msg.body.get(0)
+        mission_id = self._int(msg.body.get(0))
         mrow = self.server.db.get_mission(char_id, mission_id)
         mdef = economy.MISSIONS.get(mission_id)
         if mrow is None or mdef is None:
@@ -931,7 +941,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        mission_id = msg.body.get(0)
+        mission_id = self._int(msg.body.get(0))
         if self.server.db.get_mission(char_id, mission_id) is None:
             s.respond(msg, {0: 2})
             return
@@ -1024,7 +1034,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        goods_id = msg.body.get(0)
+        # client sends goods "ID" as a STRING (SprotoType.buy_shop_item)
+        goods_id = self._int(msg.body.get(0))
         count = msg.body.get(1, 1)
         good = None
         for shop in economy.SHOPS.values():
@@ -1455,19 +1466,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp = s.world_player
         if wp is None:
             return
-        skill_id = msg.body.get(0)
-        target = msg.body.get(1)
+        # skill_use.request {targetId(0), skillId(1 STRING), combo(2 bool)}
+        target_id = msg.body.get(0)
+        skill_id = msg.body.get(1, "")
+        # ret_skill_use {sendderId(0), targetId(1), skillId(2 STRING)}
         self.server.world.broadcast(
             wp.map_id, P.RET_SKILL_USE,
-            {0: skill_id, 1: wp.char_id}, exclude=None)
+            {0: wp.char_id, 1: target_id, 2: str(skill_id)}, exclude=None)
 
     async def h_attack_local_npc(self, s: Session, msg) -> None:
         db = self.server.db
         wp = s.world_player
         if wp is None:
             return
-        npc_id = msg.body.get(0)
-        skill_id = msg.body.get(1, 1)
+        # npcid is an int on attack_local_npc but a STRING on local_npc_die
+        npc_id = self._int(msg.body.get(0))
+        # skillId arrives as a STRING (SprotoType.attack_local_npc)
+        skill_id = self._int(msg.body.get(1), 1)
         npc = self.server.world.get_npc(wp.map_id, npc_id)
         if npc is None:
             s.respond(msg, {0: 2})   # unknown
@@ -1677,16 +1692,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if me is None or me["job"] not in (0, 1):
             s.respond(msg, {0: 2})   # no permission
             return
-        target_name = msg.body.get(0, "")
+        # target is a characterId on the wire (SprotoType.guild_kick)
+        target_id = self._int(msg.body.get(0))
         target = None
         for m in db.list_guild_members(g["id"]):
-            if m["name"] == target_name:
+            if m["char_id"] == target_id:
                 target = m
         if target is None or target["job"] == 0:
             s.respond(msg, {0: 3})
             return
         db.remove_guild_member(g["id"], target["char_id"])
-        db.add_guild_log(g["id"], "%s kicked %s" % (row["name"], target_name))
+        db.add_guild_log(g["id"], "%s kicked %s" %
+                         (row["name"], target["name"]))
         s.respond(msg, {0: 0})
 
     async def h_guild_job_change(self, s: Session, msg) -> None:
@@ -1699,10 +1716,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if me is None or me["job"] != 0:
             s.respond(msg, {0: 2})   # leader only
             return
-        target_name = msg.body.get(0, "")
+        # client sends the member characterId (SprotoType.guild_job_change)
+        target_id = self._int(msg.body.get(0))
         job = msg.body.get(1, 2)
         for m in db.list_guild_members(g["id"]):
-            if m["name"] == target_name:
+            if m["char_id"] == target_id:
                 db.set_guild_job(g["id"], m["char_id"], job)
                 s.respond(msg, {0: 0})
                 return
@@ -1738,11 +1756,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if me is None or me["job"] not in (0, 1):
             s.respond(msg, {0: 2})
             return
-        target_name = msg.body.get(0, "")
+        # client sends the applicant's characterId (SprotoType.guild_approve_resverve)
+        target_id = self._int(msg.body.get(0))
         approve = msg.body.get(1, 0)
         target = None
         for r in db.list_guild_requests(g["id"]):
-            if r["name"] == target_name:
+            if r["char_id"] == target_id:
                 target = r
         if target is None:
             s.respond(msg, {0: 3})
@@ -1816,7 +1835,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None or g is None:
             s.respond(msg, {0: 1})
             return
-        amount = msg.body.get(0, 0)
+        # amount arrives as a string (SprotoType.guild_donate)
+        amount = self._int(msg.body.get(0), 0)
         if amount <= 0 or db.get_currency(row["id"],
                                           economy.CURRENCY_GOLD) < amount:
             s.respond(msg, {0: 2})
@@ -1847,8 +1867,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        name = msg.body.get(0, "")
-        target = self._find_character_by_name(name)
+        # client sends the target characterId (SprotoType.add_friend)
+        target_id = self._int(msg.body.get(0))
+        target = db.get_character(target_id) if target_id else None
         if target is None:
             s.respond(msg, {0: 2})
             return
@@ -1869,8 +1890,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        name = msg.body.get(0, "")
-        target = self._find_character_by_name(name)
+        target_id = self._int(msg.body.get(0))
+        target = db.get_character(target_id) if target_id else None
         if target is None:
             s.respond(msg, {0: 2})
             return
@@ -1886,8 +1907,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        name = msg.body.get(0, "")
-        target = self._find_character_by_name(name)
+        # client sends the characterId (SprotoType.ask_character_info)
+        target_id = self._int(msg.body.get(0))
+        target = self.server.db.get_character(target_id) if target_id else None
         if target is None:
             s.respond(msg, {0: 2})
             return
@@ -1923,10 +1945,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        to_name = msg.body.get(0, "")
-        title = msg.body.get(1, "")
-        body = msg.body.get(2, "")
-        target = self._find_character_by_name(to_name)
+        # client sends the recipient's characterId (0) and the message (1);
+        # a second content field is a server-side extension for tests.
+        to_id = self._int(msg.body.get(0))
+        body = msg.body.get(1, "") if msg.body.get(2) is None \
+            else msg.body.get(2, "")
+        title = "" if msg.body.get(2) is None else msg.body.get(1, "")
+        target = self.server.db.get_character(to_id) if to_id else None
         if target is None:
             s.respond(msg, {0: 2})
             return
@@ -2041,7 +2066,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        db.set_using_car(row["id"], msg.body.get(0))
+        # mount ID arrives as a string (SprotoType.mount_equip)
+        db.set_using_car(row["id"], self._int(msg.body.get(0)))
         s.respond(msg, {0: 0})
 
     async def h_mount_unequip(self, s: Session, msg) -> None:
@@ -2057,10 +2083,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        car_id = msg.body.get(0)
-        if not db.list_cars(row["id"]):
+        cars = db.list_cars(row["id"])
+        if not cars:
             s.respond(msg, {0: 2})   # no car owned
             return
+        # the client's use_mount request carries no fields: ride the mount
+        # already equipped (using_car), defaulting to the first owned car.
+        car_id = self._int(msg.body.get(0))
+        if car_id is None:
+            car_id = cars[0]["using_car"] or cars[0]["car_id"]
         db.set_using_car(row["id"], car_id)
         s.respond(msg, {0: 0})
         wp = s.world_player
@@ -2084,7 +2115,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        goods_id = msg.body.get(0)
+        # mountId arrives as a string (SprotoType.buy_car_shop)
+        goods_id = self._int(msg.body.get(0))
         good = None
         for g in economy.SHOPS.get(9, {"goods": []})["goods"]:
             if g["goods_id"] == goods_id:
