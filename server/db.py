@@ -369,8 +369,20 @@ class Database:
         return new
 
     def get_item_by_index(self, char_id: int, index_id: int):
-        """Backpack row for a bag container indexId (the items.id row key the
-        client sends back in equip/use/sell)."""
+        """Container row for an indexId the client sends back in
+        equip/use/sell: either a backpack row (`items.id`) or a worn item
+        (`10000 + slot`, the EQUIPPACK index / "weapon index" the equip UI
+        uses). Returns None when neither matches."""
+        if index_id >= 10000:
+            slot = index_id - 10000
+            row = self._conn.execute(
+                "SELECT item_id FROM equip_slots WHERE char_id = ? AND slot = ?",
+                (char_id, slot),
+            ).fetchone()
+            if row is None:
+                return None
+            return {"id": index_id, "char_id": char_id,
+                    "item_id": row["item_id"], "count": 1}
         return self._conn.execute(
             "SELECT * FROM items WHERE char_id = ? AND id = ?",
             (char_id, index_id),

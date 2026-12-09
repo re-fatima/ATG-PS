@@ -1224,8 +1224,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.set_item_attr(char_id, item_id, quality=quality, appraise=1,
                          random_attri=ra)
         s.respond(msg, {0: 0})
+        container = (P.CONTAINER_EQUIPPACK if index_id >= 10000
+                     else P.CONTAINER_EQUIP_BACKPACK)
         s.push(P.UPDATE_ITEM, P.encode_update_item(
-            P.CONTAINER_EQUIP_BACKPACK, index_id,
+            container, index_id,
             P.encode_gameitem(index_id, item_id, quality=quality,
                               appraise=1, random_attri=ra)))
         # an equipped piece's combValue changes once its quality improves

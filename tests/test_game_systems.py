@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from server import economy
+from server import game_data as GD
 from server import protocol as P
 from server import sproto
 
@@ -146,6 +147,57 @@ async def test_equip_and_unequip_flow(server):
     resp = await c.rpc(P.EQUIP_ITEM, {0: 99999})
     assert resp.body[0] == 2
 
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_new_character_gets_full_outfit_and_real_power(server):
+    """User-reported bugs: full armor set (not just weapon), equip-flawless
+    bag (no worn item duplicated), appraise reveals attrs with a consistent
+    quality, and character power == the sum of the per-item combat values."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Outfitter")
+    db = srv.db
+    prof = db.get_character(char_id)["profession"]
+
+    # every worn slot 0..5 is filled from the real class data
+    base = (prof + 1) * 10000
+    for slot in range(6):
+        item = db.get_equipped(char_id, slot)
+        assert item is not None, "slot %d must be equipped" % slot
+        assert base <= item < base + 10000
+        assert item % 100 == slot + 1    # position (1..6) matches the slot
+
+    # the worn pieces are NOT duplicated into the bag
+    for slot in range(6):
+        item = db.get_equipped(char_id, slot)
+        assert db.get_item_count(char_id, item) == 0
+
+    # item power from the DB == the client-side combat-value sum
+    equip = db.list_equipped_quality(char_id)
+    attr_map = db.list_item_attrs(char_id)
+    level = db.get_character(char_id)["level"]
+    _out, comb = GD.character_attributes(level, prof, equip, attr_map)
+    power = db.get_char_data(char_id)["power"]
+    assert power == comb, "character power must equal the item combValue sum"
+
+    # appraising the worn weapon (EQUIPPACK index 10000+slot) reveals attrs
+    # and keeps quality == derived tier
+    weapon = db.get_equipped(char_id, 0)
+    db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
+    resp = await c.rpc(P.EQUIP_APPRAISE, {0: 10000 + 0})
+    assert resp.body[0] == 0
+    attr = db.get_item_attr(char_id, weapon)
+    assert attr["appraise"] == 1
+    assert attr["random_attri"]
+    assert attr["quality"] == GD._appraised_quality(weapon, attr["random_attri"])
+
+    # after appraising an equipped piece the stored power re-syncs to the
+    # new combat-value sum (equipped piece's quality may have improved)
+    equip2 = db.list_equipped_quality(char_id)
+    attr_map2 = db.list_item_attrs(char_id)
+    _out2, comb2 = GD.character_attributes(level, prof, equip2, attr_map2)
+    assert db.get_char_data(char_id)["power"] == comb2
     await c.close()
 
 
