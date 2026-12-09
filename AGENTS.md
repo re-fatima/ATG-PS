@@ -1,0 +1,232 @@
+# AGENTS.md
+
+Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
+revival backend + on-device runtime redirect.
+
+**New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
+quickstart, then read this file for the full protocol/RE notes.
+
+## Latest changes (2026-12-09)
+
+- **Character create is fully server-generated** (client sends only
+  `{general:{name, profession}}`): spawn at **level 80**, random starting gear
+  (class weapon tier 1-8 + body armor + badge + fashion, each rolled on the real
+  QualityData tiers white→red), profession skill group (Batfighter 101-104 /
+  Boxer 201-204 / Gunner 301-304), and a computed power. Delivered in the
+  `main_player_create` blob: `attribute_other` (hp/level/power), the equip map
+  (object array of `gameitem`), and the skills map (object array of `skill_info`).
+- **Attributes** use the real AttributeData base (HP 500/ATK 100/DEF 50) grown by
+  level + per-item QualityData scores — a level-80 char is ~131k HP, not 8k.
+- **Download completion is per CHARACTER** (`progress.download_done`): the spawn
+  `download` field is 2 only after that character claims the reward, else 0.
+- **Feature buttons (Bag/Chara/Gang/Vehicle/Ranking)** unlock via a
+  `start_enter_game{state:1}` push after spawn (sets `IsFinishDownload=true` and
+  calls `FunctionBtnRootLogic.refershBtn`). The server now sends it.
+
+## Run the server (in the sandbox)
+
+```bash
+python3 -m server.main          # single-port: gate+game on 0.0.0.0:13103 (env ATG_PORT)
+```
+Logs go to stdout (redirect to a file when backgrounding). `server/config.py`:
+`SINGLE_PORT_NUM=13103`, `ADVERTISE_IP`/`ADVERTISE_PORT` override the hop the gate
+advertises. `tools/relay/relay_server.py` is the git-based phone-polling relay
+(`work-1:12000`).
+
+## Client facts (Unity 4.7 / Mono, 32-bit armeabi-v7a)
+
+- Gate = raw TCP `gangsterlogin.galaxyaura.com:9777` (`PlayerData.loginPort`), game
+  hop `:9555`. Transport: `SocketAPI.Connect` -> `new Socket(AddressFamily.InterNetwork)`
+  -> `Dns.GetHostEntry(host)` -> `socket.Connect`.
+- `gangsterlogin.galaxyaura.com` / `gangsterlogin2.galaxyaura.com` are **NXDOMAIN**
+  (dead). The client shows "Connecting to update server…" (that label is
+  `AccountVersionCheckRootLogic`) then "The current network is unstable.You are offline."
+- The client opens **AF_INET6 v4-mapped** sockets (`[::ffff:a.b.c.d]`) for its HTTP /
+  Unity traffic; the gate socket is AF_INET. Any `connect` hook must handle both
+  `AF_INET (2)` and `AF_INET6 (10)`.
+
+## On-device redirect (Frida) — proven approach
+
+1. Publish the sandbox server to a real public `ip:port`:
+   `tools/publish_server.sh 13103` (pinggy TCP; endpoint changes each run, ~60 min TTL).
+2. Point `tools/frida/atg_redirect.js` `TARGET_IP/TARGET_PORT` at that endpoint.
+3. **DNS fix on the rooted phone** (required — Mono's resolver is *not* intercepted
+   by hooking libc `getaddrinfo`/`gethostbyname`): map the dead domain to the public
+   IP via a bind-mounted hosts file:
+   ```sh
+   cp /system/etc/hosts /data/local/tmp/hosts_atg
+   echo "91.236.230.6 gangsterlogin.galaxyaura.com"  >> /data/local/tmp/hosts_atg
+   echo "91.236.230.6 gangsterlogin2.galaxyaura.com" >> /data/local/tmp/hosts_atg
+   mount --bind /data/local/tmp/hosts_atg /system/etc/hosts
+   ```
+4. Phone control: `tools/driver/phone.py` (shot/tap/swipe) and
+   `tools/driver/frida_drive.py` (spawn/attach, `--call`, `--follow`) over the phone's
+   pinggy SSH tunnel (`--host/--port --key ~/.ssh/id_ed25519`). Frida is reached via
+   `ssh -L 27042:127.0.0.1:27042`; run the **32-bit** `frida-server-arm`.
+5. The `connect` hook rewrites `:9777`/`:9555` -> `TARGET`, so the gate lands on the
+   published server even though the client itself resolved the domain to `TARGET`.
+
+RPC on the script: `redirect(on)`, `setTarget(ip,port)`, `verbose(on)`, `diag()`,
+`stats()`. `VERBOSE` logs every DNS lookup and AF_INET/AF_INET6 connect.
+
+Notes:
+- "Return to Login" in the offline dialog kills the app process — don't tap it while
+  attached; use **Reconnect** or re-spawn.
+- Frida **spawn** (`--pkg`) works with the arm server and is required to catch the
+  startup gate connection; the old low-memory deaths were from the wrong frida-server.
+
+## Session findings (runtime, verified end-to-end)
+
+- **Public redirect now works.** Phone client (via Frida) reaches a REAL public
+  endpoint (e.g. `91.236.230.6:36537`) and completes the full login against the
+  backend: server logs `visitor` -> `verfiy ok` -> `login` -> `character_list` ->
+  `request_random_name` -> `character_create` -> `character_pick`, then the
+  in-game data burst + heartbeats.
+- **Root bug that blocked every connect**: `ipToU32`/`u32ToIp` in
+  `tools/frida/atg_redirect.js` were byte-swapped vs Frida's little-endian
+  read/write, so the rewritten sockaddr became `6.230.236.91` (kernel reads
+  network order) -> `connect()` returned -1. Fixed so the dotted quad serializes
+  to network-order bytes; also logs `errno` on failure.
+- **Relay bug fixed**: `enqueue()` never registered the record in `results`, so
+  `store_result()` always failed and every `relay_run` timed out (phone was
+  executing commands the whole time). One-line fix in
+  `tools/relay/relay_server.py`.
+- **SSH workflow (preferred over relay for file transfer)**: start `sshd` on the
+  phone and a pinggy TCP tunnel to `:8022` from the phone, then `ssh`/`scp` from
+  the sandbox with `~/.ssh/id_ed25519`. `screencap` needs `su` (0 bytes as app);
+  write to the app home dir and `chmod 666` then `scp`.
+- **32-bit frida-server** must be launched via `su -c` (Termux's 64-bit shell
+  refuses the 32-bit ELF). `~/frida-server-arm` (v17.31.1) works with the phone's
+  frida CLI 17.17.0. Headless driver: `tools/frida/atg_run.py` (spawn+attach+load,
+  stops on `~/atg_stop`).
+- **Remaining blocker = map-scene load (client-side, NOT backend).** After
+  `character_pick` the server pushes `enter_map(503)`+`main_player_create(504)`;
+  the client enters `LoadingWindow.LoadScene(11)` -> scene name **DSJ_GTA**
+  (`assets/Scene/DSJ_GTA.unity` IS built-in, confirmed in `mainData`). But the
+  APK ships only `level0`/`level1` and **no `Bundle/Scene/*.bundle`**; the
+  download dir (`/sdcard/Android/data/com.doodlemobile.vicecity/files`) is empty
+  and the CDN is dead. If `MapInfoData[11].DirectLoad != 1` the client takes
+  `BundleManager.LoadScene("DSJ_GTA")` (WWW of `Bundle/Scene/DSJ_GTA.bundle`),
+  which is absent -> `OnLoadSceneFinish(false)` retry loop (~40% CPU, bar frozen
+  ~5%). Client heartbeats continue, but `map_ready(100)` never fires.
+  -> To get in-world we need either the streamed `Bundle/Scene/*.bundle` resource
+  packs, or to force the built-in `DirectLoad` path for map 11.
+
+## Asset/update mechanism (RE'd from the repack + captured frames)
+
+- The game is a THIN client: `assets/Bundle/` ships only Animation/Data/Effect/
+  Items/Model/Sound — **no `Bundle/Scene/*`**. All 148 shipped bundles are read at
+  boot. Map scenes (`Bundle/Scene/<name>.bundle`, incl. main city
+  `DSJ_zhuCheng.bundle` + `CommonPrefab.bundle` + lightmaps) are downloaded.
+- Downloader (`analysis/FileUpdateHelper.cs`): base `mServerUrl = resServerUrl`
+  (passed in), then
+  `{mServerUrl}/RES_{dataVersion:D3}/{Version.info,UpdateFileList_1.info,Bundle/...}`.
+  It compares `PlayerData.ServerDataVersion` (login/verfiy `dataVersionCode`) with
+  local `UpdateInfo_UNITY4/Version.info`, md5-checks every file in the manifest,
+  and only re-downloads on mismatch. Saved to
+  `Android/data/com.doodlemobile.vicecity/files/ResData_UNITY4` + `UpdateInfo_UNITY4`.
+- **The repack's asset server**: `https://9555-1-production.up.railway.app/RES_235/`
+  (serves `UpdateFileList_1.info` + all `Bundle/*`; `Version.info` is 404 yet the
+  client still works). `RES_235` = the data version (235, not 200/1.012.x).
+- **Captured the repack server's responses** (Frida send/recv, decoded with
+  `server.sproto`): verfiy response `={state:0, session, game_server:"",
+  user_server:"", fb:0, versionCode:"1.012.017", dataVersionCode:"235"}`; the
+  client gets the server list from `update_game_server(7)` (empty game_server in
+  verfiy). **Our server must send `dataVersionCode=235`** — done via
+  `ATG_DATA_VERSION` default in `server/config.py`.
+- Repack endpoints (UTF-16 in `Assembly-CSharp.dll`): game hop via Railway TCP
+  proxy (`roundhouse.proxy.rlwy.net` / `yamanote.proxy.rlwy.net` on a random port)
+  → `66.33.22.242:15589`; asset server = the Railway app above. Redirect script
+  now also rewrites `*.proxy.rlwy.net` and ports `[15589]`, treats `66.33.22.242`
+  and `TARGET_IP` as self.
+
+## Current status / remaining gap
+
+- **FIXED (2026-12-09): world entry works end-to-end on OUR server.** Client →
+  verfiy/login/character_list/character_create/character_pick → **map_ready(100) →
+  h_map_ready logs "entered map 11" → refresh_online_state** → in-game (heartbeats).
+  Three server-side fixes shipped:
+  1. **Complete `my_player` blob** (`server/world.py`): the v235 client's
+     `ObjInitPlayerData.InitData` hard-dereferences sub-objects at character tags
+     9(equipment), 10, 11, 12, 14 that our from-scratch encoders omitted.
+     `encode_main_player_create` now builds from a captured 1453-byte template
+     (`server/data/my_player_template.bin` + `my_player_movement.bin`) and patches
+     only id + name. Blob must be a FULL SprotoType.character (~1500 bytes), not a
+     300-byte stub.
+  2. **World-entry data-push burst** (`server/handlers.py` `_WORLD_ENTRY_PUSHES`
+     from `server/data/dev_worldentry.json`): the dev server fires ~50 verbatim
+     pushes (614/641/692/611/592/604/616/525/555/619/689/665/640/645/649/674/
+     658/646/579/519/...) around `enter_map(503)`+`main_player_create(504)`;
+     we replay them via `Session.push_raw` → `P.encode_frame_raw`. Without them
+     map_ready never arrives.
+  3. **Picked character survives the game-hop reconnect**: after pick the client
+     opens a FRESH connection, re-logs-in, and sends map_ready there.
+     `characters.current` column (`server/db.py`) + `db.set_current_character()` /
+     `get_current_character()`; `h_map_ready` falls back to it when
+     `pending_world_player` is None.
+  4. **Type 268 (`unlock_function_complete`) was corrupting the handoff**: its
+     REQUEST_SPEC was `{0:"i"}` but field 0 is a STRING id (`"109"…`) →
+     `SprotoError('read invalid integer size (3)')` → the old session loop killed
+     the connection → the exact "98% → reconnect UI → stuck" the user kept
+     hitting (reconnect B then died the same way). Now `REQUEST_SPECS` has
+     `UNLOCK_FUNCTION_COMPLETE: {0:"s",1:"i"}`; handler records
+     `progress.unlock_func_<id>` and replies `{0:0}`. (Handler bug: `"…%d" % id`
+     threw on the string id → `%s`.)
+  5. **Pick response is `{0:1}`** (captured from the dev: 16-byte reply, field 0
+     = 1), NOT empty. Empty lets the client continue but the dev-faithful `{0:1}`
+     is correct.
+- **Gate→game handoff must be forced**: the v235 client never finishes the scene
+  load on the gate connection (`map_ready` never arrives there); it opens a fresh
+  game connection only AFTER the gate closes. So `h_character_pick` schedules
+  `_close_after(s, 1.5)` after the world-entry pushes. Leaving the gate open =
+  loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
+  lands on the game connection, which logs in and `map_ready`s in ~1 s.
+- **Public endpoint (current)**: pinggy tunnel **185.28.119.48:39189** →
+  127.0.0.1:13103. Free pinggy expires ~60 min — re-run `tools/publish_server.sh`
+  and update `atg_redirect.js` TARGET_IP/TARGET_PORT, then push to phone.
+- Phone control: pinggy SSH keeps expiring; **use the work-1 relay instead**
+  (`tools/relay/relay_server.py`, KEY in `tools/relay/.key`, BASE
+  `https://work-1-…all-hands.dev`): `POST /queue?k=KEY` (form `cmd=…&timeout_s=…`)
+  runs a command on the phone; big outputs must be filtered/chunked (a 1 MB
+  `base64 -w0` output stalls the agent loop). `tools/frida/decode_frames.py`
+  decodes captures (manual 2-byte BE length split + `sproto_unpack`, skip 0-len).
+- Capture gotcha: Mono uses `send` for TX and `recvfrom`/`read` for RX; hooking
+  `read` also dumps file reads when a captured fd is reused → drop the fd from
+  the capture set on `close()`.
+
+## RESOLVED: "98% / stuck loading" (main_player_create double-wrap)
+The loading bar caps at 0.9 (`LoadingUIRoot`) until `GameManager.IsSceneReady`,
+which only flips in `ObjManager.CreateMainPlayer` when the client PROCESSES
+`main_player_create(504)`. Our server wrapped it twice:
+`s.push(504, {0: encode_main_player_create(...)})` while
+`encode_main_player_create` ALREADY returns the full request body
+`{0:character, 1:movement}`. The client decoded that inner object as
+`character`, read the blob length as an int size and threw
+"read invalid integer size" in `SprotoType.character.decode`. Fix: push the
+pre-encoded body verbatim: `s.push_raw(P.MAIN_PLAYER_CREATE,
+W.encode_main_player_create(...))`.
+Diagnose this class of bug with `logcat -d | grep "Unity   :"` (the client
+logs sproto decode exceptions and NullReferences to logcat even in release).
+`character` field numbers: 0=id 1=general 2=attribute_other 5=property
+6=visual 7=movement 8=skills 9=equip 10=badge 11=fashion 12=potion
+13=runtime 14=equip_enhance 15=download 16=skill_index. InitData
+dereferences runtime.attribute + runtime.attribute_all.mov unguarded.
+
+## Asset download (the "download packet" / Get Luxury Reward UI)
+The stripped APK ships only the v200 built-in bundles; the v235 RES content
+(Scene/Model/...) is downloaded from FileUpdateHelper.mServerUrl =
+http://liuqinglin.cdn-doodlemobile.com/MMO_UNITY4:
+  RES_235/UpdateFileList_1.info   manifest lines: key,MD5HEX,size
+  RES_235/{key}                   each bundle (key = path under ResData_UNITY4)
+Flow to self-host:
+  tools/assets/pull_from_device.sh <host> <port>   # copy device ResData_UNITY4 -> assets/RES_235
+  python3 tools/assets/serve_assets.py --root assets/RES_235 --port 8080
+  ssh -R 8080:127.0.0.1:8080 ...                   # phone:8080 -> sandbox:8080
+  tools/phone/atg_net_setup.sh                     # CDN host->127.0.0.1, :80->:8080
+When the client verifies the manifest it shows "The download is complete"
+(100%) and a "Get Reward" button. That button sends download_finish(270)
+WITHOUT a session (Send<download_finish>() has no rsp handler), so the server
+must grant via pushes, not a session-matched response. h_download_finish acks,
+grants the one-shot reward (SHOW_REWARD_ITEMS_TIPS + SYNC_BACKPACK_ITEM) and
+logs "claimed download reward". The panel is closed by its X button
+(OnClickCloseBtn), not by the claim.
