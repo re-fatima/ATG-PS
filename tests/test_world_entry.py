@@ -27,8 +27,9 @@ import pytest
 
 from server import protocol as P
 from server import sproto
-from server.world import encode_character_blob, encode_character_aoi_blob, \
-    encode_character_overview
+from server.world import WorldPlayer, encode_character_blob, \
+    encode_character_aoi_blob, encode_character_overview, \
+    encode_main_player_create
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
 from tests.test_economy import (decode_object_array, fresh_account)
@@ -140,6 +141,104 @@ def test_visual_uses_real_profession_models():
         d3 = sproto.decode_typed(ov, OVERVIEW_SPEC)
         vis3 = sproto.decode_typed(sproto.as_bytes(d3[3]), VISUAL_SPEC)
         assert vis3[1] == mode_id
+
+
+CHARACTER_FULL_SPEC = {0: "i", 1: "o", 2: "o", 5: "o", 6: "o", 7: "o",
+                       9: "o", 13: "o"}
+GAMEITEM_SPEC = {0: "i", 1: "s", 2: "i", 3: "i", 5: "i", 6: "i", 8: "i",
+                 9: "o"}
+AOI_SPEC = {0: "i", 1: "o", 2: "o", 3: "o", 4: "o", 5: "o"}
+VISUAL_PART_SPEC = {0: "s", 1: "s", 2: "s", 3: "s", 4: "s", 5: "s", 10: "i",
+                    14: "s"}
+
+
+def test_main_player_equip_map_holds_only_worn_items():
+    """character.equip (main_player_create field 9) must contain ONE gameitem
+    per worn slot with indexId = 10000 + slot (the id the client echoes back
+    on unequip), the real itemId, quality at tag 6 (not tag 2/bindflag),
+    appraise=1, and the item's random attributes.
+
+    Regression: the old patch left phantom template elements in empty slots
+    and wrote quality into tag 2 (bindflag), so unequip hit the wrong item,
+    the bag/world model showed stale gear, and the client-computed power
+    mismatched the server.
+    """
+    wp = WorldPlayer(None, 9001, "GearTest", level=1, profession=0)
+    # slots 0,1,3,5 worn; 2 and 4 empty
+    equip = [(0, 20001, 3), (1, 20002, 2), (3, 20004, 4), (5, 20006, 1)]
+    attrs = {iid: {"quality": q, "level": 2, "appraise": 1,
+                   "random_attri": [{"index": 0, "id": 1001, "value": 15,
+                                     "quality": 0}]}
+             for _, iid, q in equip}
+    def _split_elems(blob):
+        out, pos = [], 0
+        while pos + 4 <= len(blob):
+            n = int.from_bytes(blob[pos:pos + 4], "little")
+            pos += 4
+            out.append(blob[pos:pos + n])
+            pos += n
+        return out
+
+    blob = encode_main_player_create(wp, equip=equip, equip_attrs=attrs)
+    body = sproto.decode_typed(blob, {0: "o", 1: "o"})
+    char = sproto.decode_typed(sproto.as_bytes(body[0]), CHARACTER_FULL_SPEC)
+    elems = _split_elems(sproto.as_bytes(char[9]))
+    by_slot = {slot: (str(iid), q) for slot, iid, q in equip}
+    assert len(elems) == len(equip), \
+        "equip map must have one element per worn slot (no phantom entries)"
+    seen_slots = set()
+    for elem in elems:
+        d = sproto.decode_typed(sproto.as_bytes(elem), GAMEITEM_SPEC)
+        slot = d[0] - 10000
+        assert slot in by_slot and slot not in seen_slots
+        seen_slots.add(slot)
+        assert d[1] == by_slot[slot][0]
+        assert d[6] == by_slot[slot][1]     # quality on tag 6
+        assert d[8] == 1                     # appraised -> take-off, not appraise
+        assert d.get(9), "random_attri must be carried so client power matches"
+    assert seen_slots == set(by_slot)
+
+
+def test_main_player_visual_shows_equipped_models():
+    """characterVisual (main_player_create field 6) Head/Body/Leg/Weapon ids
+    must come from the equipped pieces' EquipData.ModelId, so the in-world
+    character wears the gear instead of the bare base model."""
+    wp = WorldPlayer(None, 9002, "VisualTest", level=1, profession=0)
+    equip = [(0, 10001, 3), (1, 10002, 2), (2, 10003, 4), (3, 10004, 1)]
+    blob = encode_main_player_create(wp, equip=equip, equip_attrs={})
+    body = sproto.decode_typed(blob, {0: "o", 1: "o"})
+    char = sproto.decode_typed(sproto.as_bytes(body[0]), CHARACTER_FULL_SPEC)
+    vis = sproto.decode_typed(sproto.as_bytes(char[6]), VISUAL_SPEC)
+    assert vis[1] == "100"                    # ModeId (XD_A) unchanged
+    assert vis[2] == "XD_A_T"                 # HeadId = equipped helmet model
+    assert vis[3] == "XD_A_S"                 # BodyId = equipped chest model
+    assert vis[4] == "XD_A_X"                 # LegId  = equipped legs model
+    assert vis[5] == "XD_A_WQ"                # WeaponId = equipped weapon model
+
+    # a higher-tier chest must actually change the body part (not stay base)
+    equip2 = [(0, 10001, 3), (1, 10002, 2), (2, 10603, 4), (3, 10004, 1)]
+    blob2 = encode_main_player_create(wp, equip=equip2, equip_attrs={})
+    char2 = sproto.decode_typed(
+        sproto.decode_typed(blob2, {0: "o", 1: "o"})[0], CHARACTER_FULL_SPEC)
+    vis2 = sproto.decode_typed(sproto.as_bytes(char2[6]), VISUAL_SPEC)
+    assert vis2[3] == "XD_G_S"                # tier-7 chest changes the body
+
+
+def test_aoi_update_attribute_forwards_equipped_visual():
+    """aoi_update_attribute carries the equipped part models so equipping in
+    the world swaps the mesh (and keeps WeaponItemId for the Equip panel)."""
+    parts = {2: "XD_A_T", 3: "XD_G_S", 4: "XD_A_X", 5: "XD_A_WQ"}
+    blob = P.encode_aoi_update_attribute(
+        7, 100, 0, 1, 100, gold=5, weapon_item_id="10001", visual_parts=parts)
+    char = sproto.decode_typed(
+        sproto.decode_typed(sproto.as_bytes(blob), {0: "o"})[0], AOI_SPEC)
+    vis = sproto.decode_typed(sproto.as_bytes(char[4]), VISUAL_PART_SPEC)
+    assert vis[2] == "XD_A_T"
+    assert vis[3] == "XD_G_S"
+    assert vis[5] == "XD_A_WQ"
+    assert vis[14] == "10001"
+    prop = sproto.decode_typed(sproto.as_bytes(char[5]), PROPERTY_SPEC)
+    assert prop[13] == 5
 
 
 @pytest.mark.asyncio

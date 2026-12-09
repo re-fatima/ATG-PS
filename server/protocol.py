@@ -1236,7 +1236,8 @@ def encode_npc(npc_id: int, kind: int, level: int, hp: int, max_hp: int,
 def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
                                 level: int, max_hp: int, gold: int = 0,
                                 diamond: int = 0, comb_value: int = 0,
-                                weapon_item_id: str = None) -> bytes:
+                                weapon_item_id: str = None,
+                                visual_parts: dict = None) -> bytes:
     """SprotoType.aoi_update_attribute.request {character(0)} where character
     is a character_aoi_attribute blob: id(0) attribute_other(1) attribute(2)
     attribute_all(3) visual(4) property(5). aoi_update_attribute_handler on
@@ -1244,9 +1245,10 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
     player — this is the real post-kill attribute sync (NOT sync_common_data,
     whose tag 0 is serverTime on the client!).
 
-    `comb_value` (16 on attribute_other) and `weapon_item_id` (14 on visual)
-    let equipping/upgrading push the new combat value and update the in-world
-    weapon model on the character.
+    `comb_value` (16 on attribute_other), `weapon_item_id` (14 on visual) and
+    `visual_parts` ({tag: model name} for HeadId=2/BodyId=3/LegId=4/WeaponId=5)
+    let equipping/upgrading push the new combat value and swap the in-world
+    armor/weapon mesh to the equipped pieces' EquipData.ModelId.
     """
     attribute = _enc.encode_object({
         0: max_hp,            # max_hp
@@ -1263,13 +1265,17 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         2: attribute,
         5: _enc.encode_object({13: gold, 14: diamond}),  # property money1/2
     }
-    if weapon_item_id:
+    if visual_parts or weapon_item_id:
         # visual: name(0) ModeId(1) HeadId(2) BodyId(3) LegId(4)
         # WeaponId(5) showType(10) WeaponItemId(14)
-        character[4] = _enc.encode_object({
-            0: "", 1: "", 2: "", 3: "", 4: "",
-            5: str(weapon_item_id), 10: 0, 14: str(weapon_item_id),
-        })
+        vis = {0: "", 1: ""}
+        if visual_parts:
+            vis.update(visual_parts)
+        else:
+            vis[5] = str(weapon_item_id)
+        vis[10] = 0
+        vis[14] = str(weapon_item_id) if weapon_item_id else ""
+        character[4] = _enc.encode_object(vis)
     return _enc.encode_object({0: _enc.encode_object(character)})
 
 

@@ -251,3 +251,26 @@ must grant via pushes, not a session-matched response. h_download_finish acks,
 grants the one-shot reward (SHOW_REWARD_ITEMS_TIPS + SYNC_BACKPACK_ITEM) and
 logs "claimed download reward". The panel is closed by its X button
 (OnClickCloseBtn), not by the claim.
+
+## Equip map (character.equip, field 9) & in-world gear model
+`main_player_create` equip (field 9) is a `map<long, gameitem>` whose values
+are `long indexId -> item`; the client echoes the value's owner key back on
+unequip, so the SERVER fixes each indexId: bag ids are DB row ids, worn ids
+are `10000 + slot`. `_patch_template_equip` (server/world.py) emits exactly
+one gameitem per ACTUALLY worn slot (no phantom copies of the template's
+elements) with tags: 1=itemId, 3=level, 6=quality, 8=appraise, 9=random_attri.
+The wire format of the map body is CONSECUTIVE `u32 len + object` (no leading
+`total`), so parse it with `_split_object_array`, not the total-prefixed
+`decode_object_array` helper.
+Appraise is server-gated to bag items (`index_id < 10000`); worn gear is
+seeded/pushed `appraise:1` so EquipPanel shows Take Off instead of the
+appraise prompt.
+In-world character visuals come from `characterVisual` parts HeadId=2 /
+BodyId=3 / LegId=4 / WeaponId=5 = EquipData.ModelId rows (e.g. `QJ_A_WQ`).
+`_equip_visual_parts(equip, profession)` (server/world.py) fills those tags
+from the worn set (belt/necklace have no mesh), falling back to the base
+`<PROF>_T/_S/_X/_WQ`; the same parts ride `aoi_update_attribute.visual` so
+equipping swaps the mesh live. `tools/extract_data_tables.py` stores the
+`model` column (re-run to refresh; it takes <5s).
+For repeatable tests from a clean DB: `ATG_FRESH_DB=1 python -m server.main`,
+or `python3 tools/reset_db.py`.

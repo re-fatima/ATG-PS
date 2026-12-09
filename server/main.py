@@ -2,10 +2,14 @@
 game server (9555).
 
 Run with:  python -m server.main
+
+Set ATG_FRESH_DB=1 to wipe the persisted database on startup (handy for
+repeated tests that must start from a clean state).
 """
 
 import asyncio
 import logging
+import os
 
 from . import config
 from . import protocol as P
@@ -17,8 +21,18 @@ from .world import World
 log = logging.getLogger("atg.main")
 
 
+def _reset_db_file(path: str) -> None:
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            os.unlink(path + suffix)
+        except FileNotFoundError:
+            pass
+
+
 class GameServer:
     def __init__(self, advertise_ip: str = None) -> None:
+        if os.environ.get("ATG_FRESH_DB") == "1":
+            _reset_db_file(config.DB_PATH)
         self.db = Database(config.DB_PATH)
         self.world = World()
         self.handlers = Handlers(self)

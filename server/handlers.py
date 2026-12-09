@@ -456,7 +456,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             random_attri = self._roll_random_attrs(level)
             quality = GD._appraised_quality(item_id, random_attri)
             gear[slot] = (item_id, quality)
-            attrs[item_id] = {"quality": quality, "level": 0, "appraise": 0,
+            attrs[item_id] = {"quality": quality, "level": 0, "appraise": 1,
                               "random_attri": random_attri}
             self.server.db.set_equipped(char_id, slot, item_id)
             self.server.db.set_item_attr(char_id, item_id, **attrs[item_id])
@@ -503,6 +503,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         attr_map = self.server.db.list_item_attrs(wp.char_id)
         power, hp = W.compute_power(wp.level, equip,
                                     profession=wp.profession, attrs=attr_map)
+        data = self.server.db.get_char_data(wp.char_id)
+        data["power"] = power
+        self.server.db.set_char_data(wp.char_id, data)
         done = bool(self.server.db.get_progress(wp.char_id, "download_done"))
         s.push_raw(P.MAIN_PLAYER_CREATE, W.encode_main_player_create(
             wp, skills=skills, equip=equip, equip_attrs=attr_map,
@@ -513,7 +516,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         gold = self.server.db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
         weapon_id = next((iid for s, iid, _q in equip if s == 0), None)
         s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
-            wp.char_id, hp, 0, wp.level, hp, gold, 0, power, weapon_id)})
+            wp.char_id, hp, 0, wp.level, hp, gold, 0, power, weapon_id,
+            W._equip_visual_parts(equip, wp.profession))})
         # sync_common_data -> PlayerCommonData.SyncCommonData ->
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
@@ -996,6 +1000,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 P.encode_gameitem(index_id, item_id, stack=left)))
         else:
             s.push(P.UPDATE_ITEM, P.encode_update_item(container, index_id))
+        # push the new gold balance (aoi_update_attribute carries property money1)
+        self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
 
     # ------------------------------------------------------------------
@@ -1091,7 +1097,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             wp.weapon_item_id = weapon_id
         s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
             char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
-            weapon_id)})
+            weapon_id, W._equip_visual_parts(equip, row["profession"]))})
         return power, hp
 
     async def h_equip_item(self, s: Session, msg) -> None:
@@ -1143,7 +1149,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.encode_gameitem(10000 + slot, item_id,
                               quality=attr.get("quality", 0),
                               level=attr.get("level", 0),
-                              appraise=attr.get("appraise", 0),
+                              appraise=1,
                               random_attri=attr.get("random_attri"))))
         self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
@@ -1198,6 +1204,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         char_id = row["id"]
         index_id = msg.body.get(0)
+        if index_id is None or int(index_id) >= 10000:
+            # appraise applies only to NEW backpack items, never worn gear
+            s.respond(msg, {0: 2})
+            return
         brow = db.get_item_by_index(char_id, index_id)
         if brow is None:
             s.respond(msg, {0: 2})
@@ -1230,9 +1240,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             container, index_id,
             P.encode_gameitem(index_id, item_id, quality=quality,
                               appraise=1, random_attri=ra)))
-        # an equipped piece's combValue changes once its quality improves
-        if db.get_equipped(char_id, idef["slot"]) == item_id:
-            self._refresh_attr_push(s, char_id)
+        # push the new gold balance (appraise fee); refresh power if the piece
+        # is worn so its improved quality is reflected live
+        self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
         log.info("char %d appraised %s", char_id, item_id)
 

@@ -108,6 +108,9 @@ def _build_equip_tables(tables: dict) -> dict:
             "weapon_type": _int(r.get("WeaponType"), -1),
             "class": _int(r.get("Class")),
             "upgrade_max": _int(r.get("UpgradeMaxLevel")),
+            # model the client swaps onto the character when this piece is worn
+            # (visual.HeadId/BodyId/LegId/WeaponId use these per-part rows)
+            "model": (r.get("ModelId") or "").strip(),
         }
 
     # QualityData: 6 consecutive rows per quality id (tiers white..red),

@@ -210,6 +210,26 @@ _DEFAULT_MOV = 500
 _DEFAULT_HP = 120
 
 
+_EQUIP_VISUAL_TAG = {0: 5, 1: 2, 2: 3, 3: 4}   # slot -> visual part tag
+
+
+def _equip_visual_parts(equip, profession: int) -> dict:
+    """characterVisual part tags (2 head, 3 body, 4 leg, 5 weapon) from the
+    worn set's EquipData.ModelId so the in-world character shows the equipped
+    gear. Belt/necklace (slots 4/5) have no mesh and keep the base part."""
+    model_id, base = PROFESSION_MODELS.get(profession, PROFESSION_MODELS[0])
+    parts = {2: base + "_T", 3: base + "_S", 4: base + "_X", 5: base + "_WQ"}
+    for slot, item_id, _q in (equip or []):
+        row = GD.equip_row(item_id)
+        model = (row or {}).get("model")
+        if not model:
+            continue
+        tag = _EQUIP_VISUAL_TAG.get(int(slot))
+        if tag is not None:
+            parts[tag] = model
+    return parts
+
+
 def _general_blob(name: str, profession: int, line_index: int = 0,
                   map_id: str = economy.MAIN_CITY_MAP,
                   tutorial: int = 0) -> bytes:
@@ -448,34 +468,57 @@ def _split_object_array(blob: bytes) -> list:
 
 
 def _patch_template_equip(template_arr: bytes, equip, attrs: dict) -> bytes:
-    """Keep the template's full equipment objects, wrap OUR item ids/qualities.
+    """Build character.equip (map<indexId, gameitem>) from the ACTUAL worn set.
 
-    The v235 client's ObjInitPlayerData.InitData iterates the equip list and
-    dereferences every field of each element (attr blob at tag 7, nested
-    object at tag 9, ...). `encode_gameitem` only emits tags 0..6, so a
-    from-scratch element makes InitData throw and the loader parks at ~98%.
-    We therefore keep the template element layout verbatim and only rewrite
-    the item id (tag 1) and quality (tag 2) of the equipped slots.
+    One gameitem element per worn slot — no phantom template leftovers for
+    empty slots (those made the client think gear was worn that we don't have,
+    so unequip hit the wrong item and the model showed stale parts).
+
+    Each element clones the template element layout so every field the client
+    dereferences stays valid (tags 2 bindflag, 4 flags, 7 parm), and rewrites
+    the fields that matter:
+      tag 0 indexId     = 10000 + slot  (the id the client echoes back on
+                                        unequip_item; must match get_item_by_index)
+      tag 1 itemId      = item id string (drives EquipData.ModelId -> model)
+      tag 3 level       = enhance level
+      tag 5 stack       = 1
+      tag 6 quality     = quality tier
+      tag 8 appraise    = 1  (so clicking a worn item shows take-off, not the
+                             appraise prompt)
+      tag 9 random_attri= the item's real random attributes (so the client's
+                          GetItemCombatVal / appraised quality match the server)
     """
     elements = _split_object_array(template_arr)
-    by_slot = {}
+    proto = elements[0] if elements else b""
+
+    def _decode(obj: bytes) -> dict:
+        f = {}
+        if not obj:
+            return f
+        d = sproto.Decoder(obj)
+        while True:
+            t = d.next_tag()
+            if t is None:
+                break
+            f[t] = d.value if d.value >= 0 else d.read_raw()
+        return f
+
+    base = _decode(proto)
+    out = []
     for slot, item_id, q in equip:
         a = attrs.get(item_id, {})
-        by_slot[int(slot)] = (str(item_id), int(a.get("quality", q)))
-    patched = []
-    for i, elem in enumerate(elements):
-        if i in by_slot and elem:
-            d = sproto.Decoder(elem)
-            f = {}
-            while True:
-                t = d.next_tag()
-                if t is None:
-                    break
-                f[t] = d.value if d.value >= 0 else d.read_raw()
-            f[1], f[2] = by_slot[i]
-            elem = P._enc.encode_object(f)
-        patched.append(elem)
-    return sproto.encode_object_array(patched)
+        f = dict(base)
+        f[0] = 10000 + int(slot)
+        f[1] = str(item_id)
+        f[2] = 1
+        f[3] = int(a.get("level", 0))
+        f[5] = 1
+        f[6] = int(a.get("quality", q))
+        f[8] = 1
+        ra = a.get("random_attri")
+        f[9] = P.encode_random_attri_map(ra) if ra else P._enc.encode_object({})
+        out.append(P._enc.encode_object(f))
+    return sproto.encode_object_array(out)
 
 
 def _template_my_player(char_id: int, name: str, profession: int = 0,
@@ -525,11 +568,9 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
     # there makes model loading fail and parks the loader at ~98%. Keep the
     # template's model name; the real equipped weapon id rides in the equip
     # list below and in aoi_update_attribute.
-    fields[6] = patch_sub(fields[6], {                            # visual
-        0: name, 1: model_id,
-        2: base + "_T", 3: base + "_S", 4: base + "_X",
-        5: base + "_WQ",
-    })
+    vis = {0: name, 1: model_id}
+    vis.update(_equip_visual_parts(equip, profession))
+    fields[6] = patch_sub(fields[6], vis)                         # visual
     if pos is not None:
         p = P.encode_position(**pos)
         fields[7] = P._enc.encode_object({0: p, 1: p})           # movement

@@ -150,6 +150,129 @@ async def test_equip_and_unequip_flow(server):
     await c.close()
 
 
+AOI_CHAR_SPEC = {0: "i", 1: "o", 2: "o", 3: "o", 5: "o"}
+AOI_OTHER_SPEC = {0: "i", 1: "i", 2: "i", 15: "i", 16: "i", 17: "i"}
+AOI_PROPERTY_SPEC = {13: "i", 14: "i"}
+
+
+async def _aoi_comb(c, expected: int = None) -> int:
+    """combValue from an aoi_update_attribute push. When `expected` is given,
+    keep reading until a push matches it (skips stale spawn pushes)."""
+    for _ in range(8):
+        aoi = await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2)
+        assert aoi is not None, "server must push aoi_update_attribute"
+        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), {0: "o"})[0]
+        char = sproto.decode_typed(sproto.as_bytes(char), AOI_CHAR_SPEC)
+        other = sproto.decode_typed(sproto.as_bytes(char[1]), AOI_OTHER_SPEC)
+        comb = int(other[16])
+        if expected is None or comb == expected:
+            return comb
+    raise AssertionError("no aoi_update_attribute with comb %r" % (expected,))
+
+
+async def _aoi_gold(c, expected: int = None) -> int:
+    """money1 (gold) carried by an aoi_update_attribute push; when `expected`
+    is given, keep reading until a push carries it (skips stale spawn push)."""
+    for _ in range(8):
+        aoi = await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2)
+        assert aoi is not None, "server must push aoi_update_attribute"
+        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), {0: "o"})[0]
+        char = sproto.decode_typed(sproto.as_bytes(char), AOI_CHAR_SPEC)
+        prop = sproto.decode_typed(sproto.as_bytes(char[5]), AOI_PROPERTY_SPEC)
+        gold = int(prop.get(13, 0))
+        if expected is None or gold == expected:
+            return gold
+    raise AssertionError("no aoi_update_attribute with gold %r" % (expected,))
+
+
+@pytest.mark.asyncio
+async def test_equip_unequip_sell_wire_sync(server):
+    """The equip/unequip/sell pushes must be indexId-consistent, refresh the
+    client power (combValue) in real time, and credit money on sell.
+
+    Regression: equipped indexId (10000+slot) no longer matches the template's
+    phantom ids, so unequip now clears/resets the right containers; the aoi
+    attribute push carries both the updated combat value and the new gold.
+    """
+    srv, gate_port, game_port = server
+    db = srv.db
+    c, char_id = await login_and_pick(game_port, "WireSync")
+    try:
+        chest = db.get_equipped(char_id, 2)     # slot 2, seeded worn
+        assert chest is not None
+
+        prof = db.get_character(char_id)["profession"]
+        level = db.get_character(char_id)["level"]
+        comb0 = db.get_char_data(char_id)["power"]
+        assert db.get_equipped(char_id, 2) == chest
+
+        def db_power():
+            eq = db.list_equipped_quality(char_id)
+            am = db.list_item_attrs(char_id)
+            return GD.character_attributes(level, prof, eq, am)[1]
+
+        # --- UNEQUIP the chest via its EQUIPPACK indexId (10000+slot) -----
+        resp = await c.rpc(P.UNEQUIP_ITEM, {0: 10000 + 2})
+        assert resp.body[0] == 0
+        assert db.get_equipped(char_id, 2) is None
+        assert db.get_item_count(char_id, chest) == 1
+        expect1 = db_power()
+        assert expect1 < comb0, "server recomputed power must drop on unequip"
+        assert db.get_char_data(char_id)["power"] == expect1
+
+        # first update_item push: clear EQUIPPACK slot 2 (container 1)
+        ui = await c.next_push(P.UPDATE_ITEM, timeout=2)
+        assert ui is not None
+        assert ui.body[0] == P.CONTAINER_EQUIPPACK
+        assert ui.body[1] == 10000 + 2
+        assert 2 not in ui.body, "equip slot must be cleared (no gameitem)"
+        # second update_item push: item lands in EQUIP_BACKPACK (container 0)
+        ui2 = await c.next_push(P.UPDATE_ITEM, timeout=2)
+        assert ui2 is not None
+        assert ui2.body[0] == P.CONTAINER_EQUIP_BACKPACK
+        assert 2 in ui2.body, "bag entry must carry the moved item"
+        # real-time power drops after unequip (aoi_update_attribute combValue)
+        comb1 = await _aoi_comb(c, expected=expect1)
+        assert comb1 == expect1
+
+        # --- EQUIP it back by its bag indexId ----------------------------
+        idx = db.get_item_index(char_id, chest)
+        resp = await c.rpc(P.EQUIP_ITEM, {0: idx})
+        assert resp.body[0] == 0
+        assert db.get_equipped(char_id, 2) == chest
+        assert db.get_item_count(char_id, chest) == 0
+        # EQUIPPACK set carries appraise=1 and container 1, indexId 10000+slot
+        ui = await c.next_push(P.UPDATE_ITEM, timeout=2)
+        if ui.body[0] == P.CONTAINER_EQUIP_BACKPACK:
+            ui = await c.next_push(P.UPDATE_ITEM, timeout=2)   # bag clear first
+        assert ui.body[0] == P.CONTAINER_EQUIPPACK
+        assert ui.body[1] == 10000 + 2
+        gm = sproto.decode_typed(sproto.as_bytes(ui.body[2]),
+                                 {0: "i", 1: "s", 6: "i", 8: "i", 9: "o"})
+        assert gm[1] == str(chest)
+        assert gm[8] == 1, "worn item must not open the appraise prompt"
+        expect2 = db_power()
+        assert expect2 > expect1, "power must rise when a slot is equipped"
+        assert db.get_char_data(char_id)["power"] == expect2
+        comb2 = await _aoi_comb(c, expected=expect2)
+        assert comb2 == expect2
+
+        # --- SELL a consumable -> money must increase and reach the HUD ---
+        db.add_item(char_id, 9001, 5)
+        gold0 = db.get_currency(char_id, economy.CURRENCY_GOLD)
+        sidx = db.get_item_index(char_id, 9001)
+        resp = await c.rpc(P.SELL_ITEM, {0: sidx, 1: 2,
+                                        2: P.CONTAINER_ITEM_BACKPACK})
+        assert resp.body[0] == 0
+        assert db.get_item_count(char_id, 9001) == 3
+        goldu = db.get_currency(char_id, economy.CURRENCY_GOLD)
+        assert goldu > gold0, "selling must increase the server gold balance"
+        assert await _aoi_gold(c, expected=goldu) == goldu, \
+            "client HUD gold must follow"
+    finally:
+        await c.close()
+
+
 @pytest.mark.asyncio
 async def test_new_character_gets_full_outfit_and_real_power(server):
     """User-reported bugs: full armor set (not just weapon), equip-flawless
@@ -181,23 +304,11 @@ async def test_new_character_gets_full_outfit_and_real_power(server):
     power = db.get_char_data(char_id)["power"]
     assert power == comb, "character power must equal the item combValue sum"
 
-    # appraising the worn weapon (EQUIPPACK index 10000+slot) reveals attrs
-    # and keeps quality == derived tier
-    weapon = db.get_equipped(char_id, 0)
+    # worn gear is already appraised at seed; appraise only applies to NEW
+    # backpack items, so appraising a worn slot (10000+slot) must be rejected
     db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
     resp = await c.rpc(P.EQUIP_APPRAISE, {0: 10000 + 0})
-    assert resp.body[0] == 0
-    attr = db.get_item_attr(char_id, weapon)
-    assert attr["appraise"] == 1
-    assert attr["random_attri"]
-    assert attr["quality"] == GD._appraised_quality(weapon, attr["random_attri"])
-
-    # after appraising an equipped piece the stored power re-syncs to the
-    # new combat-value sum (equipped piece's quality may have improved)
-    equip2 = db.list_equipped_quality(char_id)
-    attr_map2 = db.list_item_attrs(char_id)
-    _out2, comb2 = GD.character_attributes(level, prof, equip2, attr_map2)
-    assert db.get_char_data(char_id)["power"] == comb2
+    assert resp.body[0] == 2
     await c.close()
 
 
@@ -207,7 +318,16 @@ async def test_equip_appraise_reveals_attributes(server):
     c, char_id = await login_and_pick(game_port, "Appraiser")
     db = srv.db
     prof = db.get_character(char_id)["profession"]
-    weapon = (prof + 1) * 10000 + 1
+    equipped_ids = {db.get_equipped(char_id, sl) for sl in range(6)}
+
+    def pick_equip(slot):
+        for t in range(1, 9):
+            cand = (prof + 1) * 10000 + (t - 1) * 100 + slot + 1
+            if cand in economy.ITEMS and cand not in equipped_ids:
+                return cand
+        raise AssertionError("no free equipment id for slot %d" % slot)
+
+    weapon = pick_equip(0)
     db.add_item(char_id, weapon, 1)
     db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
     idx = db.get_item_index(char_id, weapon)
@@ -223,7 +343,7 @@ async def test_equip_appraise_reveals_attributes(server):
     assert resp.body[0] == 2
 
     # a fresh chest with no gold fails (fee required)
-    chest = (prof + 1) * 10000 + 3
+    chest = pick_equip(2)
     db.add_item(char_id, chest, 1)
     db.add_currency(char_id, economy.CURRENCY_GOLD,
                     -db.get_currency(char_id, economy.CURRENCY_GOLD))
