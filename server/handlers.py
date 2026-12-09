@@ -447,6 +447,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         gold = self.server.db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
         s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
             wp.char_id, hp, 0, wp.level, hp, gold)})
+        # sync_common_data -> PlayerCommonData.SyncCommonData ->
+        # ResetFunctionUnlockData(): populates the per-function unlock state that
+        # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
+        # Without this push those buttons stay hidden even at level 80.
+        s.push(P.SYNC_COMMON_DATA, {0: int(time.time()), 1: 0, 2: 0, 3: 10000})
         # Only characters that already finished the download get start_enter_game
         # here: it sets PlayerData.IsFinishDownload=true (closing the download
         # panel) and refreshes the function buttons. New characters must see the
