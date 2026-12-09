@@ -109,7 +109,9 @@ def name_map():
     """tag value -> P constant name (first one wins)."""
     rev = {}
     for attr in dir(P):
-        if attr.startswith("_"):
+        if attr.startswith("_") or attr.startswith("CONTAINER_"):
+            # CONTAINER_* are the item-container ENUM, not protocol tags, and
+            # would shadow the real tags 2/3/4 (visitor/verfiy/login).
             continue
         val = getattr(P, attr)
         if isinstance(val, int):
@@ -121,6 +123,11 @@ def name_map():
 # inverted from a normal RPC (the server sends its request-class shape and
 # the client answers with its response class, e.g. sync_skill_info tag 540).
 SERVER_INITIATED_REPLY = frozenset({"sync_skill_info"})
+
+# messages whose protocol class carries no typed body in the dumped sources
+# (Protocol.cs defines them but no SprotoType/*.cs was recovered); empty
+# request/response specs are expected and decode fine (no fields to desync).
+EMPTY_BODY = frozenset({"map_ready"})
 
 
 def main():
@@ -137,8 +144,9 @@ def main():
             cname = name.lower() if name else str(tag)
             ct = client.get(cname)
             if ct is None:
-                print("  NO-CLIENT-TYPE  tag %-5d %s  spec=%s"
-                      % (tag, name, spec))
+                if cname not in EMPTY_BODY or spec:
+                    print("  NO-CLIENT-TYPE  tag %-5d %s  spec=%s"
+                          % (tag, name, spec))
                 continue
             # REQUEST_SPECS must match the client's request class. Server
             # responses usually match the client's response class, but pushes
