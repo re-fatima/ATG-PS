@@ -89,10 +89,7 @@ def field_types(body):
     return fields
 
 
-def kind_is_equal(a, b):
-    """Normalize kinds: read_obj/read_map both become nested-blob 'o'/'oa'."""
-    norm = {"o": "o", "oa": "oa", "ma": "oa", "a": "oa"}
-    return (a, b) in (("o", "o"), ("oa", "oa"), ("ma", "oa")) or a == b
+
 
 
 def load_client_types():
@@ -228,8 +225,6 @@ def main():
     for name, entry in sorted(client.items()):
         if name in known:
             continue
-        has_req = "request" in entry
-        has_rsp = "response" in entry
         req_fields = ",".join("%d:%s" % (f, entry["request"][f])
                               for f in sorted(entry.get("request", {})))
         rsp_fields = ",".join("%d:%s" % (f, entry["response"][f])

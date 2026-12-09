@@ -5,10 +5,10 @@ real values recovered from the APK's Data.bundle. A small set of legacy
 placeholder goods is kept for the shop flow tests. See research/server/README.md.
 """
 
-from . import game_data as GD
 from .game_data import ARMOR as REAL_ARMOR
 from .game_data import CARS as REAL_CARS
 from .game_data import ITEMS as REAL_ITEMS
+# re-exported: handlers.py references the profession table via economy.
 from .game_data import PROFESSIONS
 from .game_data import SKILLS as REAL_SKILLS
 from .game_data import WEAPONS as REAL_WEAPONS

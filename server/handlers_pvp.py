@@ -21,7 +21,6 @@ documented in research/server/README.md.
 """
 
 import logging
-import time
 
 from . import economy
 from . import protocol as P

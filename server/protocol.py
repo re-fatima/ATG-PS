@@ -843,7 +843,6 @@ RESPONSE_SPECS = {
     RET_BUY_CAR_SHOP: {0: "i"},
     ENTER_COPY_SCENE: {0: "i"},
     COPY_SCENE_RESULT: {0: "i", 1: "i", 2: "i"},
-    SYNC_COPYSCENES_INFO: {0: "oa"},
     UPDATE_COPYSCENE_INFO: {0: "i", 1: "i"},
     NEXT_WAVE: {0: "i"},
     COUNT_DOWN: {0: "i"},

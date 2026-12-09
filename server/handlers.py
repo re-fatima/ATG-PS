@@ -287,7 +287,6 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     async def h_login(self, s: Session, msg) -> None:
         account_id = int(msg.body.get(1, "0"))
-        row = self.server.db.verify_account(account_id, "")
         # login.request {session(0), id(1), logintype(2), version(3),
         #                unityVersion(4), serverId(5), time(6)}
         # The game server trusts the connection: account id comes from the
@@ -1608,7 +1607,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         db.add_currency(char_id, economy.CURRENCY_GOLD,
                         -economy.SKILL_LEVELUP_COST)
-        level = db.learn_skill(char_id, skill_id)
+        db.learn_skill(char_id, skill_id)
         s.respond(msg, {0: 0})
         self._sync_skills(s, char_id)
 

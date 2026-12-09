@@ -150,7 +150,6 @@ class World:
         return kind_def["exp"], kind_def["gold"], drops
 
     def respawn_npc(self, npc: WorldNpc) -> None:
-        kind_def = economy.NPC_KINDS[npc.kind]
         npc.dead = False
         npc.hp = npc.max_hp
 
