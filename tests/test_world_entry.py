@@ -31,7 +31,7 @@ from server.world import encode_character_blob, encode_character_aoi_blob, \
     encode_character_overview
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
-from tests.test_economy import decode_object_array
+from tests.test_economy import (decode_object_array, fresh_account)
 
 GENERAL_SPEC = {0: "s", 1: "i", 2: "i", 3: "s", 4: "i"}
 CHARACTER_SPEC = {0: "i", 1: "o", 2: "o", 5: "o", 6: "o", 7: "o",
@@ -47,16 +47,22 @@ MOVEMENT_SPEC = {0: "o", 1: "o"}
 POSITION_SPEC = {0: "i", 1: "i", 2: "i", 3: "i"}
 
 
-async def _login_and_create(game_port, name, profession=0):
+async def _login_and_create(game_port, name, profession=0, account=None):
     """visitor -> verfiy -> login -> character_create -> character_pick.
+
+    `account=(id, key)` logs in via `verfiy` directly (a second device);
+    visitor returns the stable account, so distinct players need their own.
 
     Returns (client, char_id). Does NOT send the legacy enter_map request —
     the real client never does.
     """
     c = await _connect(game_port)
-    resp = await c.rpc(P.VISITOR, {})
-    account_id = sproto.as_str(resp.body[0])
-    key = sproto.as_str(resp.body[1])
+    if account is None:
+        resp = await c.rpc(P.VISITOR, {})
+        account_id = sproto.as_str(resp.body[0])
+        key = sproto.as_str(resp.body[1])
+    else:
+        account_id, key = str(account[0]), account[1]
     resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
     session_id = resp.body[1]
     await c.rpc(P.LOGIN, {0: session_id, 1: account_id, 2: 0,
@@ -284,7 +290,8 @@ async def test_aoi_add_uses_character_aoi_blob(server):
     """aoi_add bodies carry SprotoType.character_aoi (movement at tag 5)."""
     srv, gate_port, game_port = server
     a, _ = await _login_and_create(game_port, "AoiA")
-    b, b_id = await _login_and_create(game_port, "AoiB")
+    b, b_id = await _login_and_create(game_port, "AoiB",
+                                      account=fresh_account(srv))
 
     for c in (a, b):
         await c.next_push(P.ENTER_MAP)
@@ -336,7 +343,8 @@ async def test_syn_friend_info_single_object(server):
     characterId(0), friendId(1), name(2), level(3), profession(4))."""
     srv, gate_port, game_port = server
     a, a_id = await _login_and_create(game_port, "FriendSyncA")
-    b, b_id = await _login_and_create(game_port, "FriendSyncB")
+    b, b_id = await _login_and_create(game_port, "FriendSyncB",
+                                      account=fresh_account(srv))
     for c in (a, b):
         await c.next_push(P.ENTER_MAP)
         await c.send_request(P.MAP_READY, {})

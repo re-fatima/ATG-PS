@@ -236,9 +236,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.respond(msg, {2: sproto.encode_object_array(servers)})
 
     async def h_visitor(self, s: Session, msg) -> None:
-        account_id, key = self.server.db.create_account()
+        account_id, key = self.server.db.get_or_create_account()
         s.account_id = account_id
-        log.info("created visitor account %d", account_id)
+        log.info("visitor login account %d (stable)", account_id)
         # response {id(0), key(1), state(2)}
         s.respond(msg, {
             0: str(account_id),
@@ -341,6 +341,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 profession = prof2
         if not name:
             name = "Gangster%d" % (self.server.next_session() % 100000)
+        # The v235 client re-enters the character-create flow on every cold
+        # relaunch (it does not auto-pick a saved character), so creating a
+        # fresh character here would re-roll the whole randomized outfit each
+        # restart ("like a new account"). Reuse the account's existing
+        # character instead so gear/level persist across restarts.
+        existing = self.server.db.list_characters(s.account_id or 0)
+        if existing:
+            cur = self.server.db.get_current_character(s.account_id or 0) \
+                or existing[0]
+            power = self.server.db.get_char_data(cur["id"]).get("power")
+            overview = W.encode_character_overview(
+                cur, tutorial=1 if self.server.db.get_progress(
+                    cur["id"], "tutorial_done") else 0, power=power)
+            s.respond(msg, {0: overview, 1: 0})
+            return
         start_level = 80
         row = self.server.db.create_character(s.account_id or 0, name, sex=sex,
                                               level=start_level,
@@ -399,25 +414,37 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     }
 
     def _roll_random_attrs(self, level: int) -> list:
-        """Random attributes for an equipment piece, scaled with the
-        character level (replicas the client shows after appraise)."""
-        n = random.choice([2, 3])
-        pool = random.sample(list(self._RANDOM_ATTR_FACTORS.items()), k=n)
+        """Roll an equipment piece's random attributes (the server is
+        authoritative; the client only reveals them on appraise).
+
+        Attributes are rolled FIRST; the item's quality tier is then derived
+        from their combined AttInitialScore (GameItem.GetQualityByScore), so
+        quality always reflects the attributes rather than being an unrelated
+        die roll. Higher attribute tiers give larger values, so a higher-tier
+        piece also has a larger quality and stronger base stats via the
+        QualityData modulus.
+        """
+        n = random.choice([2, 2, 3, 3, 4])
+        ids = random.sample(sorted(self._RANDOM_ATTR_FACTORS),
+                            k=min(n, len(self._RANDOM_ATTR_FACTORS)))
         entries = []
-        for idx, (attid, factor) in enumerate(pool):
-            value = max(1, int(level * factor * random.uniform(0.7, 1.3)))
-            q = self._roll_quality() % 4   # attribute tier 0..3
+        for idx, attid in enumerate(ids):
+            tier = min(5, int(random.triangular(0, 5, 1.3)))
+            factor = self._RANDOM_ATTR_FACTORS[attid]
+            value = max(1, int(level * factor * (0.5 + 0.3 * tier)
+                              * random.uniform(0.9, 1.1)))
             entries.append({"index": idx, "id": attid, "value": value,
-                            "quality": q})
+                            "quality": tier})
         return entries
 
     def _seed_starting_gear(self, char_id: int, profession: int,
                             level: int) -> tuple:
         """Full random starting outfit (real EquipData rows): a class weapon
         at a random tier plus the matching helmet/chest/leggings/belt/
-        necklace. Every piece gets a weighted quality tier and level-scaled
-        random attributes (hidden until appraised). The worn pieces live in
-        equip_slots only — they are never duplicated into the bag."""
+        necklace. Each piece's random attributes are rolled first and its
+        quality tier is derived from their score (GD._appraised_quality), so
+        a piece's colour/quality always matches its attributes. The worn
+        pieces live in equip_slots only — never duplicated into the bag."""
         tier = random.randint(1, 8)
         base = (profession + 1) * 10000 + (tier - 1) * 100
         gear = {}
@@ -426,10 +453,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             item_id = base + slot + 1   # +1 weapon, +2..+6 head..necklace
             if item_id not in economy.ITEMS:
                 continue
-            quality = self._roll_quality()
+            random_attri = self._roll_random_attrs(level)
+            quality = GD._appraised_quality(item_id, random_attri)
             gear[slot] = (item_id, quality)
             attrs[item_id] = {"quality": quality, "level": 0, "appraise": 0,
-                              "random_attri": self._roll_random_attrs(level)}
+                              "random_attri": random_attri}
             self.server.db.set_equipped(char_id, slot, item_id)
             self.server.db.set_item_attr(char_id, item_id, **attrs[item_id])
         return gear, attrs

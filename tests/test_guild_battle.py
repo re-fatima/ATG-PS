@@ -17,7 +17,8 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import server  # noqa: F401  (pytest fixture)
-from tests.test_economy import decode_object_array, login_and_pick
+from tests.test_economy import (decode_object_array, fresh_account,
+                                login_and_pick)
 
 
 def _guild_blob_create(srv, name):
@@ -87,7 +88,8 @@ async def test_guild_battle_full_flow(server):
     srv, gate_port, game_port = server
     # two guilds (one member each for simplicity)
     a, a_id = await login_and_pick(game_port, "WarChief")
-    b, b_id = await login_and_pick(game_port, "WarRival")
+    b, b_id = await login_and_pick(game_port, "WarRival",
+                                   account=fresh_account(srv))
     for client, name, cid in ((a, "RedGang", a_id), (b, "BlueGang", b_id)):
         await client.rpc(P.GUILD_CREATE, {0: name})
     # leader signs up fighters (self); names go as a string array blob

@@ -6,22 +6,43 @@ revival backend + on-device runtime redirect.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
-## Latest changes (2026-12-09)
+## Latest changes (2026-12-09, equipment milestone)
 
-- **Character create is fully server-generated** (client sends only
-  `{general:{name, profession}}`): spawn at **level 80**, random starting gear
-  (class weapon tier 1-8 + body armor + badge + fashion, each rolled on the real
-  QualityData tiers white→red), profession skill group (Batfighter 101-104 /
-  Boxer 201-204 / Gunner 301-304), and a computed power. Delivered in the
-  `main_player_create` blob: `attribute_other` (hp/level/power), the equip map
-  (object array of `gameitem`), and the skills map (object array of `skill_info`).
-- **Attributes** use the real AttributeData base (HP 500/ATK 100/DEF 50) grown by
-  level + per-item QualityData scores — a level-80 char is ~131k HP, not 8k.
-- **Download completion is per CHARACTER** (`progress.download_done`): the spawn
-  `download` field is 2 only after that character claims the reward, else 0.
-- **Feature buttons (Bag/Chara/Gang/Vehicle/Ranking)** unlock via a
-  `start_enter_game{state:1}` push after spawn (sets `IsFinishDownload=true` and
-  calls `FunctionBtnRootLogic.refershBtn`). The server now sends it.
+- **Full game data now extracted straight from the APK's `Data.bundle`**
+  (`tools/extract_data_tables.py`, UnityPy): `server/data/equip_tables.json`
+  now holds the COMPLETE `EquipData` (incl. `WeaponType`/`Class`/`QualityID`),
+  the full `QualityData` (EquipQualityScore / AttQualityScore /
+  AttInitialScore / Modulus / EquipInherit / WeaponInherit / EquipStar0..7 per
+  tier), the `EquipmentUpgradeData` K table and the full per-level `BaseLvData`
+  (RecomPower / Exp / ATK/HP/DEF... per profession). `server/data/game_tables.json`
+  holds ItemData / BadgeData / SkillData / NpcData / ConfigData / MissionData /
+  ShopData / FunctionData / MapInfoData.
+- **`server/game_data.py` is a faithful replica of the client's equipment
+  math** (EquipData + GameItem + QualityData + GameDefine): base attr =
+  `floor(BSValue*QualityModulus + K*itemLevel)` with the K column chosen by
+  WeaponType (weapons Job=-1) or Job (armor); combat value = sum(base
+  attrs * per-class combat weights, 2001-2013 = 5, unknown = 0); appraised
+  quality = GetQualityByScore summing per-attr `AttInitialScore` bucketed by
+  `EquipQualityScore`; star = `Class - 1` (item tier). `base_stats(level,
+  profession)` returns real BaseLvData; `character_attributes(...)` aggregates
+  base + equipment into atk/hp/def/hit/dge/cri/res and the combValue.
+- **Random attributes roll first and the item QUALITY is derived from their
+  score** (`_appraised_quality`), so a piece's colour always matches its
+  attributes (higher tier attrs -> higher quality -> stronger base via the
+  modulus). Appraise now keeps the tier stable instead of recomputing from an
+  unrelated quality field.
+- **`visitor` returns a STABLE guest account** (`db.get_or_create_account`:
+  the account holding the most characters), so a client that loses its saved
+  account and re-registers still lands on the same save (`get_or_create_account`
+  in `server/db.py`).
+- **Device/verfiy model is one-device-one-account.** Multi-player unit tests
+  mint distinct accounts via `tests/test_economy.py: fresh_account(srv)` +
+  `login_and_pick(..., account=(id,key))` (logs in through `verfiy` directly).
+  Multi-user call sites were updated in test_game_systems / test_world_entry /
+  test_guild_battle / test_pvp_dungeons.
+- **All 68 pytest tests pass** (~25 s); each test is well under 10 s.
+  `tests/test_equipment_math.py` pins the reconstructed math against the real
+  tables.
 
 ## Run the server (in the sandbox)
 

@@ -16,12 +16,20 @@ from server import sproto
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
 
 
-async def login_and_pick(game_port, name):
-    """Visitor -> verfiy -> login -> create -> pick -> enter map."""
+async def login_and_pick(game_port, name, account=None):
+    """Visitor -> verfiy -> login -> create -> pick -> enter map.
+
+    With `account=(id, key)` the helper emulates a second device that already
+    has a saved account: it logs in via `verfiy` directly instead of `visitor`
+    (visitor now returns the stable/main account, so distinct players must be
+    minted with their own accounts)."""
     c = await _connect(game_port)
-    resp = await c.rpc(P.VISITOR, {})
-    account_id = sproto.as_str(resp.body[0])
-    key = sproto.as_str(resp.body[1])
+    if account is None:
+        resp = await c.rpc(P.VISITOR, {})
+        account_id = sproto.as_str(resp.body[0])
+        key = sproto.as_str(resp.body[1])
+    else:
+        account_id, key = str(account[0]), account[1]
     resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
     session_id = resp.body[1]
     await c.rpc(P.LOGIN, {0: session_id, 1: account_id, 2: 0,
@@ -38,6 +46,11 @@ async def login_and_pick(game_port, name):
     # storage sync) so subsequent rpc() calls see their own responses
     await c.drain(0.4)
     return c, char_id
+
+
+def fresh_account(srv):
+    """Mint a distinct account for a second player in a multi-player test."""
+    return srv.db.create_account()
 
 
 def decode_object_array(blob) -> list:

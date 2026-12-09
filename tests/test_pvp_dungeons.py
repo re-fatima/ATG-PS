@@ -14,7 +14,8 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
-from tests.test_economy import decode_object_array, login_and_pick
+from tests.test_economy import (decode_object_array, fresh_account,
+                                login_and_pick)
 
 
 def _drain_pushes(c, want_type, want_count=1, timeout=3.0):
@@ -226,7 +227,8 @@ async def test_slot_machine_spin_and_pool(server):
 async def test_map_and_line_helpers(server):
     srv, gate_port, game_port = server
     a, a_id = await login_and_pick(game_port, "Mapper")
-    b, _ = await login_and_pick(game_port, "LineHop")
+    b, _ = await login_and_pick(game_port, "LineHop",
+                                account=fresh_account(srv))
 
     resp = await a.rpc(P.REQUEST_LINE_STATE, {0: "11"})
     counts = resp.body[0]             # decoded via UPDATE_LINE_STATE "ia"

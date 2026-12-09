@@ -10,6 +10,7 @@ player attacks, die, drop loot + exp + gold, and respawn after a delay.
 """
 
 import random
+import struct
 from pathlib import Path
 
 from . import economy
@@ -425,23 +426,56 @@ def compute_power(level: int, equip=None, profession: int = 0,
     combValue is the sum of the equipped items' client-side combat values
     (GameItem.GetItemCombatVal replica in game_data.item_combat_value), so the
     character's total matches exactly the per-item power numbers the client
-    shows in the equip window. `attrs` maps item_id -> {quality, level,
-    appraise, random_attri}; when absent the triples' quality field is used.
+    shows in the equip window. hp is the real BaseLvData base plus the
+    equipment's flat HP contributions. `attrs` maps item_id -> {quality,
+    level, appraise, random_attri}; when absent the triples' quality field is
+    used.
     """
-    equip = equip or []
-    attrs = attrs or {}
-    lv = level - 1
-    hp = 500 + lv * 77 + lv * lv * 20
-    power = 0
-    for _slot, item_id, quality in equip:
+    _attrs, comb = GD.character_attributes(level, profession, equip, attrs)
+    return comb, _attrs["hp"]
+
+
+def _split_object_array(blob: bytes) -> list:
+    """Split a sproto object-array blob (u32 len + object, repeated) into elements."""
+    out = []
+    pos = 0
+    while pos + 4 <= len(blob):
+        n = struct.unpack_from("<I", blob, pos)[0]
+        pos += 4
+        out.append(blob[pos:pos + n])
+        pos += n
+    return out
+
+
+def _patch_template_equip(template_arr: bytes, equip, attrs: dict) -> bytes:
+    """Keep the template's full equipment objects, wrap OUR item ids/qualities.
+
+    The v235 client's ObjInitPlayerData.InitData iterates the equip list and
+    dereferences every field of each element (attr blob at tag 7, nested
+    object at tag 9, ...). `encode_gameitem` only emits tags 0..6, so a
+    from-scratch element makes InitData throw and the loader parks at ~98%.
+    We therefore keep the template element layout verbatim and only rewrite
+    the item id (tag 1) and quality (tag 2) of the equipped slots.
+    """
+    elements = _split_object_array(template_arr)
+    by_slot = {}
+    for slot, item_id, q in equip:
         a = attrs.get(item_id, {})
-        q = int(a.get("quality", quality))
-        power += GD.item_combat_value(
-            item_id, q, int(a.get("level", 0)),
-            appraise=int(a.get("appraise", 0)),
-            random_attri=a.get("random_attri") or None,
-            profession=profession)
-    return power, hp
+        by_slot[int(slot)] = (str(item_id), int(a.get("quality", q)))
+    patched = []
+    for i, elem in enumerate(elements):
+        if i in by_slot and elem:
+            d = sproto.Decoder(elem)
+            f = {}
+            while True:
+                t = d.next_tag()
+                if t is None:
+                    break
+                f[t] = d.value if d.value >= 0 else d.read_raw()
+            f[1], f[2] = by_slot[i]
+            elem = P._enc.encode_object(f)
+        patched.append(elem)
+    return sproto.encode_object_array(patched)
 
 
 def _template_my_player(char_id: int, name: str, profession: int = 0,
@@ -483,19 +517,18 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
     # 7=movement 8=skills 9=equip 10=badge 11=fashion 12=potion 13=runtime
     # 14=equip_enhance 15=download 16=skill_index.
     model_id, base = PROFESSION_MODELS.get(profession, PROFESSION_MODELS[0])
-    weapon_item = None
-    if equip:
-        for slot, item_id, _q in equip:
-            if slot == 0:
-                weapon_item = str(item_id)
-                break
     fields[0] = char_id
     fields[1] = patch_sub(fields[1], {0: name, 1: profession})   # general
+    # visual fields 5 (WeaponId) and 15 (WeaponItemId) are a MODEL NAME and an
+    # item id respectively in the v235 client, and the spawn handler loads the
+    # weapon mesh synchronously from the model name — writing a bare item id
+    # there makes model loading fail and parks the loader at ~98%. Keep the
+    # template's model name; the real equipped weapon id rides in the equip
+    # list below and in aoi_update_attribute.
     fields[6] = patch_sub(fields[6], {                            # visual
         0: name, 1: model_id,
         2: base + "_T", 3: base + "_S", 4: base + "_X",
-        5: weapon_item if weapon_item else base + "_WQ",
-        14: weapon_item if weapon_item else base + "_WQ",
+        5: base + "_WQ",
     })
     if pos is not None:
         p = P.encode_position(**pos)
@@ -513,15 +546,7 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
         fields[8] = sproto.encode_object_array(                  # skills map
             [P.encode_skill_info(sid, lvl) for sid, lvl in skills])
     if equip is not None:
-        attrs = equip_attrs or {}
-        fields[9] = sproto.encode_object_array(                  # equip map
-            [P.encode_gameitem(
-                10000 + int(slot), item_id,
-                quality=int(attrs.get(item_id, {}).get("quality", q)),
-                level=int(attrs.get(item_id, {}).get("level", 0)),
-                appraise=int(attrs.get(item_id, {}).get("appraise", 0)),
-                random_attri=attrs.get(item_id, {}).get("random_attri"))
-             for slot, item_id, q in equip])
+        fields[9] = _patch_template_equip(fields[9], equip, equip_attrs or {})
     fields[15] = 2 if download is None else int(download)  # 2 => IsFinishDownload
     return P._enc.encode_object(fields)
 

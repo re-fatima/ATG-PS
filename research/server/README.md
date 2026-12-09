@@ -270,6 +270,33 @@ table-parsed):
   rounds on weekdays 5 (19:30) / 6 (20:30) / 7 (20:30), top-3 reward drops
   37001–37003.
 
+### Full equipment attribute math (client-accurate)
+
+`tools/extract_data_tables.py` re-extracts the COMPLETE tables from
+`assets/RES_235/Bundle/Data/Data.bundle` (UnityPy) into
+`server/data/equip_tables.json` (EquipData with WeaponType/Class/QualityID,
+the full 6-tier QualityData, the EquipmentUpgradeData K rows and per-level
+BaseLvData) and `server/data/game_tables.json` (Item/Badge/Skill/Npc/
+Config/Mission/Shop/Function/MapInfo). `server/game_data.py` replicates the
+decompiled client math (EquipData.GetAttrValByQualityAndLevel,
+GameItem.GetItemCombatVal / GetQualityByScore, GameDefine combat weights):
+
+- Base attribute: `floor(BSValue * QualityModulus + K * level)` — K comes from
+  the WeaponType (weapons carry Job=-1) or Job column of EquipmentUpgradeData.
+- Item combat value: `sum(baseAttr * classWeight)` (+ random attr values for
+  weapons Position != 0). Weights are the per-class GameDefine tables
+  (2001–2013 = 5, unknown = 0).
+- Appraised quality: sum of each random attribute's `AttInitialScore` bucketed
+  against the QualityData `EquipQualityScore` thresholds (GetQualityByScore).
+- Star (on the item) = `Class - 1` (item tier), not quality.
+- Character combValue = sum of the equipped items' combat values; character
+  attributes (atk/hp/def/hit/dge/cri/res) = BaseLvData at the level + the
+  equipment's flat contributions.
+
+The server rolls an item's random attributes first and derives its quality
+tier from their score, so quality always matches the attributes (and appraise
+cannot silently change the tier).
+
 ## What works with a real client
 
 - Account creation (visitor) and verification — matches the client's saved

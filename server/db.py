@@ -232,6 +232,21 @@ class Database:
         self._conn.commit()
         return cur.lastrowid, key
 
+    def get_or_create_account(self):
+        """Return a stable visitor account (id, key), minting one only when the
+        DB has none. The v235 client re-sends `visitor` on some relaunches; if
+        we minted a fresh account each time the player would land on an empty
+        account and be forced to re-create a character with re-rolled gear.
+        Reuse the account that holds the most characters (the "main" save)."""
+        row = self._conn.execute(
+            "SELECT a.id AS id, a.account_key AS account_key FROM accounts a"
+            " LEFT JOIN characters c ON c.account_id = a.id"
+            " GROUP BY a.id ORDER BY COUNT(c.id) DESC, a.id ASC LIMIT 1",
+        ).fetchone()
+        if row is not None:
+            return row["id"], row["account_key"]
+        return self.create_account()
+
     def verify_account(self, account_id: int, key: str):
         """Return the account row if id/key match, else None."""
         row = self._conn.execute(

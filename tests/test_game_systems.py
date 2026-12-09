@@ -14,7 +14,8 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
-from tests.test_economy import decode_object_array, login_and_pick
+from tests.test_economy import (decode_object_array, fresh_account,
+                                login_and_pick)
 
 
 def _collect_pushes(c, want_type, want_count=1, timeout=5.0):
@@ -221,7 +222,8 @@ async def test_open_item_package(server):
 async def test_guild_create_join_donate_buy(server):
     srv, gate_port, game_port = server
     leader, _ = await login_and_pick(game_port, "Don")
-    member, _ = await login_and_pick(game_port, "Capo")
+    member, _ = await login_and_pick(game_port, "Capo",
+                                     account=fresh_account(srv))
 
     # create
     resp = await leader.rpc(P.GUILD_CREATE, {0: "Corleone"})
@@ -269,7 +271,8 @@ async def test_guild_create_join_donate_buy(server):
 async def test_friends_flow(server):
     srv, gate_port, game_port = server
     a, a_id = await login_and_pick(game_port, "FriendA")
-    b, b_id = await login_and_pick(game_port, "FriendB")
+    b, b_id = await login_and_pick(game_port, "FriendB",
+                                   account=fresh_account(srv))
     # b's arrival generates an aoi_add push on a; drain it
     await a.drain(0.4)
 
@@ -303,7 +306,8 @@ async def test_friends_flow(server):
 async def test_mail_flow(server):
     srv, gate_port, game_port = server
     a, a_id = await login_and_pick(game_port, "Mailer")
-    b, b_id = await login_and_pick(game_port, "MailReceiver")
+    b, b_id = await login_and_pick(game_port, "MailReceiver",
+                                   account=fresh_account(srv))
     await a.drain(0.4)   # aoi_add for b's arrival
 
     resp = await a.rpc(P.SEND_MAIL, {0: "MailReceiver", 1: "Hey", 2: "Pay up"})

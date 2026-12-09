@@ -1,0 +1,202 @@
+"""Extract game data tables from the APK's Data.bundle into JSON.
+
+The v1.19 client ships its content as Unity `TextAsset`s inside
+`assets/RES_235/Bundle/Data/Data.bundle` (a UnityWeb/LZMA bundle). Each table
+is a small custom CSV:
+
+    <group header line>
+    ,STRING,INT,...            (column types)
+    *,ID,NAME,...              (column names)
+    *,1001,1-白,0,15,...       (data rows; first field is a marker)
+
+We read each TextAsset with UnityPy and write `server/data/equip_tables.json`
+(the equipment math tables) plus `server/data/game_tables.json` (the rest of
+the content: items/badges/skills/npcs/config) so the server uses the real
+values instead of hand-entered approximations.
+
+Usage:  python3 tools/extract_data_tables.py
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUNDLE = ROOT / "assets" / "RES_235" / "Bundle" / "Data" / "Data.bundle"
+OUT_EQUIP = ROOT / "server" / "data" / "equip_tables.json"
+OUT_GAME = ROOT / "server" / "data" / "game_tables.json"
+
+# Data.bundle TextAssets we care about.
+EQUIP_TABLES = ("EquipData", "QualityData", "EquipmentUpgradeData", "BaseLvData")
+GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
+               "NpcData", "ConfigData", "MissionData", "ShopData", "CarData",
+               "FunctionData", "MapInfoData", "CreateRoleData")
+
+
+def _read_text_assets(path: Path) -> dict:
+    import UnityPy
+
+    out = {}
+    env = UnityPy.load(str(path))
+    for obj in env.objects:
+        if obj.type.name != "TextAsset":
+            continue
+        d = obj.read()
+        raw = getattr(d, "m_Script", None)
+        if raw is None:
+            raw = getattr(d, "script", b"")
+        if isinstance(raw, str):
+            raw = raw.encode("utf-8", "surrogateescape")
+        out[d.m_Name] = raw.decode("utf-8", "replace")
+    return out
+
+
+def _parse_table(text: str):
+    """Return (field_names, list_of_row_dicts) for one Data.bundle CSV."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    rows = [ln.split(",") for ln in lines]
+    hdr = None
+    for i, r in enumerate(rows[:8]):
+        if len(r) > 2 and r[1] in ("ID", "PartID", "Lv", "Key"):
+            hdr = i
+            break
+    if hdr is None:
+        return [], []
+    names = [n.strip() for n in rows[hdr][1:]]
+    data = []
+    for r in rows[hdr + 1:]:
+        if not r or all(c == "" for c in r):
+            continue
+        vals = r[1:]
+        if len(vals) < len(names):
+            vals = vals + [""] * (len(names) - len(vals))
+        data.append(dict(zip(names, vals[:len(names)])))
+    return names, data
+
+
+def _int(v, default=0) -> int:
+    v = (v or "").strip()
+    if v == "":
+        return default
+    try:
+        return int(float(v))
+    except ValueError:
+        return default
+
+
+def _build_equip_tables(tables: dict) -> dict:
+    equip = {}
+    _, equip_rows = _parse_table(tables["EquipData"])
+    for r in equip_rows:
+        iid = (r.get("ID") or "").strip()
+        if not iid:
+            continue
+        equip[iid] = {
+            "name": r.get("NAME", ""),
+            "job": _int(r.get("Job"), -1),
+            "position": _int(r.get("Position")),
+            "basestatus": _int(r.get("Basestatus")),
+            "bsv": _int(r.get("BSValue")),
+            "status1": _int(r.get("Status1")),
+            "es1v": _int(r.get("ES1V")),
+            "status2": _int(r.get("Status2")),
+            "es2v": _int(r.get("ES2V")),
+            "exstatus": _int(r.get("ExStatus")),
+            "exv": _int(r.get("ExV")),
+            "qualityid": (r.get("QualityID") or "").strip(),
+            "weapon_type": _int(r.get("WeaponType"), -1),
+            "class": _int(r.get("Class")),
+            "upgrade_max": _int(r.get("UpgradeMaxLevel")),
+        }
+
+    # QualityData: 6 consecutive rows per quality id (tiers white..red),
+    # columns EquipQualityScore / AttQualityScore / AttInitialScore / Modulus
+    # / EquipInherit / WeaponInherit / EquipStar0..7.
+    quality = {}
+    _, q_rows = _parse_table(tables["QualityData"])
+    for r in q_rows:
+        qid = (r.get("ID") or "").strip()
+        if not qid:
+            continue
+        stars = [_int(r.get("EquipStar%d" % k)) for k in range(8)]
+        quality.setdefault(qid, []).append({
+            "name": r.get("NAME", ""),
+            "EquipQualityScore": _int(r.get("EquipQualityScore")),
+            "AttQualityScore": _int(r.get("AttQualityScore")),
+            "AttInitialScore": _int(r.get("AttInitialScore")),
+            "Modulus": _int(r.get("Modulus")),
+            "EquipInherit": _int(r.get("EquipInherit")),
+            "WeaponInherit": _int(r.get("WeaponInherit")),
+            "EquipStar": stars,
+        })
+
+    # EquipmentUpgradeData: PartID -> Level -> 12 K values
+    # [ParamK1..4 (Bat), QJK1..4, NQK1..4]
+    upgrade = {}
+    _, u_rows = _parse_table(tables["EquipmentUpgradeData"])
+    for r in u_rows:
+        part = (r.get("PartID") or "").strip()
+        if part == "":
+            continue
+        lvl = _int(r.get("Level"))
+        if lvl <= 0:
+            continue
+        upgrade.setdefault(part, {})[str(lvl)] = [
+            _int(r.get("ParameterK1")), _int(r.get("ParameterK2")),
+            _int(r.get("ParameterK3")), _int(r.get("ParameterK4")),
+            _int(r.get("QJParameterK1")), _int(r.get("QJParameterK2")),
+            _int(r.get("QJParameterK3")), _int(r.get("QJParameterK4")),
+            _int(r.get("NQParameterK1")), _int(r.get("NQParameterK2")),
+            _int(r.get("NQParameterK3")), _int(r.get("NQParameterK4")),
+        ]
+
+    # BaseLvData: per-level recommended power + base attributes per class.
+    base = {}
+    _, b_rows = _parse_table(tables["BaseLvData"])
+    for r in b_rows:
+        lvl = (r.get("Lv") or "").strip()
+        if not lvl:
+            continue
+        base[lvl] = {k: _int(v) for k, v in r.items() if k != "Lv"}
+
+    return {"equip": equip, "quality": quality, "upgrade": upgrade, "base": base}
+
+
+def _build_game_tables(tables: dict) -> dict:
+    out = {}
+    for name in GAME_TABLES:
+        if name not in tables:
+            continue
+        _, rows = _parse_table(tables[name])
+        out[name] = rows
+    return out
+
+
+def main(argv) -> int:
+    if not BUNDLE.exists():
+        print("missing bundle:", BUNDLE, file=sys.stderr)
+        return 1
+    tables = _read_text_assets(BUNDLE)
+    print("text assets:", len(tables))
+    missing = [n for n in EQUIP_TABLES if n not in tables]
+    if missing:
+        print("missing equip tables:", missing, file=sys.stderr)
+        return 1
+
+    equip_tables = _build_equip_tables(tables)
+    OUT_EQUIP.parent.mkdir(parents=True, exist_ok=True)
+    OUT_EQUIP.write_text(json.dumps(equip_tables, ensure_ascii=False), "utf-8")
+    print("wrote %s  equip=%d quality=%d upgrade=%d base=%d" % (
+        OUT_EQUIP.name, len(equip_tables["equip"]),
+        len(equip_tables["quality"]), len(equip_tables["upgrade"]),
+        len(equip_tables["base"])))
+
+    game_tables = _build_game_tables(tables)
+    OUT_GAME.write_text(json.dumps(game_tables, ensure_ascii=False), "utf-8")
+    print("wrote %s  tables=%s" % (OUT_GAME.name, list(game_tables)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

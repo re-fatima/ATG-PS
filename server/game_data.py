@@ -114,14 +114,18 @@ def equipment_tables() -> dict:
 
 def _armor() -> dict:
     """All non-weapon equipment (helmet/chest/leggings/belt/necklace) from the
-    real EquipData rows (Position 1..5, every class and tier)."""
+    real EquipData rows (Position 1..5). Standard numeric ids only; event /
+    variant rows with string ids are ignored here (they are still present in
+    the raw `equip` table for the combat-value math)."""
     tables = equipment_tables()
     out = {}
     slot_names = {1: "Helmet", 2: "Chest", 3: "Leggings", 4: "Belt", 5: "Necklace"}
     for iid, row in tables["equip"].items():
+        if not str(iid).isdigit():
+            continue
         iid = int(iid)
-        job, position = row[0], row[1]
-        if position == "0":            # slot 0 is the weapon (WEAPONS)
+        position = row.get("position", 0)
+        if position == 0:              # slot 0 is the weapon (WEAPONS)
             continue
         slot = int(position)
         # standard class ids: base (10000/20000/30000) + (tier-1)*100 + slot
@@ -129,9 +133,9 @@ def _armor() -> dict:
             continue
         tier = ((iid - slot) % 10000) // 100 + 1
         out[iid] = {
-            "name": "%s Lv.%d" % (slot_names[slot], tier),
+            "name": "%s Lv.%d" % (slot_names.get(slot, "Armor"), tier),
             "slot": slot,
-            "job": int(job) if job.isdigit() else -1,
+            "job": int(row.get("job", -1)),
             "tier": tier,
             "equip_type": 2,           # ItemData type 2 = equipment
         }
@@ -155,15 +159,21 @@ def combat_weight(profession: int) -> dict:
 
 
 _COMBAT_WEIGHT = {
-    # Batfighter (XD)
+    # Batfighter (XD) — GameDefine.ATTRIBUTE_COMBAT_VAL_DIC_XD
     0: {1001: 16.0, 1002: 1.0, 1003: 11.0, 1004: 2.0, 1005: 5.5, 1006: 10.0,
-        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0},
-    # Boxer (QJ)
+        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0,
+        2001: 5.0, 2002: 5.0, 2003: 5.0, 2004: 5.0, 2005: 5.0, 2006: 5.0,
+        2007: 5.0, 2008: 5.0, 2009: 5.0, 2012: 5.0, 2013: 5.0},
+    # Boxer (QJ) — ATTRIBUTE_COMBAT_VAL_DIC_QJ
     1: {1001: 20.0, 1002: 1.0, 1003: 12.0, 1004: 1.0, 1005: 6.0, 1006: 5.0,
-        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0},
-    # Gunner (NQS)
+        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0,
+        2001: 5.0, 2002: 5.0, 2003: 5.0, 2004: 5.0, 2005: 5.0, 2006: 5.0,
+        2007: 5.0, 2008: 5.0, 2009: 5.0, 2012: 5.0, 2013: 5.0},
+    # Gunner (NQS) — ATTRIBUTE_COMBAT_VAL_DIC_NQS
     2: {1001: 7.0, 1002: 1.0, 1003: 7.4, 1004: 3.0, 1005: 3.7, 1006: 15.0,
-        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0},
+        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0,
+        2001: 5.0, 2002: 5.0, 2003: 5.0, 2004: 5.0, 2005: 5.0, 2006: 5.0,
+        2007: 5.0, 2008: 5.0, 2009: 5.0, 2012: 5.0, 2013: 5.0},
 }
 
 # --- item combat value (replicas of GameItem/EquipData math) ------------------
@@ -175,24 +185,51 @@ _COMBAT_WEIGHT = {
 # items' combat values the client shows.
 
 
-def equip_row(item_id) -> list:
-    """Raw EquipData list for an item id or None.
+def equip_row(item_id):
+    """Raw EquipData dict for an item id or None.
 
-    [job, position, basestatus, bsv, status1, es1v, status2, es2v,
-     exstatus, exv, qualityid]
+    Keys: name, job, position, basestatus, bsv, status1, es1v, status2,
+    es2v, exstatus, exv, qualityid, weapon_type, class, upgrade_max.
     """
     return equipment_tables()["equip"].get(str(item_id))
 
 
-def _quality_modulus(qualityid: str, item_quality: int) -> float:
-    """QualityData modulus for a quality tier (white..red)."""
-    rows = equipment_tables()["quality"].get(qualityid)
+def _quality_rows(quality_id) -> list:
+    """The 6 QualityData tiers (white..red) for an EquipData.QualityID."""
+    return equipment_tables()["quality"].get(str(quality_id), [])
+
+
+def _quality_modulus(quality_id, item_quality: int) -> float:
+    """QualityData.ModulusVal for a quality tier (white..red)."""
+    rows = _quality_rows(quality_id)
     if not rows or item_quality < 0 or item_quality >= len(rows):
         return 1.0
-    try:
-        return rows[item_quality][1] / 10000.0
-    except (IndexError, TypeError):
-        return 1.0
+    return rows[item_quality]["Modulus"] / 10000.0
+
+
+def _attr_class(row) -> int:
+    """Class column for EquipmentUpgradeData K values: Job, or WeaponType for
+    weapons (weapons carry Job == -1)."""
+    job = int(row.get("job", -1))
+    return int(row.get("weapon_type", 0)) if job == -1 else job
+
+
+def _upgrade_k(item_id, row, quality_value_idx: int, item_level: int) -> float:
+    """K * itemLevel from EquipmentUpgradeData for the item's class+quality.
+
+    EquipmentUpgradeData.GetEquipKByQuality: job 0 -> ParameterK1..4,
+    job 1 -> QJParameterK1..4, job 2 -> NQParameterK1..4 (K is stored /100).
+    """
+    if item_level <= 0 or not (0 <= quality_value_idx <= 3):
+        return 0.0
+    lv_rows = equipment_tables()["upgrade"].get(
+        str(row.get("position", 0)), {})
+    krow = lv_rows.get(str(item_level))
+    if not krow:
+        return 0.0
+    cls = _attr_class(row)
+    base_idx = 8 if cls == 2 else (4 if cls == 1 else 0)
+    return krow[base_idx + quality_value_idx] / 100.0 * item_level
 
 
 def attribute_value_by_quality_and_level(item_id, quality_value_idx: int,
@@ -200,41 +237,19 @@ def attribute_value_by_quality_and_level(item_id, quality_value_idx: int,
                                          item_level: int) -> int:
     """EquipData.GetAttrValByQualityAndLevel replica.
 
-    `quality_value_idx` is 0..3 (Basestatus/Status1/Status2/ExStatus);
-    returns the base attribute value scaled by the quality modulus plus the
-    per-level upgrade K contribution.
+    Returns floor(baseValue * qualityModulus + K * itemLevel) — one floor, as
+    the client's `Mathf.FloorToInt(base + k * level)`. `quality_value_idx` is
+    0..3 for [Basestatus, Status1, Status2, ExStatus].
     """
     row = equip_row(item_id)
-    if row is None:
+    if row is None or not (0 <= quality_value_idx <= 3):
         return 0
-    values = [int(row[3] or 0), int(row[5] or 0), int(row[7] or 0),
-              int(row[9] or 0)]
-    if quality_value_idx < 0 or quality_value_idx >= len(values):
-        return 0
-    base = int(values[quality_value_idx] *
-               _quality_modulus(row[10], item_quality))
-    if item_level > 0:
-        base += _upgrade_k(item_id, row, quality_value_idx, item_level)
-    return int(base)
-
-
-def _upgrade_k(item_id, row, quality_value_idx: int, item_level: int) -> int:
-    """floor(K * itemLevel) from EquipmentUpgradeData (class specific)."""
-    position = int(row[1])
-    lv_rows = equipment_tables()["upgrade"].get(str(position), {})
-    krow = lv_rows.get(item_level)
-    if not krow:
-        return 0
-    job = int(row[0] or 0)
-    # job -1 (weapons) use the Batfighter (XD) column set
-    idx = quality_value_idx
-    if idx > 3:
-        return 0
-    if job == 1:
-        return int(krow[4 + idx] / 100.0 * item_level)
-    if job == 2:
-        return int(krow[8 + idx] / 100.0 * item_level)
-    return int(krow[idx] / 100.0 * item_level)
+    values = [row.get("bsv", 0), row.get("es1v", 0),
+              row.get("es2v", 0), row.get("exv", 0)]
+    modulus = _quality_modulus(row.get("qualityid", ""), item_quality)
+    base = values[quality_value_idx] * modulus
+    k = _upgrade_k(item_id, row, quality_value_idx, item_level)
+    return int(base + k)
 
 
 def get_base_attribute_ids(item_id) -> list:
@@ -243,9 +258,16 @@ def get_base_attribute_ids(item_id) -> list:
     row = equip_row(item_id)
     if row is None:
         return []
-    ids = [int(row[2] or 0), int(row[4] or 0), int(row[6] or 0),
-           int(row[8] or 0)]
+    ids = [row.get("basestatus", 0), row.get("status1", 0),
+           row.get("status2", 0), row.get("exstatus", 0)]
     return [(i, attid) for i, attid in enumerate(ids) if attid != 0]
+
+
+def equip_base_attributes(item_id, quality: int, item_level: int = 0) -> list:
+    """Flat (attributeId, value) contributions of an item's base attributes."""
+    return [(attid, attribute_value_by_quality_and_level(
+                item_id, i, quality, item_level))
+            for i, attid in get_base_attribute_ids(item_id)]
 
 
 def item_combat_value(item_id, quality: int, item_level: int,
@@ -253,12 +275,11 @@ def item_combat_value(item_id, quality: int, item_level: int,
                       profession: int = 0) -> int:
     """GameItem.GetItemCombatVal replica for EQUIP items.
 
-    For weapons (subtype 0) only the base attack attribute counts. For all
-    other equipment, an appraised item's random attributes add their value
-    weighted by the class combat weight. The item's effective quality is the
-    appraised score when IsAppraise, else the raw quality field.
+    Sums base attribute values * the class combat weight; non-weapons
+    (Position != 0) also add their random attributes' values. The item's
+    effective quality is the appraised score when IsAppraise, else the raw
+    quality field.
     """
-    from . import game_data as _gd
     row = equip_row(item_id)
     if row is None:
         return 0
@@ -270,48 +291,107 @@ def item_combat_value(item_id, quality: int, item_level: int,
     for qidx, attid in get_base_attribute_ids(item_id):
         val = attribute_value_by_quality_and_level(
             item_id, qidx, eff_quality, item_level)
-        total += val * weights.get(attid, 5.0)
-    if random_attri and int(row[1]) != 0:   # SubType == 0 → weapon, skip random
+        total += val * weights.get(attid, 0.0)
+    if random_attri and int(row.get("position", 0)) != 0:   # weapons skip random
         for entry in random_attri:
             total += (int(entry.get("value", 0))
-                      * weights.get(int(entry.get("id", 1001)), 5.0))
+                      * weights.get(int(entry.get("id", 1001)), 0.0))
     return int(total)
 
 
 def _appraised_quality(item_id, random_attri) -> int:
-    """GetQualityByScore replica: the item's quality tier derived from the
-    summed attribute scores of its (appraised) random attributes."""
-    tables = equipment_tables()
+    """GameItem.GetQualityByScore replica: sum each random attribute's
+    AttInitialScore for its quality tier, then bucket against the
+    EquipQualityScore thresholds of the item's QualityID."""
     row = equip_row(item_id)
     if row is None:
         return 0
-    qualityid = row[10]
-    qrows = tables["quality"].get(qualityid, [])
+    qrows = _quality_rows(row.get("qualityid", ""))
+    if not qrows:
+        return 0
     score = 0
-    if random_attri:
-        for entry in random_attri:
-            qidx = int(entry.get("quality", 0))
-            if qrows and 0 <= qidx < len(qrows):
-                score += qrows[qidx][0]
-    quality = 0
+    for entry in (random_attri or []):
+        q = int(entry.get("quality", 0))
+        if 0 <= q < len(qrows):
+            score += qrows[q]["AttInitialScore"]
+    last = len(qrows) - 1
     for i, qr in enumerate(qrows):
-        if score < qr[0]:
-            quality = max(0, i - 1)
-            break
-        quality = i
-    return quality
+        if score < qr["EquipQualityScore"]:
+            return i - 1 if i > 0 else 0
+        if i == last:
+            return i
+    return 0
+
+
+def get_star_by_score(item_id) -> int:
+    """GameItem.GetStarByScore for EQUIP items: Class - 1 (the item tier)."""
+    row = equip_row(item_id)
+    if row is None:
+        return 0
+    cls = int(row.get("class", 0))
+    return cls - 1 if cls >= 1 else 0
+
+
+_ATTR_FIELD = {1001: "atk", 1002: "hp", 1003: "def", 1004: "hit",
+               1005: "dge", 1006: "cri", 1007: "res"}
+
+
+def base_stats(level: int, profession: int = 0) -> dict:
+    """Real BaseLvData row for a level, keyed by the client attribute ids."""
+    base = equipment_tables().get("base", {})
+    r = base.get(str(level)) or base.get(str(level - 1)) or base.get("1") or {}
+    suffix = {0: "XD", 1: "QJ", 2: "NQ"}.get(profession, "XD")
+    return {
+        "power": int(r.get("RecomPower", 0)),
+        "exp": int(r.get("Exp", 0)),
+        "atk": int(r.get("ATK" + suffix, 0)),
+        "hp": int(r.get("HP" + suffix, 0)),
+        "def": int(r.get("DEF" + suffix, 0)),
+        "hit": int(r.get("HIT" + suffix, 0)),
+        "dge": int(r.get("DGE" + suffix, 0)),
+        "cri": int(r.get("CRI" + suffix, 0)),
+        "res": int(r.get("RES" + suffix, 0)),
+    }
+
+
+def character_attributes(level: int, profession: int, equip, attrs: dict):
+    """Aggregate the character's combat attributes from BaseLvData plus every
+    equipped item's base + random attribute contributions.
+
+    Returns (attrs, comb_value) where attrs holds atk/hp/def/hit/dge/cri/res
+    and comb_value equals the sum of the per-item GameItem.GetItemCombatVal
+    values (what the client shows as each item's power, and their total).
+    """
+    s = base_stats(level, profession)
+    out = {"atk": s["atk"], "hp": s["hp"], "def": s["def"],
+           "hit": s["hit"], "dge": s["dge"], "cri": s["cri"],
+           "res": s["res"]}
+    comb = 0
+    attrs = attrs or {}
+    for _slot, item_id, q in (equip or []):
+        a = attrs.get(item_id, {})
+        qq = int(a.get("quality", q))
+        lvl = int(a.get("level", 0))
+        ra = a.get("random_attri") or None
+        comb += item_combat_value(item_id, qq, lvl,
+                                  appraise=int(a.get("appraise", 0)),
+                                  random_attri=ra, profession=profession)
+        for attid, val in equip_base_attributes(item_id, qq, lvl):
+            f = _ATTR_FIELD.get(attid)
+            if f:
+                out[f] += val
+        for entry in (ra or []):
+            f = _ATTR_FIELD.get(int(entry.get("id", 0)))
+            if f:
+                out[f] += int(entry.get("value", 0))
+    return out, comb
 
 
 def item_level_power(level: int) -> int:
     """BaseLvData.RecomPower — the real recommended combat power per level."""
     base = equipment_tables().get("base", {})
-    row = base.get(str(level)) or base.get(str(level - 1)) or base.get("1")
-    if not row:
-        return 0
-    try:
-        return int(row[0])
-    except (TypeError, ValueError):
-        return 0
+    r = base.get(str(level)) or base.get(str(level - 1)) or base.get("1") or {}
+    return int(r.get("RecomPower", 0))
 
 
 # --- consumables & goods (real ItemData rows with prices) ---------------------
