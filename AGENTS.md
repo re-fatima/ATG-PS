@@ -3,6 +3,11 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+**Milestone 7 (2026-12-09) is DONE**: protocol specs audited against the
+decompiled SprotoType classes (`tools/check_protocol_specs.py`, 0 issues),
+wire-type mismatches fixed, dead code removed, README + CHANGELOG rewritten.
+See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
+
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
