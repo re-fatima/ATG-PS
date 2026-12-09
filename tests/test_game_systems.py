@@ -109,38 +109,74 @@ async def test_equip_and_unequip_flow(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Fashionista")
     db = srv.db
-    db.add_item(char_id, 12, 1)   # Rifle, weapon
-    db.add_item(char_id, 3, 1)    # Body Armor
-    db.add_item(char_id, 20, 1)   # Badge
-    db.add_item(char_id, 31, 1)   # Fashion
+    prof = db.get_character(char_id)["profession"]
 
-    resp = await c.rpc(P.EQUIP_ITEM, {0: 12})
+    # real class-locked equipment from the APK tables
+    weapon = (prof + 1) * 10000 + 1          # class weapon Lv.1
+    chest = (prof + 1) * 10000 + 3           # chest
+    db.add_item(char_id, weapon, 1)
+    db.add_item(char_id, chest, 1)
+    idx_w = db.get_item_index(char_id, weapon)
+    idx_c = db.get_item_index(char_id, chest)
+
+    resp = await c.rpc(P.EQUIP_ITEM, {0: idx_w})
     assert resp.body[0] == 0
-    assert db.get_equipped(char_id, 0) == 12
+    assert db.get_equipped(char_id, 0) == weapon
+    # the worn weapon must NOT remain in the bag (bag/equip duplication bug)
+    assert db.get_item_count(char_id, weapon) == 0
 
-    resp = await c.rpc(P.EQUIP_ITEM, {0: 3})
+    resp = await c.rpc(P.EQUIP_ITEM, {0: idx_c})
     assert resp.body[0] == 0
-    assert db.get_equipped(char_id, 1) == 3
+    assert db.get_equipped(char_id, 2) == chest
 
-    resp = await c.rpc(P.EQUIP_BADGE, {0: 20})
-    assert resp.body[0] == 0
-    assert db.get_equipped(char_id, 2) == 20
-
-    resp = await c.rpc(P.EQUIP_FASHION_ITEM, {0: 31})
-    assert resp.body[0] == 0
-    assert db.get_equipped(char_id, 3) == 31
-
-    resp = await c.rpc(P.UNEQUIP_ITEM, {0: 1})
-    assert resp.body[0] == 0
-    assert db.get_equipped(char_id, 1) is None
-
-    resp = await c.rpc(P.UNEQUIP_BADGE, {})
+    # unequip targets the worn EQUIPPACK indexId (10000 + slot)
+    resp = await c.rpc(P.UNEQUIP_ITEM, {0: 10000 + 2})
     assert resp.body[0] == 0
     assert db.get_equipped(char_id, 2) is None
+    assert db.get_item_count(char_id, chest) == 1
+
+    # equipping another class' weapon fails (real EquipData job lock)
+    other_weapon = ((prof + 1) % 3 + 1) * 10000 + 1
+    db.add_item(char_id, other_weapon, 1)
+    resp = await c.rpc(P.EQUIP_ITEM, {0: db.get_item_index(char_id, other_weapon)})
+    assert resp.body[0] == 4
 
     # equipping an item you do not own fails
-    resp = await c.rpc(P.EQUIP_ITEM, {0: 11})
+    resp = await c.rpc(P.EQUIP_ITEM, {0: 99999})
+    assert resp.body[0] == 2
+
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_equip_appraise_reveals_attributes(server):
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Appraiser")
+    db = srv.db
+    prof = db.get_character(char_id)["profession"]
+    weapon = (prof + 1) * 10000 + 1
+    db.add_item(char_id, weapon, 1)
+    db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
+    idx = db.get_item_index(char_id, weapon)
+
+    resp = await c.rpc(P.EQUIP_APPRAISE, {0: idx})
+    assert resp.body[0] == 0
+    attr = db.get_item_attr(char_id, weapon)
+    assert attr["appraise"] == 1
+    assert attr["random_attri"]
+
+    # appraising an item the character does not own fails
+    resp = await c.rpc(P.EQUIP_APPRAISE, {0: 99999})
+    assert resp.body[0] == 2
+
+    # a fresh chest with no gold fails (fee required)
+    chest = (prof + 1) * 10000 + 3
+    db.add_item(char_id, chest, 1)
+    db.add_currency(char_id, economy.CURRENCY_GOLD,
+                    -db.get_currency(char_id, economy.CURRENCY_GOLD))
+    resp = await c.rpc(P.EQUIP_APPRAISE, {0: db.get_item_index(char_id, chest)})
     assert resp.body[0] == 3
+    assert db.get_item_attr(char_id, chest)["appraise"] == 0
 
     await c.close()
 
@@ -172,9 +208,9 @@ async def test_open_item_package(server):
 
     resp = await c.rpc(P.OPEN_ITEM_PACKAGE, {0: 40})
     assert resp.body[0] == 0
-    contents = [sproto.decode_typed(e, {0: "i", 1: "i"})
+    contents = [sproto.decode_typed(e, {0: "s", 1: "i", 2: "i"})
                 for e in decode_object_array(resp.body[1])]
-    assert {x[0]: x[1] for x in contents} == {1: 3, 2: 5}
+    assert {int(x[0]): x[1] for x in contents} == {1: 3, 2: 5}
     assert srv.db.get_item_count(char_id, 40) == 0
     assert srv.db.get_item_count(char_id, 1) == 3
     assert srv.db.get_item_count(char_id, 2) == 5

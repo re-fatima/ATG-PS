@@ -33,7 +33,7 @@ from server.world import encode_character_blob, encode_character_aoi_blob, \
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
 from tests.test_economy import decode_object_array
 
-GENERAL_SPEC = {0: "s", 1: "i", 2: "i", 3: "s"}
+GENERAL_SPEC = {0: "s", 1: "i", 2: "i", 3: "s", 4: "i"}
 CHARACTER_SPEC = {0: "i", 1: "o", 2: "o", 5: "o", 6: "o", 7: "o",
                   13: "o"}
 CHARACTER_AOI_SPEC = {0: "i", 1: "o", 2: "o", 3: "o", 5: "o", 6: "o"}
@@ -86,7 +86,7 @@ def test_character_blob_movement_at_wire_tag_7():
     d = sproto.decode_typed(blob, CHARACTER_SPEC)
     assert d[0] == 42
     general = sproto.decode_typed(sproto.as_bytes(d[1]), GENERAL_SPEC)
-    assert general == {0: "TagSeven", 1: 1, 2: 0, 3: "11"}
+    assert general == {0: "TagSeven", 1: 1, 2: 0, 3: "11", 4: 0}
     # attribute_other / property / visual / runtime must be present too —
     # the client hard-dereferences all of them in ObjInitPlayerData.
     attr = sproto.decode_typed(sproto.as_bytes(d[2]), ATTRIBUTE_OTHER_SPEC)
@@ -238,9 +238,9 @@ async def test_real_client_world_entry_flow(server):
     mpc = await c.next_push(P.MAIN_PLAYER_CREATE)
     assert mpc is not None, \
         "main_player_create must arrive before map_ready is sent"
-    top = sproto.decode_typed(sproto.as_bytes(mpc.body[0]),
-                              {0: "o", 1: "o"})
-    char = sproto.decode_typed(sproto.as_bytes(top[0]), CHARACTER_SPEC)
+    # the push body IS main_player_create.request:
+    #   field 0 = character blob, field 1 = movement blob
+    char = sproto.decode_typed(sproto.as_bytes(mpc.body[0]), CHARACTER_SPEC)
     assert char[0] == char_id
     move = sproto.decode_typed(sproto.as_bytes(char[7]), MOVEMENT_SPEC)
     assert move is not None and 0 in move
@@ -250,7 +250,7 @@ async def test_real_client_world_entry_flow(server):
     assert 2 in char and 5 in char and 6 in char and 13 in char
 
     # the standalone movement field (tag 1) is a valid movement blob too
-    move2 = sproto.decode_typed(sproto.as_bytes(top[1]), MOVEMENT_SPEC)
+    move2 = sproto.decode_typed(sproto.as_bytes(mpc.body[1]), MOVEMENT_SPEC)
     assert 0 in move2
 
     # 3) the client (now past the loading window) answers map_ready and the

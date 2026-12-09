@@ -90,6 +90,230 @@ def _weapons():
 
 WEAPONS = _weapons()
 
+
+# --- full EquipData / QualityData / EquipmentUpgradeData tables ---------------
+# Extracted verbatim from the v1.19 APK Data.bundle into
+# server/data/equip_tables.json (see tools/extract_equip_tables.py).
+#   equip:    item_id -> [job, position, basestatus, bsv, status1, es1v,
+#                         status2, es2v, exstatus, exv, qualityid]
+#   quality:  qualityid -> [[equipQualityScore, modulus*10000] per quality 0..5]
+#   upgrade:  position -> {level: [k1..k4 (bat), qj1..4, nq1..4]}
+_EQUIP_TABLES = None
+
+
+def equipment_tables() -> dict:
+    """Lazy-load the real EquipData/QualityData/Upgrade tables from JSON."""
+    global _EQUIP_TABLES
+    if _EQUIP_TABLES is None:
+        import json
+        from pathlib import Path
+        _path = Path(__file__).resolve().parent / "data" / "equip_tables.json"
+        _EQUIP_TABLES = json.loads(_path.read_text("utf-8"))
+    return _EQUIP_TABLES
+
+
+def _armor() -> dict:
+    """All non-weapon equipment (helmet/chest/leggings/belt/necklace) from the
+    real EquipData rows (Position 1..5, every class and tier)."""
+    tables = equipment_tables()
+    out = {}
+    slot_names = {1: "Helmet", 2: "Chest", 3: "Leggings", 4: "Belt", 5: "Necklace"}
+    for iid, row in tables["equip"].items():
+        iid = int(iid)
+        job, position = row[0], row[1]
+        if position == "0":            # slot 0 is the weapon (WEAPONS)
+            continue
+        slot = int(position)
+        # standard class ids: base (10000/20000/30000) + (tier-1)*100 + slot
+        if not (10001 <= iid <= 30706) or (iid % 100) not in (2, 3, 4, 5, 6):
+            continue
+        tier = ((iid - slot) % 10000) // 100 + 1
+        out[iid] = {
+            "name": "%s Lv.%d" % (slot_names[slot], tier),
+            "slot": slot,
+            "job": int(job) if job.isdigit() else -1,
+            "tier": tier,
+            "equip_type": 2,           # ItemData type 2 = equipment
+        }
+    return out
+
+
+ARMOR = _armor()
+
+
+# Profession weapon class the character's equipment must live in. Weapons carry
+# Job=-1 with WeaponType 0/1/2 as the actual class; armor rows have Job set.
+# map from (equip slot) -> slot container type on the client (ITEM_CONTAINER_TYPE)
+EQUIP_SLOT_NAMES = {0: "weapon", 1: "helmet", 2: "chest", 3: "leggings",
+                    4: "belt", 5: "necklace"}
+
+
+def combat_weight(profession: int) -> dict:
+    """GameDefine.ATTRIBUTE_COMBAT_VAL_DIC_* — per-class weight of each
+    attribute id in the item/character combat-value formula."""
+    return _COMBAT_WEIGHT.get(profession, _COMBAT_WEIGHT[0])
+
+
+_COMBAT_WEIGHT = {
+    # Batfighter (XD)
+    0: {1001: 16.0, 1002: 1.0, 1003: 11.0, 1004: 2.0, 1005: 5.5, 1006: 10.0,
+        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0},
+    # Boxer (QJ)
+    1: {1001: 20.0, 1002: 1.0, 1003: 12.0, 1004: 1.0, 1005: 6.0, 1006: 5.0,
+        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0},
+    # Gunner (NQS)
+    2: {1001: 7.0, 1002: 1.0, 1003: 7.4, 1004: 3.0, 1005: 3.7, 1006: 15.0,
+        1007: 10.0, 1008: 5.0, 1009: 5.0, 1012: 5.0, 1013: 5.0},
+}
+
+# --- item combat value (replicas of GameItem/EquipData math) ------------------
+# The client computes an item's displayed combat value itself
+# (GameItem.GetItemCombatVal) from the item's EquipData base attributes,
+# the QualityData modulus for its quality and the EquipmentUpgradeData K
+# values for its upgrade level. The server mirrors it so the character's
+# combValue (attribute_other.combValue) equals the sum of the equipped
+# items' combat values the client shows.
+
+
+def equip_row(item_id) -> list:
+    """Raw EquipData list for an item id or None.
+
+    [job, position, basestatus, bsv, status1, es1v, status2, es2v,
+     exstatus, exv, qualityid]
+    """
+    return equipment_tables()["equip"].get(str(item_id))
+
+
+def _quality_modulus(qualityid: str, item_quality: int) -> float:
+    """QualityData modulus for a quality tier (white..red)."""
+    rows = equipment_tables()["quality"].get(qualityid)
+    if not rows or item_quality < 0 or item_quality >= len(rows):
+        return 1.0
+    try:
+        return rows[item_quality][1] / 10000.0
+    except (IndexError, TypeError):
+        return 1.0
+
+
+def attribute_value_by_quality_and_level(item_id, quality_value_idx: int,
+                                         item_quality: int,
+                                         item_level: int) -> int:
+    """EquipData.GetAttrValByQualityAndLevel replica.
+
+    `quality_value_idx` is 0..3 (Basestatus/Status1/Status2/ExStatus);
+    returns the base attribute value scaled by the quality modulus plus the
+    per-level upgrade K contribution.
+    """
+    row = equip_row(item_id)
+    if row is None:
+        return 0
+    values = [int(row[3] or 0), int(row[5] or 0), int(row[7] or 0),
+              int(row[9] or 0)]
+    if quality_value_idx < 0 or quality_value_idx >= len(values):
+        return 0
+    base = int(values[quality_value_idx] *
+               _quality_modulus(row[10], item_quality))
+    if item_level > 0:
+        base += _upgrade_k(item_id, row, quality_value_idx, item_level)
+    return int(base)
+
+
+def _upgrade_k(item_id, row, quality_value_idx: int, item_level: int) -> int:
+    """floor(K * itemLevel) from EquipmentUpgradeData (class specific)."""
+    position = int(row[1])
+    lv_rows = equipment_tables()["upgrade"].get(str(position), {})
+    krow = lv_rows.get(item_level)
+    if not krow:
+        return 0
+    job = int(row[0] or 0)
+    # job -1 (weapons) use the Batfighter (XD) column set
+    idx = quality_value_idx
+    if idx > 3:
+        return 0
+    if job == 1:
+        return int(krow[4 + idx] / 100.0 * item_level)
+    if job == 2:
+        return int(krow[8 + idx] / 100.0 * item_level)
+    return int(krow[idx] / 100.0 * item_level)
+
+
+def get_base_attribute_ids(item_id) -> list:
+    """List of (qualityValueIdx, attributeId) for [Basestatus, Status1,
+    Status2, ExStatus] — EquipData.GetBaseAttCount order."""
+    row = equip_row(item_id)
+    if row is None:
+        return []
+    ids = [int(row[2] or 0), int(row[4] or 0), int(row[6] or 0),
+           int(row[8] or 0)]
+    return [(i, attid) for i, attid in enumerate(ids) if attid != 0]
+
+
+def item_combat_value(item_id, quality: int, item_level: int,
+                      appraise: int = 0, random_attri=None,
+                      profession: int = 0) -> int:
+    """GameItem.GetItemCombatVal replica for EQUIP items.
+
+    For weapons (subtype 0) only the base attack attribute counts. For all
+    other equipment, an appraised item's random attributes add their value
+    weighted by the class combat weight. The item's effective quality is the
+    appraised score when IsAppraise, else the raw quality field.
+    """
+    from . import game_data as _gd
+    row = equip_row(item_id)
+    if row is None:
+        return 0
+    weights = combat_weight(profession)
+    eff_quality = quality
+    if appraise == 1:
+        eff_quality = _appraised_quality(item_id, random_attri)
+    total = 0.0
+    for qidx, attid in get_base_attribute_ids(item_id):
+        val = attribute_value_by_quality_and_level(
+            item_id, qidx, eff_quality, item_level)
+        total += val * weights.get(attid, 5.0)
+    if random_attri and int(row[1]) != 0:   # SubType == 0 → weapon, skip random
+        for entry in random_attri:
+            total += (int(entry.get("value", 0))
+                      * weights.get(int(entry.get("id", 1001)), 5.0))
+    return int(total)
+
+
+def _appraised_quality(item_id, random_attri) -> int:
+    """GetQualityByScore replica: the item's quality tier derived from the
+    summed attribute scores of its (appraised) random attributes."""
+    tables = equipment_tables()
+    row = equip_row(item_id)
+    if row is None:
+        return 0
+    qualityid = row[10]
+    qrows = tables["quality"].get(qualityid, [])
+    score = 0
+    if random_attri:
+        for entry in random_attri:
+            qidx = int(entry.get("quality", 0))
+            if qrows and 0 <= qidx < len(qrows):
+                score += qrows[qidx][0]
+    quality = 0
+    for i, qr in enumerate(qrows):
+        if score < qr[0]:
+            quality = max(0, i - 1)
+            break
+        quality = i
+    return quality
+
+
+def item_level_power(level: int) -> int:
+    """BaseLvData.RecomPower — the real recommended combat power per level."""
+    base = equipment_tables().get("base", {})
+    row = base.get(str(level)) or base.get(str(level - 1)) or base.get("1")
+    if not row:
+        return 0
+    try:
+        return int(row[0])
+    except (TypeError, ValueError):
+        return 0
+
+
 # --- consumables & goods (real ItemData rows with prices) ---------------------
 # id -> {"name", "type", "heal"/"effect", "price"} (price from ItemData; the
 # voucher/kit items were paid with the premium currency in the original shop)

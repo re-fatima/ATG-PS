@@ -27,18 +27,22 @@ def _guild_blob_create(srv, name):
 @pytest.mark.asyncio
 async def test_profession_grants_class_weapon_and_skills(server):
     srv, gate_port, game_port = server
-    # create a Boxer (profession 1): should start with fists tier 1 (20001)
+    # create a Boxer (profession 1): starts with a real boxer fists weapon
     c = await _create_char_with_profession(game_port, "BoxerKid", 1)
-    # equipped weapon after create+pick
-    resp = await c.rpc(P.REQUEST_UPDATE_STORAGEPACK, {})
-    # verify through combat power instead: attack power uses the weapon
-    # 12 base + 180 fists tier1 = 192
+    await c.rpc(P.REQUEST_UPDATE_STORAGEPACK, {})
     char_id = srv.db._conn.execute(
         "SELECT id FROM characters WHERE name = 'BoxerKid'").fetchone()["id"]
     row = srv.db.get_character(char_id)
     assert row["profession"] == 1
     equipped = srv.db.get_equipped(char_id, 0)
-    assert equipped == 20001
+    assert equipped in economy.ITEMS
+    # class-correct: 2xxxx boxer weapon, any real tier
+    assert equipped // 10000 == 2 and equipped % 100 == 1
+    # the full 6-slot gear set generated too (weapon..necklace), all real ids
+    for slot in range(6):
+        iid = srv.db.get_equipped(char_id, slot)
+        assert iid in economy.ITEMS
+        assert 20000 < iid < 30000
     skills = [r["skill_id"] for r in srv.db.list_skills(char_id)]
     assert skills == game_data.PROFESSIONS[1]["skills"]
     await c.close()
@@ -48,14 +52,16 @@ async def test_profession_grants_class_weapon_and_skills(server):
 async def test_weapon_class_locked_to_profession(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "GunnerGuy")
-    # GunnerGuy's profession defaults to 0 (Batfighter) — equipping a boxer
-    # weapon (class 1) must be rejected
+    # profession defaults to 0 (Batfighter) — equipping a boxer weapon
+    # (class 1) must be rejected; requests now name the bag indexId
     srv.db.add_item(char_id, 20001, 1)
-    resp = await c.rpc(P.EQUIP_ITEM, {0: 20001})
+    resp = await c.rpc(P.EQUIP_ITEM,
+                       {0: srv.db.get_item_index(char_id, 20001)})
     assert resp.body[0] == 4          # wrong profession
     # but a bat weapon of the same tier is fine
     srv.db.add_item(char_id, 10101, 1)
-    resp = await c.rpc(P.EQUIP_ITEM, {0: 10101})
+    resp = await c.rpc(P.EQUIP_ITEM,
+                       {0: srv.db.get_item_index(char_id, 10101)})
     assert resp.body[0] == 0
     await c.close()
 

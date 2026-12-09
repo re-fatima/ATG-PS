@@ -84,9 +84,20 @@ TAKE_ITEM_STORAGEPACK = 141
 RET_REQUEST_UPDATE_STORAGEPACK = 550
 REQUEST_RANDOM_NAME = 118
 CHANGE_ITEM_STATE = 240
+EQUIP_APPRAISE = 303  # appraise (identify) an equipment item's random attrs
 SYNC_BADGEPACK_ITEM = 604
 SYNC_FASHION_BACKPACK_ITEM = 616
 SYNC_ITEM_PACK = 611
+
+# ITEM_CONTAINER_TYPE (client enum). Container numbers used by update_item /
+# sync_*_item pushes.
+CONTAINER_EQUIP_BACKPACK = 0     # equipped-for-sale bag (equipment in bag)
+CONTAINER_EQUIPPACK = 1          # worn equipment
+CONTAINER_ITEM_BACKPACK = 2      # consumeables/other bag
+CONTAINER_BADGE_BACKPACK = 3     # badges in bag
+CONTAINER_BADGE_EQUIPPACK = 4    # worn badge
+CONTAINER_FASHION_BACKPACK = 5   # fashion in bag
+CONTAINER_FASHION_EQUIPPACK = 6  # worn fashion
 
 # --- combat / npcs ---------------------------------------------------------
 SKILL_USE = 102
@@ -358,6 +369,7 @@ TAG_NAMES = {
     UNEQUIP_BADGE: "unequip_badge",
     EQUIP_FASHION_ITEM: "equip_fashion_item",
     UNEQUIP_FASHION_ITEM: "unequip_fashion_item",
+    EQUIP_APPRAISE: "equip_appraise",
     OPEN_ITEM_PACKAGE: "open_item_package",
     RET_OPEN_ITEM_PACKAGE: "ret_open_item_package",
     REQUEST_UPDATE_STORAGEPACK: "request_update_storagepack",
@@ -660,12 +672,13 @@ REQUEST_SPECS = {
     ASK_SHOP_LIST: {0: "i"},
     BUY_SHOP_ITEM: {0: "i", 1: "i"},
     # inventory / equipment (provisional)
-    EQUIP_ITEM: {0: "i"},          # item instance id
-    UNEQUIP_ITEM: {0: "i"},        # equip slot
-    EQUIP_BADGE: {0: "i"},
-    UNEQUIP_BADGE: {0: "i"},
-    EQUIP_FASHION_ITEM: {0: "i"},
+    EQUIP_ITEM: {0: "i"},          # bag item indexId
+    UNEQUIP_ITEM: {0: "i"},        # worn item indexId (10000+slot)
+    EQUIP_BADGE: {0: "i"},         # bag badge indexId
+    UNEQUIP_BADGE: {0: "i"},       # worn badge indexId
+    EQUIP_FASHION_ITEM: {0: "i"},  # bag fashion indexId
     UNEQUIP_FASHION_ITEM: {0: "i"},
+    EQUIP_APPRAISE: {0: "i"},      # bag item indexId to appraise
     OPEN_ITEM_PACKAGE: {0: "i"},   # item id of the package
     PUT_ITEM_STORAGEPACK: {0: "i", 1: "i"},   # item id, count
     TAKE_ITEM_STORAGEPACK: {0: "i", 1: "i"},  # item id, count
@@ -768,7 +781,8 @@ RESPONSE_SPECS = {
     RET_ABANDON_MISSION: {0: "i", 1: "i"},
     SYNC_MISSION: {0: "oa"},
     RET_USE_ITEM: {0: "i", 1: "i"},
-    UPDATE_ITEM: {0: "i", 1: "i", 2: "i"},
+    # update_item push body: {containertype(0) i, indexId(1) i, gameitem(2) o}
+    UPDATE_ITEM: {0: "i", 1: "i", 2: "o"},
     SYNC_BACKPACK_ITEM: {0: "oa"},
     RET_ASK_SHOP_LIST: {0: "i", 1: "oa"},
     RET_BUY_SHOP_ITEM: {0: "i", 1: "i"},
@@ -778,6 +792,7 @@ RESPONSE_SPECS = {
     UNEQUIP_BADGE: {0: "i"},
     EQUIP_FASHION_ITEM: {0: "i"},
     UNEQUIP_FASHION_ITEM: {0: "i"},
+    EQUIP_APPRAISE: {0: "i"},
     RET_OPEN_ITEM_PACKAGE: {0: "i", 1: "oa"},
     RET_REQUEST_UPDATE_STORAGEPACK: {0: "oa"},
     REQUEST_RANDOM_NAME: {0: "s"},
@@ -1021,21 +1036,63 @@ def encode_mission_state(mission_id: int, progress: int, state: int) -> bytes:
     return _enc.encode_object({0: mission_id, 1: progress, 2: state})
 
 
+def encode_random_attri(index: int, att_id: int, value: int,
+                        quality: int = 0) -> bytes:
+    """SprotoType.random_attri: {index(0), id(1), value(2), quality(3),
+    skillId(4 STRING), qualityId(5 STRING)} — one revealed random attribute
+    of an appraised equipment item."""
+    return _enc.encode_object({
+        0: int(index), 1: int(att_id), 2: int(value), 3: int(quality),
+        4: "", 5: "",
+    })
+
+
 def encode_item_stack(item_id: int, count: int, index_id: int = 0,
-                      quality: int = 0) -> bytes:
+                      quality: int = 0, level: int = 0,
+                      appraise: int = 0, random_attri=None) -> bytes:
     """Backpack map element: SprotoType.gameitem {indexId(0) int,
-    itemId(1) STRING, stack(5) int, quality(6) int}.
+    itemId(1) STRING, level(3) int, stack(5) int, quality(6) int,
+    appraise(8) int, random_attri(9) map}.
 
     The client's sync_backpack_item handler reads `gameitems` as a
     map<indexId, gameitem> and keys it by gameitem.indexId, so indexId must be
     the stable per-row items.id. itemId is a STRING (GetItemByIndexId/itemId).
     """
-    return _enc.encode_object({
+    obj = {
         0: int(index_id),
         1: str(item_id),
         5: int(count),
         6: int(quality),
+    }
+    if level:
+        obj[3] = int(level)
+    if appraise:
+        obj[8] = int(appraise)
+    if random_attri:
+        obj[9] = encode_random_attri_map(random_attri)
+    return _enc.encode_object(obj)
+
+
+def encode_random_attri_map(random_attri) -> bytes:
+    """Dictionary<long, random_attri> map blob for gameitem.random_attri."""
+    return _enc.encode_object({
+        int(e["index"]): encode_random_attri(
+            e["index"], e["id"], e["value"], e.get("quality", 0))
+        for e in random_attri
     })
+
+
+def encode_update_item(container: int, index_id: int, gameitem=None) -> dict:
+    """SprotoType.update_item.request field dict {containertype(0) int,
+    indexId(1) int, gameitem(2) encoded object} for a 525 push.
+
+    With no gameitem the client Resets (removes) the entry with that exact
+    indexId in the container; with a gameitem it inserts/updates (the handler
+    calls GetItemByIndexId, which lands a fresh slot when no match exists)."""
+    body = {0: int(container), 1: int(index_id)}
+    if gameitem is not None:
+        body[2] = gameitem
+    return body
 
 
 def encode_reward_item(item_id, count: int, quality: int = 0) -> bytes:
@@ -1178,13 +1235,18 @@ def encode_npc(npc_id: int, kind: int, level: int, hp: int, max_hp: int,
 
 def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
                                 level: int, max_hp: int, gold: int = 0,
-                                diamond: int = 0) -> bytes:
+                                diamond: int = 0, comb_value: int = 0,
+                                weapon_item_id: str = None) -> bytes:
     """SprotoType.aoi_update_attribute.request {character(0)} where character
     is a character_aoi_attribute blob: id(0) attribute_other(1) attribute(2)
     attribute_all(3) visual(4) property(5). aoi_update_attribute_handler on
     the client applies MaxHP/HP/level/exp (UpdateExp) and money for the main
     player — this is the real post-kill attribute sync (NOT sync_common_data,
     whose tag 0 is serverTime on the client!).
+
+    `comb_value` (16 on attribute_other) and `weapon_item_id` (14 on visual)
+    let equipping/upgrading push the new combat value and update the in-world
+    weapon model on the character.
     """
     attribute = _enc.encode_object({
         0: max_hp,            # max_hp
@@ -1192,16 +1254,23 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         2: 20,                # atk
         3: 100,               # def
     })
-    attribute_other = _enc.encode_object({
-        0: hp, 1: exp, 2: level,
+    attr_other = _enc.encode_object({
+        0: hp, 1: exp, 2: level, 16: int(comb_value),
     })
-    character = _enc.encode_object({
+    character = {
         0: char_id,
-        1: attribute_other,
+        1: attr_other,
         2: attribute,
         5: _enc.encode_object({13: gold, 14: diamond}),  # property money1/2
-    })
-    return _enc.encode_object({0: character})
+    }
+    if weapon_item_id:
+        # visual: name(0) ModeId(1) HeadId(2) BodyId(3) LegId(4)
+        # WeaponId(5) showType(10) WeaponItemId(14)
+        character[4] = _enc.encode_object({
+            0: "", 1: "", 2: "", 3: "", 4: "",
+            5: str(weapon_item_id), 10: 0, 14: str(weapon_item_id),
+        })
+    return _enc.encode_object({0: _enc.encode_object(character)})
 
 
 def encode_npc_create(npc) -> bytes:
@@ -1220,22 +1289,32 @@ def encode_skill_info(skill_id: int, level: int) -> bytes:
     return _enc.encode_object({0: str(skill_id), 1: level})
 
 
-def encode_gameitem(slot: int, item_id: int, quality: int = 0) -> bytes:
-    """character.equip / badge_equip / fashion_equip element (SprotoType.gameitem).
+def encode_gameitem(index_id: int, item_id: int, quality: int = 0,
+                    level: int = 0, appraise: int = 0,
+                    random_attri=None, stack: int = 1,
+                    bindflag: int = 1) -> bytes:
+    """character.equip / badge_equip / fashion_equip / update_item.gameitem
+    element (SprotoType.gameitem).
 
     The client decodes these with read_map keyed by indexId, so each element
-    needs a unique indexId and itemId as a STRING. Slots: 0 weapon, 1 armor,
-    2 badge, 3 fashion.
+    needs a unique indexId and itemId as a STRING. For the worn EQUIPPACK
+    index_id is 10000 + slot (0 weapon .. 5 necklace; 2 badge, 3 fashion);
+    for the bag containers index_id is the storage row id.
     """
-    return _enc.encode_object({
-        0: 10000 + int(slot),   # indexId (unique map key)
-        1: str(item_id),        # itemId (string)
-        2: 1,                   # bindflag
-        3: 0,                   # level
+    obj = {
+        0: int(index_id),
+        1: str(item_id),
+        2: int(bindflag),
+        3: int(level),
         4: 0,                   # flags
-        5: 1,                   # stack
-        6: int(quality),        # quality
-    })
+        5: int(stack),
+        6: int(quality),
+    }
+    if appraise:
+        obj[8] = int(appraise)
+    if random_attri:
+        obj[9] = encode_random_attri_map(random_attri)
+    return _enc.encode_object(obj)
 
 
 def encode_friend_entry(char_id: int, name: str, level: int = 1,

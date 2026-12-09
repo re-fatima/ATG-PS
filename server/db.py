@@ -58,6 +58,16 @@ CREATE TABLE IF NOT EXISTS items (
     UNIQUE(char_id, item_id)
 );
 
+CREATE TABLE IF NOT EXISTS item_attrs (
+    char_id     INTEGER NOT NULL REFERENCES characters(id),
+    item_id     INTEGER NOT NULL,
+    quality     INTEGER NOT NULL DEFAULT 0,
+    level       INTEGER NOT NULL DEFAULT 0,
+    appraise    INTEGER NOT NULL DEFAULT 0,
+    random_attri TEXT       NOT NULL DEFAULT '[]',  -- JSON array of random_attri
+    PRIMARY KEY (char_id, item_id)
+);
+
 CREATE TABLE IF NOT EXISTS missions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     char_id     INTEGER NOT NULL REFERENCES characters(id),
@@ -342,6 +352,74 @@ class Database:
             )
         self._conn.commit()
         return new
+
+    def get_item_by_index(self, char_id: int, index_id: int):
+        """Backpack row for a bag container indexId (the items.id row key the
+        client sends back in equip/use/sell)."""
+        return self._conn.execute(
+            "SELECT * FROM items WHERE char_id = ? AND id = ?",
+            (char_id, index_id),
+        ).fetchone()
+
+    def get_item_index(self, char_id: int, item_id: int) -> int:
+        """Current bag container indexId of a stack (0 when absent)."""
+        row = self._conn.execute(
+            "SELECT id FROM items WHERE char_id = ? AND item_id = ?",
+            (char_id, item_id),
+        ).fetchone()
+        return row["id"] if row else 0
+
+    # -- per-item attributes (quality / level / appraise / random attrs) -------
+    def get_item_attr(self, char_id: int, item_id: int) -> dict:
+        row = self._conn.execute(
+            "SELECT quality, level, appraise, random_attri FROM item_attrs"
+            " WHERE char_id = ? AND item_id = ?", (char_id, item_id),
+        ).fetchone()
+        if row is None:
+            return {"quality": 0, "level": 0, "appraise": 0, "random_attri": []}
+        try:
+            ra = json.loads(row["random_attri"] or "[]")
+        except ValueError:
+            ra = []
+        return {"quality": row["quality"], "level": row["level"],
+                "appraise": row["appraise"], "random_attri": ra}
+
+    def set_item_attr(self, char_id: int, item_id: int, **attrs) -> None:
+        cur = self.get_item_attr(char_id, item_id)
+        for k, v in attrs.items():
+            cur[k] = v
+        self._conn.execute(
+            "INSERT INTO item_attrs (char_id, item_id, quality, level,"
+            " appraise, random_attri) VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(char_id, item_id) DO UPDATE SET"
+            " quality = excluded.quality, level = excluded.level,"
+            " appraise = excluded.appraise, random_attri = excluded.random_attri",
+            (char_id, item_id, int(cur["quality"]), int(cur["level"]),
+             int(cur["appraise"]), json.dumps(cur["random_attri"])),
+        )
+        self._conn.commit()
+
+    def clear_item_attr(self, char_id: int, item_id: int) -> None:
+        self._conn.execute(
+            "DELETE FROM item_attrs WHERE char_id = ? AND item_id = ?",
+            (char_id, item_id),
+        )
+        self._conn.commit()
+
+    def list_item_attrs(self, char_id: int) -> dict:
+        rows = self._conn.execute(
+            "SELECT item_id, quality, level, appraise, random_attri"
+            " FROM item_attrs WHERE char_id = ?", (char_id,),
+        ).fetchall()
+        out = {}
+        for r in rows:
+            try:
+                ra = json.loads(r["random_attri"] or "[]")
+            except ValueError:
+                ra = []
+            out[r["item_id"]] = {"quality": r["quality"], "level": r["level"],
+                                 "appraise": r["appraise"], "random_attri": ra}
+        return out
 
     # -- missions ---------------------------------------------------------
     def list_missions(self, char_id: int):

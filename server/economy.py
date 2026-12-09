@@ -6,6 +6,7 @@ placeholder goods is kept for the shop flow tests. See research/server/README.md
 """
 
 from . import game_data as GD
+from .game_data import ARMOR as REAL_ARMOR
 from .game_data import CARS as REAL_CARS
 from .game_data import ITEMS as REAL_ITEMS
 from .game_data import PROFESSIONS
@@ -52,13 +53,29 @@ ITEMS = {
          "contents": {1: 3, 2: 5}},
 }
 ITEMS.update(REAL_ITEMS)
-# weapons are equipment with slot 0 and `atk` as power
+# weapons are equipment with slot 0 and `atk` as power; the item subtype is
+# the equip slot (0 weapon, 1 head, 2 body, 3 leg, 4 belt, 5 necklace) and
+# the weapon class must equal the character's profession.
 for _wid, _w in REAL_WEAPONS.items():
     ITEMS[_wid] = {
-        "name": _w["name"], "type": "equipment", "slot": 0,
+        "name": _w["name"], "type": "equipment", "slot": 0, "subtype": 0,
         "price": 0, "power": _w["atk"], "weapon_class": _w["class"],
-        "tier": _w["tier"], "skills": _w["skills"],
+        "job": _w["class"], "tier": _w["tier"], "skills": _w["skills"],
     }
+# full armour set (helmet/chest/leggings/belt/necklace) from the real
+# EquipData rows — one per class slot so a character can wear a complete set.
+for _aid, _a in REAL_ARMOR.items():
+    ITEMS[_aid] = {
+        "name": _a["name"], "type": "equipment", "slot": _a["slot"],
+        "subtype": _a["slot"], "price": 0, "power": 0, "job": _a["job"],
+        "tier": _a["tier"],
+    }
+# real badge / fashion rows (ItemData type 6 and 16) so the BadgePack /
+# FashionPack containers have displayable items.
+ITEMS[50001] = {"name": "Badge", "type": "badge", "slot": 2, "subtype": 0,
+                "price": 0, "power": 50}
+ITEMS[40101] = {"name": "Fashion Outfit", "type": "fashion", "slot": 3,
+                "subtype": 0, "price": 0, "power": 0}
 
 # --- cars --------------------------------------------------------------------
 # legacy placeholder cars (shop goods 901-903 reference ids 1-3)

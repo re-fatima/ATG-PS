@@ -179,13 +179,14 @@ async def test_use_item_consumes_from_backpack(server):
     c, char_id = await login_and_pick(game_port, "PotionDrinker")
 
     srv.db.add_item(char_id, 1, 3)   # 3x Health Potion
+    idx = srv.db.get_item_index(char_id, 1)
 
-    resp = await c.rpc(P.USE_ITEM, {0: 1, 1: 1})
+    resp = await c.rpc(P.USE_ITEM, {0: idx, 1: 1})
     assert resp.body[0] == 0
     assert srv.db.get_item_count(char_id, 1) == 2
 
     # using more than owned fails
-    resp = await c.rpc(P.USE_ITEM, {0: 1, 1: 99})
+    resp = await c.rpc(P.USE_ITEM, {0: idx, 1: 99})
     assert resp.body[0] == 2
     assert srv.db.get_item_count(char_id, 1) == 2
 

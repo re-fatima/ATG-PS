@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import config
 from . import economy
+from . import game_data as GD
 from . import protocol as P
 from . import sproto
 from . import world as W
@@ -73,6 +74,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # inventory / equipment
             P.EQUIP_ITEM: self.h_equip_item,
             P.UNEQUIP_ITEM: self.h_unequip_item,
+            P.EQUIP_APPRAISE: self.h_equip_appraise,
             P.EQUIP_BADGE: self.h_equip_badge,
             P.UNEQUIP_BADGE: self.h_unequip_badge,
             P.EQUIP_FASHION_ITEM: self.h_equip_fashion,
@@ -346,13 +348,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {1: 1})  # errno: name taken
             return
-        # seed random starting gear (weapon tier + armor/badge/fashion, each
-        # with a random quality) and the profession's real skill group
-        gear = self._seed_starting_gear(row["id"], profession)
+        # seed a full starting outfit (weapon + helmet/chest/leggings/belt/
+        # necklace) where every piece carries a random quality tier and a set
+        # of random attributes scaled by the character level; then learn the
+        # profession's real skill group.
+        gear, attrs = self._seed_starting_gear(row["id"], profession, start_level)
         for skill_id in economy.PROFESSIONS[profession]["skills"]:
             self.server.db.learn_skill(row["id"], skill_id)
         power, hp = W.compute_power(
-            start_level, [(s, iid, q) for s, (iid, q) in gear.items()])
+            start_level, [(s, iid, q) for s, (iid, q) in gear.items()],
+            profession=profession, attrs=attrs)
         self.server.db.set_char_data(row["id"], {
             "equip_quality": {str(slot): q for slot, (_id, q) in gear.items()},
             "power": power, "hp": hp,
@@ -382,22 +387,52 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return 4  # orange
         return 5       # red
 
-    def _seed_starting_gear(self, char_id: int, profession: int) -> dict:
-        """Random starting gear: a class weapon at a random tier plus
-        armor/badge/fashion, each with a weighted quality tier."""
+    # random attribute pool: attribute id -> per-level value factor
+    _RANDOM_ATTR_FACTORS = {
+        1001: 1.2,     # ATK
+        1002: 12.0,    # HP
+        1003: 0.9,     # DEF
+        1004: 3.0,     # HIT
+        1005: 0.6,     # DGE
+        1006: 1.0,     # CRI
+        1007: 0.7,     # RES
+    }
+
+    def _roll_random_attrs(self, level: int) -> list:
+        """Random attributes for an equipment piece, scaled with the
+        character level (replicas the client shows after appraise)."""
+        n = random.choice([2, 3])
+        pool = random.sample(list(self._RANDOM_ATTR_FACTORS.items()), k=n)
+        entries = []
+        for idx, (attid, factor) in enumerate(pool):
+            value = max(1, int(level * factor * random.uniform(0.7, 1.3)))
+            q = self._roll_quality() % 4   # attribute tier 0..3
+            entries.append({"index": idx, "id": attid, "value": value,
+                            "quality": q})
+        return entries
+
+    def _seed_starting_gear(self, char_id: int, profession: int,
+                            level: int) -> tuple:
+        """Full random starting outfit (real EquipData rows): a class weapon
+        at a random tier plus the matching helmet/chest/leggings/belt/
+        necklace. Every piece gets a weighted quality tier and level-scaled
+        random attributes (hidden until appraised). The worn pieces live in
+        equip_slots only — they are never duplicated into the bag."""
         tier = random.randint(1, 8)
-        weapon_id = (profession + 1) * 10000 + (tier - 1) * 100 + 1
-        gear = {
-            0: (weapon_id, self._roll_quality()),                 # weapon
-            1: (3, self._roll_quality()),                         # body armor
-            2: (random.choice([20, 21]), self._roll_quality()),   # badge
-            3: (random.choice([30, 31]), self._roll_quality()),   # fashion
-        }
-        for slot, (item_id, _q) in gear.items():
-            if item_id in economy.ITEMS:
-                self.server.db.add_item(char_id, item_id, 1)
-                self.server.db.set_equipped(char_id, slot, item_id)
-        return gear
+        base = (profession + 1) * 10000 + (tier - 1) * 100
+        gear = {}
+        attrs = {}
+        for slot in (0, 1, 2, 3, 4, 5):
+            item_id = base + slot + 1   # +1 weapon, +2..+6 head..necklace
+            if item_id not in economy.ITEMS:
+                continue
+            quality = self._roll_quality()
+            gear[slot] = (item_id, quality)
+            attrs[item_id] = {"quality": quality, "level": 0, "appraise": 0,
+                              "random_attri": self._roll_random_attrs(level)}
+            self.server.db.set_equipped(char_id, slot, item_id)
+            self.server.db.set_item_attr(char_id, item_id, **attrs[item_id])
+        return gear, attrs
 
     async def h_character_pick(self, s: Session, msg) -> None:
         char_id = msg.body.get(0)
@@ -437,16 +472,20 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         skills = [(r["skill_id"], r["level"])
                   for r in self.server.db.list_skills(wp.char_id)]
         equip = self.server.db.list_equipped_quality(wp.char_id)
-        power, hp = W.compute_power(wp.level, equip)
+        attr_map = self.server.db.list_item_attrs(wp.char_id)
+        power, hp = W.compute_power(wp.level, equip,
+                                    profession=wp.profession, attrs=attr_map)
         done = bool(self.server.db.get_progress(wp.char_id, "download_done"))
         s.push_raw(P.MAIN_PLAYER_CREATE, W.encode_main_player_create(
-            wp, skills=skills, equip=equip, power=power, hp=hp,
-            download=2 if done else 0))
+            wp, skills=skills, equip=equip, equip_attrs=attr_map,
+            power=power, hp=hp, download=2 if done else 0))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
-        # sync the character's real hp/max_hp/level right after spawn
+        # sync the character's real hp/max_hp/level right after spawn, plus
+        # the weapon item id so the in-world character shows the equipped gun
         gold = self.server.db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
+        weapon_id = next((iid for s, iid, _q in equip if s == 0), None)
         s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
-            wp.char_id, hp, 0, wp.level, hp, gold)})
+            wp.char_id, hp, 0, wp.level, hp, gold, 0, power, weapon_id)})
         # sync_common_data -> PlayerCommonData.SyncCommonData ->
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
@@ -493,6 +532,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 wp.line_index = 0
                 wp.pos = {"x": row["pos_x"], "y": row["pos_y"],
                           "z": row["pos_z"], "o": row["pos_o"]}
+                wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         if wp is None:
             return
         s.pending_world_player = None
@@ -548,6 +588,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             "x": row["pos_x"], "y": row["pos_y"],
             "z": row["pos_z"], "o": row["pos_o"],
         }
+        wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         s.pending_world_player = wp
         # Match the original (working) server: push ONLY enter_map then
         # main_player_create here. The 50 verbatim dev pushes are not replayed
@@ -585,6 +626,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             "x": row["pos_x"], "y": row["pos_y"],
             "z": row["pos_z"], "o": row["pos_o"],
         }
+        wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         s.pending_world_player = wp
         s.respond(msg, {0: W.encode_main_player_create(wp)})
         for other in self.server.world.others(map_id, row["id"]):
@@ -744,10 +786,37 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.SYNC_MISSION, {0: sproto.encode_object_array(blobs)})
 
     def _sync_backpack(self, s: Session, char_id: int) -> None:
-        rows = self.server.db.list_items(char_id)
-        blobs = [P.encode_item_stack(r["item_id"], r["count"], r["id"])
-                 for r in rows]
-        s.push(P.SYNC_BACKPACK_ITEM, {0: sproto.encode_object_array(blobs)})
+        """Sync every bag container the client owns: equipment -> EQUIP_BACKPACK,
+        badges -> BADGE_BACKPACK, fashion -> FASHION_BACKPACK, everything else
+        (potions etc.) -> ITEM_BACKPACK. Items carry their stored quality /
+        level / appraise / random attrs so the Bag shows real attributes."""
+        attrs = self.server.db.list_item_attrs(char_id)
+        equip_rows, badge_rows, fashion_rows, item_rows = [], [], [], []
+        for r in self.server.db.list_items(char_id):
+            idef = economy.ITEMS.get(r["item_id"], {})
+            stack = attrs.get(r["item_id"], {})
+            blob = P.encode_item_stack(
+                r["item_id"], r["count"], r["id"],
+                quality=stack.get("quality", 0),
+                level=stack.get("level", 0),
+                appraise=stack.get("appraise", 0),
+                random_attri=stack.get("random_attri"))
+            itype = idef.get("type")
+            if itype == "equipment":
+                equip_rows.append(blob)
+            elif itype == "badge":
+                badge_rows.append(blob)
+            elif itype == "fashion":
+                fashion_rows.append(blob)
+            else:
+                item_rows.append(blob)
+        s.push(P.SYNC_BACKPACK_ITEM,
+               {0: sproto.encode_object_array(equip_rows)})
+        s.push(P.SYNC_BADGEPACK_ITEM,
+               {0: sproto.encode_object_array(badge_rows)})
+        s.push(P.SYNC_FASHION_BACKPACK_ITEM,
+               {0: sproto.encode_object_array(fashion_rows)})
+        s.push(P.SYNC_ITEM_PACK, {0: sproto.encode_object_array(item_rows)})
 
     def _check_auto_complete(self, s: Session, char_id: int,
                              mission_row) -> None:
@@ -847,17 +916,26 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
+        index_id = msg.body.get(0)
+        brow = self.server.db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})   # unknown item
+            return
+        item_id = brow["item_id"]
         count = msg.body.get(1, 1)
-        have = self.server.db.get_item_count(char_id, item_id)
-        if have < count:
+        if brow["count"] < count:
             s.respond(msg, {0: 2})   # not enough items
             return
         self.server.db.add_item(char_id, item_id, -count)
         s.respond(msg, {0: 0})
-        s.push(P.UPDATE_ITEM, {0: item_id,
-                               1: self.server.db.get_item_count(char_id, item_id),
-                               2: 0})
+        left = self.server.db.get_item_count(char_id, item_id)
+        if left > 0:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_ITEM_BACKPACK, index_id,
+                P.encode_gameitem(index_id, item_id, stack=left)))
+        else:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_ITEM_BACKPACK, index_id))
         self._sync_backpack(s, char_id)
 
     async def h_sell_item(self, s: Session, msg) -> None:
@@ -866,19 +944,30 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
+        index_id = msg.body.get(0)
+        brow = self.server.db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})   # unknown item
+            return
+        item_id = brow["item_id"]
         count = msg.body.get(1, 1)
-        if self.server.db.get_item_count(char_id, item_id) < count:
+        if brow["count"] < count:
             s.respond(msg, {0: 2})
             return
         self.server.db.add_item(char_id, item_id, -count)
         # flat 50% of a nominal 1000-gold item value — provisional economy
         gold = 500 * count
-        new_gold = self.server.db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
+        self.server.db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
         s.respond(msg, {0: 0})
-        s.push(P.UPDATE_ITEM, {0: item_id,
-                               1: self.server.db.get_item_count(char_id, item_id),
-                               2: 0})
+        left = self.server.db.get_item_count(char_id, item_id)
+        container = 0 if economy.ITEMS.get(item_id, {}).get("type") == "equipment" \
+            else P.CONTAINER_ITEM_BACKPACK
+        if left > 0:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                container, index_id,
+                P.encode_gameitem(index_id, item_id, stack=left)))
+        else:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(container, index_id))
         self._sync_backpack(s, char_id)
 
     # ------------------------------------------------------------------
@@ -919,7 +1008,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.add_currency(char_id, good["currency"], -total)
         new_count = db.add_item(char_id, good["item_id"], good["count"] * count)
         s.respond(msg, {0: 0})
-        s.push(P.UPDATE_ITEM, {0: good["item_id"], 1: new_count, 2: 0})
+        idx = db.get_item_index(char_id, good["item_id"])
+        idef = economy.ITEMS.get(good["item_id"], {})
+        container = 0 if idef.get("type") == "equipment" \
+            else P.CONTAINER_ITEM_BACKPACK
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            container, idx,
+            P.encode_gameitem(idx, good["item_id"], stack=new_count)))
         self._sync_backpack(s, char_id)
         self._progress_buy_missions(s, char_id, good["item_id"], good["count"] * count)
         log.info("char %d bought goods %d x%d for %d", char_id, goods_id,
@@ -941,6 +1036,36 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.SYNC_FASHION_BACKPACK_ITEM,
                {0: sproto.encode_object_array(blobs)})
 
+    def _refresh_attr_push(self, s: Session, char_id: int) -> tuple:
+        """Recompute the equipped-set combat value, persist it and push an
+        aoi_update_attribute so the character panel's combValue and the
+        in-world weapon model refresh after equipping unequipping/appraising."""
+        db = self.server.db
+        row = db.get_character(char_id)
+        equip = db.list_equipped_quality(char_id)
+        attr_map = db.list_item_attrs(char_id)
+        power, hp = W.compute_power(row["level"], equip,
+                                    profession=row["profession"],
+                                    attrs=attr_map)
+        data = db.get_char_data(char_id)
+        data["power"] = power
+        db.set_char_data(char_id, data)
+        db.set_max_hp(char_id, hp)
+        cur_hp = db.get_hp(char_id)[0]
+        if cur_hp > hp:
+            cur_hp = hp
+            db.set_hp(char_id, cur_hp)
+        gold = db.get_currency(char_id, economy.CURRENCY_GOLD)
+        diamond = db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+        weapon_id = next((iid for sl, iid, _q in equip if sl == 0), None)
+        wp = getattr(s, "world_player", None)
+        if wp is not None:
+            wp.weapon_item_id = weapon_id
+        s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
+            char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
+            weapon_id)})
+        return power, hp
+
     async def h_equip_item(self, s: Session, msg) -> None:
         db = self.server.db
         row = self._require_char(s)
@@ -948,39 +1073,138 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
+        index_id = msg.body.get(0)
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})   # unknown bag item
+            return
+        item_id = brow["item_id"]
         idef = economy.ITEMS.get(item_id)
         if idef is None or idef.get("type") != "equipment":
             s.respond(msg, {0: 2})
             return
-        if db.get_item_count(char_id, item_id) < 1:
-            s.respond(msg, {0: 3})
-            return
-        # weapon class must match the character's profession (real EquipData
-        # Job rule: Batfighter/Boxer/Gunner items are class-locked)
-        if idef.get("slot") == 0 and "weapon_class" in idef:
+        slot = idef["slot"]
+        # real EquipData Job rule: the piece is locked to the character's class
+        if not (idef.get("slot") in (0,) and idef.get("job") == -1) \
+                and "job" in idef and idef["job"] in (0, 1, 2):
             prof = db.get_character(char_id)["profession"]
-            if idef["weapon_class"] != prof:
+            if idef["job"] != prof:
                 s.respond(msg, {0: 4})   # wrong profession
                 return
-        db.set_equipped(char_id, idef["slot"], item_id)
+        # move the bag item to the worn EQUIPPACK slot; the previously worn
+        # item (if any) returns to the bag
+        old = db.get_equipped(char_id, slot)
+        db.add_item(char_id, item_id, -brow["count"])
+        db.set_equipped(char_id, slot, item_id)
+        attr = db.get_item_attr(char_id, item_id)
         s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIP_BACKPACK, index_id))
+        if old is not None and old != item_id:
+            db.add_item(char_id, old, 1)
+            old_attr = db.get_item_attr(char_id, old)
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_EQUIP_BACKPACK, db.get_item_index(char_id, old),
+                P.encode_gameitem(db.get_item_index(char_id, old), old,
+                                  quality=old_attr.get("quality", 0),
+                                  level=old_attr.get("level", 0),
+                                  appraise=old_attr.get("appraise", 0),
+                                  random_attri=old_attr.get("random_attri"))))
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIPPACK, 10000 + slot,
+            P.encode_gameitem(10000 + slot, item_id,
+                              quality=attr.get("quality", 0),
+                              level=attr.get("level", 0),
+                              appraise=attr.get("appraise", 0),
+                              random_attri=attr.get("random_attri"))))
+        self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
+        log.info("char %d equipped %s on slot %d", char_id, item_id, slot)
 
-    def _unequip_slot(self, s: Session, msg, slot: int) -> None:
+    async def h_unequip_item(self, s: Session, msg) -> None:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        if db.get_equipped(row["id"], slot) is None:
+        char_id = row["id"]
+        index_id = msg.body.get(0)         # worn EQUIPPACK indexId = 10000+slot
+        if index_id is None:
             s.respond(msg, {0: 2})
             return
-        db.set_equipped(row["id"], slot, None)
+        slot = int(index_id) - 10000
+        if slot not in (0, 1, 2, 3, 4, 5):
+            s.respond(msg, {0: 2})
+            return
+        item_id = db.get_equipped(char_id, slot)
+        if item_id is None:
+            s.respond(msg, {0: 2})
+            return
+        db.set_equipped(char_id, slot, None)
+        db.add_item(char_id, item_id, 1)
+        attr = db.get_item_attr(char_id, item_id)
         s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIPPACK, int(index_id)))
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIP_BACKPACK, db.get_item_index(char_id, item_id),
+            P.encode_gameitem(db.get_item_index(char_id, item_id), item_id,
+                              quality=attr.get("quality", 0),
+                              level=attr.get("level", 0),
+                              appraise=attr.get("appraise", 0),
+                              random_attri=attr.get("random_attri"))))
+        self._refresh_attr_push(s, char_id)
+        self._sync_backpack(s, char_id)
+        log.info("char %d unequipped slot %d (%s)", char_id, slot, item_id)
 
-    async def h_unequip_item(self, s: Session, msg) -> None:
-        await self._unequip_slot(s, msg, 1)  # armor
+    async def h_equip_appraise(self, s: Session, msg) -> None:
+        """equip_appraise (303): reveal the random attributes of an
+        equipment item in the bag (charging a level-based gold fee). The item
+        keeps its revealed random attributes (and may gain a higher quality
+        tier from their accumulated score) exactly like the client's
+        GetQualityByScore flow."""
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        index_id = msg.body.get(0)
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})
+            return
+        item_id = brow["item_id"]
+        idef = economy.ITEMS.get(item_id)
+        if idef is None or idef.get("type") != "equipment":
+            s.respond(msg, {0: 2})
+            return
+        attr = db.get_item_attr(char_id, item_id)
+        if attr.get("appraise") != 1:
+            cost = 20 * row["level"] + 100 * idef.get("tier", 1)
+            if db.get_currency(char_id, economy.CURRENCY_GOLD) < cost:
+                s.respond(msg, {0: 3})   # not enough gold
+                return
+            db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
+        ra = attr.get("random_attri")
+        if not ra:
+            ra = self._roll_random_attrs(row["level"])
+            attr["random_attri"] = ra
+        quality = GD._appraised_quality(item_id, ra)
+        attr["quality"] = quality
+        attr["appraise"] = 1
+        db.set_item_attr(char_id, item_id, quality=quality, appraise=1,
+                         random_attri=ra)
+        s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIP_BACKPACK, index_id,
+            P.encode_gameitem(index_id, item_id, quality=quality,
+                              appraise=1, random_attri=ra)))
+        # an equipped piece's combValue changes once its quality improves
+        if db.get_equipped(char_id, idef["slot"]) == item_id:
+            self._refresh_attr_push(s, char_id)
+        self._sync_backpack(s, char_id)
+        log.info("char %d appraised %s", char_id, item_id)
 
     async def h_equip_badge(self, s: Session, msg) -> None:
         db = self.server.db
@@ -989,20 +1213,44 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
+        index_id = msg.body.get(0)
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})
+            return
+        item_id = brow["item_id"]
         idef = economy.ITEMS.get(item_id)
         if idef is None or idef.get("type") != "badge":
             s.respond(msg, {0: 2})
             return
-        if db.get_item_count(char_id, item_id) < 1:
-            s.respond(msg, {0: 3})
-            return
-        db.set_equipped(char_id, 2, item_id)
+        db.add_item(char_id, item_id, -brow["count"])
+        data = db.get_char_data(char_id)
+        data["worn_badge"] = item_id
+        db.set_char_data(char_id, data)
         s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_BADGE_BACKPACK, index_id))
         self._sync_badges(s, char_id)
 
     async def h_unequip_badge(self, s: Session, msg) -> None:
-        await self._unequip_slot(s, msg, 2)
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        data = db.get_char_data(char_id)
+        old = data.pop("worn_badge", None)
+        if old is None:
+            s.respond(msg, {0: 2})
+            return
+        db.set_char_data(char_id, data)
+        db.add_item(char_id, old, 1)
+        s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_BADGE_BACKPACK, db.get_item_index(char_id, old),
+            P.encode_gameitem(db.get_item_index(char_id, old), old)))
+        self._sync_badges(s, char_id)
 
     async def h_equip_fashion(self, s: Session, msg) -> None:
         db = self.server.db
@@ -1011,20 +1259,44 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
+        index_id = msg.body.get(0)
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})
+            return
+        item_id = brow["item_id"]
         idef = economy.ITEMS.get(item_id)
         if idef is None or idef.get("type") != "fashion":
             s.respond(msg, {0: 2})
             return
-        if db.get_item_count(char_id, item_id) < 1:
-            s.respond(msg, {0: 3})
-            return
-        db.set_equipped(char_id, 3, item_id)
+        db.add_item(char_id, item_id, -brow["count"])
+        data = db.get_char_data(char_id)
+        data["worn_fashion"] = item_id
+        db.set_char_data(char_id, data)
         s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_FASHION_BACKPACK, index_id))
         self._sync_fashion(s, char_id)
 
     async def h_unequip_fashion(self, s: Session, msg) -> None:
-        await self._unequip_slot(s, msg, 3)
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        data = db.get_char_data(char_id)
+        old = data.pop("worn_fashion", None)
+        if old is None:
+            s.respond(msg, {0: 2})
+            return
+        db.set_char_data(char_id, data)
+        db.add_item(char_id, old, 1)
+        s.respond(msg, {0: 0})
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_FASHION_BACKPACK, db.get_item_index(char_id, old),
+            P.encode_gameitem(db.get_item_index(char_id, old), old)))
+        self._sync_fashion(s, char_id)
 
     async def h_open_item_package(self, s: Session, msg) -> None:
         db = self.server.db
@@ -1049,7 +1321,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         stacks = []
         for iid, cnt in contents.items():
             db.add_item(char_id, iid, cnt)
-            stacks.append(P.encode_item_stack(iid, cnt))
+            stacks.append(P.encode_reward_item(iid, cnt))
         s.respond(msg, {0: 0, 1: sproto.encode_object_array(stacks)})
         self._sync_backpack(s, char_id)
 
@@ -1125,8 +1397,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         weapon = db.get_equipped(char_id, 0)
         if weapon is not None:
             attack += economy.ITEMS.get(weapon, {}).get("power", 0)
-        badge = db.get_equipped(char_id, 2)
-        if badge is not None:
+        badge = db.get_char_data(char_id).get("worn_badge")
+        if badge:
             attack += economy.ITEMS.get(badge, {}).get("power", 0)
         return attack
 

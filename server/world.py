@@ -13,13 +13,15 @@ import random
 from pathlib import Path
 
 from . import economy
+from . import game_data as GD
 from . import protocol as P
 from . import sproto
 
 
 class WorldPlayer:
     __slots__ = ("conn", "char_id", "name", "level", "sex", "profession",
-                 "map_id", "line_index", "pos", "moving", "walk", "dead")
+                 "map_id", "line_index", "pos", "moving", "walk", "dead",
+                 "weapon_item_id")
 
     def __init__(self, conn, char_id: int, name: str, level: int = 1,
                  sex: int = 0, profession: int = 0) -> None:
@@ -35,6 +37,7 @@ class WorldPlayer:
         self.moving = False
         self.walk = True
         self.dead = False
+        self.weapon_item_id = None
 
     def movement_blob(self) -> bytes:
         return P._enc.encode_object({
@@ -214,19 +217,24 @@ def _general_blob(name: str, profession: int, line_index: int = 0,
     })
 
 
-def _visual_blob(profession: int, name: str) -> bytes:
+def _visual_blob(profession: int, name: str, weapon_item_id: str = None) -> bytes:
+    """characterVisual blob. The client loads the weapon mesh from the EquipData
+    row of the equipped weapon ITEM id (visual.WeaponId / WeaponItemId), so we
+    send the equipped weapon's item id when known (the captured working-server
+    template carries e.g. "30001"), falling back to the base model id."""
     model_id, base = PROFESSION_MODELS.get(profession, PROFESSION_MODELS[0])
+    weapon = str(weapon_item_id) if weapon_item_id else base + "_WQ"
     return P._enc.encode_object({
         0: name,
         1: model_id,          # ModeId -> CharacterModelData row
         2: base + "_T",       # HeadId
         3: base + "_S",       # BodyId
         4: base + "_X",       # LegId
-        5: base + "_WQ",      # WeaponId
+        5: weapon,            # WeaponId (item id or model id)
         10: 0,                # showType: 0 = normal parts, not fashion
         12: "",               # MountId
         13: 0,                # mount_state
-        14: "",               # mount_color
+        14: weapon,           # WeaponItemId
     })
 
 
@@ -248,10 +256,11 @@ def _runtime_blob(hp: int, exp: int) -> bytes:
     return P._enc.encode_object({6: attr, 7: attr})
 
 
-def _attribute_other_blob(hp: int, exp: int, level: int) -> bytes:
+def _attribute_other_blob(hp: int, exp: int, level: int,
+                          comb_value: int = 0) -> bytes:
     return P._enc.encode_object({
         0: hp, 1: exp, 2: level,
-        3: 0,                 # combValue
+        3: comb_value,        # combValue
         4: 0, 5: 0,           # title_level / title_exp
         15: 0,                # camp
         16: 0,                # pkMode
@@ -339,20 +348,24 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
                               pos_blob: bytes, profession: int = 0,
                               line_index: int = 0,
                               map_id: str = economy.MAIN_CITY_MAP,
-                              exp: int = 0, hp: int = None) -> bytes:
+                              exp: int = 0, hp: int = None,
+                              comb_value: int = 0,
+                              weapon_item_id: str = None) -> bytes:
     """SprotoType.character_aoi blob for aoi_add (NOT SprotoType.character!).
 
     aoi_add_handler calls ObjInitPlayerData.InitData(character_aoi), which
     hard-dereferences visual, general, attribute_other, movement and
-    runtime.attribute_all — at character_aoi's own wire tags.
+    runtime.attribute_all — at character_aoi's own wire tags. `weapon_item_id`
+    (the equipped weapon's item id) makes the visual blob render the real
+    equipped weapon mesh on the in-world character, not the base model weapon.
     """
     if hp is None:
         hp, _ = _char_stats(level, exp)
     return P._enc.encode_object({
         0: char_id,
-        1: _visual_blob(profession, name),
+        1: _visual_blob(profession, name, weapon_item_id),
         2: _general_blob(name, profession, line_index, map_id),
-        3: _attribute_other_blob(hp, exp, level),
+        3: _attribute_other_blob(hp, exp, level, comb_value),
         5: pos_blob,
         6: _runtime_blob(hp, exp),
     })
@@ -384,7 +397,7 @@ def encode_aoi_add(player: WorldPlayer) -> bytes:
     character = encode_character_aoi_blob(
         player.char_id, player.name, player.level, player.movement_blob(),
         profession=player.profession, line_index=player.line_index,
-        map_id=player.map_id)
+        map_id=player.map_id, weapon_item_id=player.weapon_item_id)
     return P._enc.encode_object({0: character})
 
 
@@ -405,30 +418,36 @@ _QUALITY_POWER_BONUS = 0.15   # each quality point adds 15% of an item's power
 QUALITY_SCORES = [0, 546, 3282, 19698, 118194, 709170]  # QualityData white..red
 
 
-def compute_power(level: int, equip=None) -> tuple:
+def compute_power(level: int, equip=None, profession: int = 0,
+                  attrs: dict = None) -> tuple:
     """Return (combValue, hp) for a character.
 
-    Base stats follow the real AttributeData (level 1: HP 500 / ATK 100 /
-    DEF 50) and grow with level; each equipped item's quality tier
-    (QualityData) adds to hp/atk/def. Power (combValue) is a weighted sum.
+    combValue is the sum of the equipped items' client-side combat values
+    (GameItem.GetItemCombatVal replica in game_data.item_combat_value), so the
+    character's total matches exactly the per-item power numbers the client
+    shows in the equip window. `attrs` maps item_id -> {quality, level,
+    appraise, random_attri}; when absent the triples' quality field is used.
     """
     equip = equip or []
+    attrs = attrs or {}
     lv = level - 1
     hp = 500 + lv * 77 + lv * lv * 20
-    atk = 100 + lv * 30
-    df = 50 + lv * 12
+    power = 0
     for _slot, item_id, quality in equip:
-        score = QUALITY_SCORES[quality] if 0 <= quality < len(QUALITY_SCORES) else 0
-        hp += score
-        atk += int(score * 0.3)
-        df += int(score * 0.15)
-    return int(hp * 0.1 + atk * 10 + df * 5), hp
+        a = attrs.get(item_id, {})
+        q = int(a.get("quality", quality))
+        power += GD.item_combat_value(
+            item_id, q, int(a.get("level", 0)),
+            appraise=int(a.get("appraise", 0)),
+            random_attri=a.get("random_attri") or None,
+            profession=profession)
+    return power, hp
 
 
 def _template_my_player(char_id: int, name: str, profession: int = 0,
                         pos: dict = None, level: int = None, power: int = None,
-                        hp: int = None, equip=None, skills=None,
-                        download: int = None) -> bytes:
+                        hp: int = None, equip=None, equip_attrs=None,
+                        skills=None, download: int = None) -> bytes:
     """v235 `my_player` blob from the captured working-server template.
 
     The client's ObjInitPlayerData.InitData dereferences general/visual/
@@ -464,11 +483,19 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
     # 7=movement 8=skills 9=equip 10=badge 11=fashion 12=potion 13=runtime
     # 14=equip_enhance 15=download 16=skill_index.
     model_id, base = PROFESSION_MODELS.get(profession, PROFESSION_MODELS[0])
+    weapon_item = None
+    if equip:
+        for slot, item_id, _q in equip:
+            if slot == 0:
+                weapon_item = str(item_id)
+                break
     fields[0] = char_id
     fields[1] = patch_sub(fields[1], {0: name, 1: profession})   # general
     fields[6] = patch_sub(fields[6], {                            # visual
         0: name, 1: model_id,
-        2: base + "_T", 3: base + "_S", 4: base + "_X", 5: base + "_WQ",
+        2: base + "_T", 3: base + "_S", 4: base + "_X",
+        5: weapon_item if weapon_item else base + "_WQ",
+        14: weapon_item if weapon_item else base + "_WQ",
     })
     if pos is not None:
         p = P.encode_position(**pos)
@@ -486,8 +513,14 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
         fields[8] = sproto.encode_object_array(                  # skills map
             [P.encode_skill_info(sid, lvl) for sid, lvl in skills])
     if equip is not None:
+        attrs = equip_attrs or {}
         fields[9] = sproto.encode_object_array(                  # equip map
-            [P.encode_gameitem(slot, item_id, q)
+            [P.encode_gameitem(
+                10000 + int(slot), item_id,
+                quality=int(attrs.get(item_id, {}).get("quality", q)),
+                level=int(attrs.get(item_id, {}).get("level", 0)),
+                appraise=int(attrs.get(item_id, {}).get("appraise", 0)),
+                random_attri=attrs.get(item_id, {}).get("random_attri"))
              for slot, item_id, q in equip])
     fields[15] = 2 if download is None else int(download)  # 2 => IsFinishDownload
     return P._enc.encode_object(fields)
@@ -496,7 +529,8 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
 def encode_main_player_create(player: WorldPlayer,
                               skills: list = None, equip: list = None,
                               power: int = None, hp: int = None,
-                              download: int = None) -> bytes:
+                              download: int = None,
+                              equip_attrs: dict = None) -> bytes:
     """main_player_create.request {character(0), movement(1)}.
 
     character is a full SprotoType.character blob. A partial one crashes the
@@ -509,6 +543,7 @@ def encode_main_player_create(player: WorldPlayer,
         0: _template_my_player(player.char_id, player.name,
                                player.profession, player.pos,
                                level=player.level, power=power, hp=hp,
-                               equip=equip, skills=skills, download=download),
+                               equip=equip, equip_attrs=equip_attrs,
+                               skills=skills, download=download),
         1: movement,
     })

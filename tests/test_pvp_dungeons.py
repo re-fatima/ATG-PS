@@ -263,7 +263,7 @@ async def test_misc_progress_tags(server):
     assert resp.body[0] == 0
     assert srv.db.get_progress(char_id, "tutorial_done") == 1
 
-    resp = await c.rpc(P.UNLOCK_FUNCTION_COMPLETE, {0: 7})
+    resp = await c.rpc(P.UNLOCK_FUNCTION_COMPLETE, {0: "7"})
     assert resp.body[0] == 0
     assert srv.db.get_progress(char_id, "unlock_func_7") == 1
 
