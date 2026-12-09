@@ -77,8 +77,13 @@ python3 tools/driver/frida_drive.py \
     --ctl-host <phone-pinggy-host> --ctl-port <phone-pinggy-port> --ctl-user termux \
     --ssh-key ~/.ssh/id_ed25519 \
     --script tools/frida/atg_redirect.js --attach-name "auto theft" \
-    --call "setTarget 91.236.230.6 36537" --call diag --follow --follow-ms 900000
+    --call setTarget 91.236.230.6 36537 --call diag --follow --follow-ms 900000
 ```
+
+**`--call` takes separate tokens**: `--call <func> [args...]` (e.g.
+`--call setTarget 1.2.3.4 5678 --call redirect true`). Do NOT quote the whole
+"func arg" string — `--call "setTarget 1.2.3.4 5678"` makes the whole string
+the function name and it fails with "unable to find method".
 
 The client → `91.236.230.6:36537` → pinggy → sandbox `127.0.0.1:13103`.
 
@@ -87,7 +92,7 @@ RPC exports:
 | RPC | purpose |
 |-----|---------|
 | `redirect(on)` | toggle redirection |
-| `setTarget(ip, port)` | change target server (e.g. `--call "setTarget 91.236.230.6 36537"`) |
+| `setTarget(ip, port)` | change target server (e.g. `--call setTarget 91.236.230.6 36537`) |
 | `diag()` | `{enabled, targetIp, targetPort, hits, last}` |
 | `stats()` | counter info |
 

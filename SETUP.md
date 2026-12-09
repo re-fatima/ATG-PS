@@ -76,7 +76,7 @@ timeout 5 ssh -o ConnectTimeout=3 -o BatchMode=yes -i ~/.ssh/id_ed25519 \
 
 | file | purpose |
 |------|---------|
-| `driver/frida_drive.py` | **frida driver**: SSH → phone frida-server → inject + RPC + follow. Flags: `--ctl-host/--ctl-port/--ctl-user/--ssh-key`, `--script`, `--pkg/--attach-name`, `--call "setTarget IP PORT"`, `--call redirect true`, `--follow` |
+| `driver/frida_drive.py` | **frida driver**: SSH → phone frida-server → inject + RPC + follow. Flags: `--ctl-host/--ctl-port/--ctl-user/--ssh-key`, `--script`, `--pkg/--attach-name`, `--call setTarget IP PORT`, `--call redirect true`, `--follow`. NOTE `--call` = separate tokens (never quote "func args" together) |
 | `frida/atg_redirect.js` | the injected hook (`getaddrinfo`/`connect`) that redirects gate+game sockets to the published server |
 | `driver/phone.py` | screenshot / tap / swipe / key over SSH (`shot --crop game`) |
 | `driver/relay_run.py` | fallback outbound-poll channel (only if inbound pinggy is unavailable) |
@@ -92,9 +92,10 @@ python3 tools/driver/phone.py --ctl-host <H> --ctl-port <P> --ctl-user termux \
     --ssh-key ~/.ssh/id_ed25519 shot --crop game
 
 # spawn the game and redirect its gate/game sockets to the published server
+# NOTE: --call takes SEPARATE tokens (never quote "func args" together)
 python3 tools/driver/frida_drive.py --ctl-host <H> --ctl-port <P> --ctl-user termux \
     --ssh-key ~/.ssh/id_ed25519 --script tools/frida/atg_redirect.js \
-    --pkg com.doodlemobile.vicecity --call "setTarget <IP> <PORT>" --call diag --follow
+    --pkg com.doodlemobile.vicecity --call setTarget <IP> <PORT> --call diag --follow
 ```
 
 ### One-shot device test (republish + restart + redirect)
@@ -108,9 +109,10 @@ tools/publish_server.sh 13103
 timeout 40 ssh -i ~/.ssh/id_ed25519 -p <PORT> u0_a217@<host>.run.pinggy-free.link \
     'export PATH=$PATH:/system/bin:/system/xbin; su -c "am force-stop com.doodlemobile.vicecity"; echo stopped'
 # 4. inject the redirect (long-running → background, monitor /tmp/atg_drive.log)
+#    NOTE: --call takes SEPARATE tokens (never quote "func args" together)
 nohup python3 tools/driver/frida_drive.py --ctl-host <H> --ctl-port <P> --ctl-user termux \
     --ssh-key ~/.ssh/id_ed25519 --script tools/frida/atg_redirect.js \
-    --pkg com.doodlemobile.vicecity --call "setTarget <IP> <PORT>" \
+    --pkg com.doodlemobile.vicecity --call setTarget <IP> <PORT> \
     --call redirect true --follow --follow-ms 1800000 --no-manage \
     > /tmp/atg_drive.log 2>&1 &
 ```
