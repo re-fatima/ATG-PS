@@ -447,10 +447,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         gold = self.server.db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
         s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
             wp.char_id, hp, 0, wp.level, hp, gold)})
-        # start_enter_game(state=1) sets PlayerData.IsFinishDownload=true and
-        # refreshes the function buttons (FunctionBtnRootLogic.refershBtn) —
-        # without it the Bag/Gang/Ranking buttons stay locked even at max level
-        s.push(P.START_ENTER_GAME, {0: 1})
+        # Only characters that already finished the download get start_enter_game
+        # here: it sets PlayerData.IsFinishDownload=true (closing the download
+        # panel) and refreshes the function buttons. New characters must see the
+        # download panel, so they get this push from h_download_finish instead.
+        if done:
+            s.push(P.START_ENTER_GAME, {0: 1})
 
     async def _close_after(self, s: Session, delay: float) -> None:
         """Close the gate connection to trigger the client's game handoff."""
@@ -701,6 +703,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         stacks = [P.encode_reward_item(iid, cnt, q) for iid, cnt, q in reward]
         s.push(P.SHOW_REWARD_ITEMS_TIPS, {0: sproto.encode_object_array(stacks)})
         self._sync_backpack(s, row["id"])
+        # download complete: close the download UI, set IsFinishDownload=true and
+        # refresh the function buttons (Bag/Gang/Ranking unlock now that
+        # CanCheckFunction's IsDownload gate is satisfied).
+        s.push(P.START_ENTER_GAME, {0: 1})
         log.info("%s claimed download reward", row["name"])
 
     def _grant_mission_rewards(self, s: Session, char_id: int,
