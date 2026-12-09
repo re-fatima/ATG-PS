@@ -2,7 +2,3 @@ __pycache__/
 *.pyc
 *.db
 .pytest_cache/
-
-# Downloaded game RES bundles served by tools/assets/serve_assets.py
-# (pulled from the device; too large for VCS)
-assets/
