@@ -9,276 +9,262 @@ The goal of this project is to understand how the original client works, recover
 ## Project Status
 
 ✅ **Revival server implemented** — a protocol-compatible Python backend now
-lives in [`server/`](server/) with docs in
-[`research/server/README.md`](research/server/README.md).
-
-```bash
-python3 -m server.main   # single port :13103 (gate + game on one listener)
-# legacy two-port mode: ATG_SINGLE_PORT=0  -> gate :9777 + game :9555
-```
-
-The client connects its login gate to the patched address/port and then hops
-to whatever `game_server.serverPort` the gate advertises — the gate advertises
-the same single port, so one open port is enough.
-
-Ongoing focus:
-
-- Client compatibility testing with the v1.19 APK
-- Fine-tuning provisional field layouts for systems whose SprotoType classes
-  were not preserved in the decompiled dump (dungeons, PvP, tower, slots)
+lives in [`server/`](server/). Protocol/setup details for operators live in
+[`research/server/README.md`](research/server/README.md) and the full RE notes
+in [`AGENTS.md`](AGENTS.md).
 
 Implemented game systems: login/character flow, world AOI + movement sync,
 chat, missions + daily missions, shops + car shop, full inventory (weapons,
 armor, badges, fashion, storage, item packages), NPC combat with loot/exp/
 level-ups, skills, respawn, guilds (create/join/donate/guild shop/ranks),
 friends, mail, sign-in rewards, car/mount ownership, copy scenes (wave-based
-dungeons with countdown + rewards), the rank PvP ladder (天梯 matchmaking,
+dungeons with countdown + rewards), the rank PvP ladder (matchmaking,
 score/history/win-count rewards), the endless tower climb (floors, rewards,
 reset, wipe-out), the slot machine (spins + accumulating sum-reward pool),
 map/line switching + teleport points, client progress tags (tutorial,
 function unlocks, renames), the open-world wild boss raid (shared boss HP
-pool, boss info + entry sync), the survive mode (escalating npc waves,
+pool, boss info + entry sync), the survive mode (escalating NPC waves,
 wave-scaled rewards, best-wave leaderboard), and the weekly guild battle
-(guild-vs-guild war, tags 285–295 / 662–677 with the real schedule from the
-client's GuildBattleData: weekday 5/6/7 rounds, 1800 s per battle, 10
-fighters per guild, gold-bar betting, weekly score ranking).
+(tags 285–295 / 662–677 with the real schedule from the client's
+`GuildBattleData`).
 
-Content now uses the real values recovered from the APK's Data.bundle
-(`server/game_data.py`): the three playable professions (Batfighter,
-Boxer, Gunner — the `character_create` profession selects the weapon
-class), 24+ weapons across 8 tiers per class with the real attack values,
-7 real vehicles (North Star, Thunder, Conqueror, Bison, Night Walker,
-Golden King, Christmas Sleigh) with the real CarData stats, real
-consumables/potions/tickets with ItemData prices, and the real per-class
-skill groups (Bat Combo / Straight Punch / Snap Shot + dodge).
-
----
-
-# Objectives
-
-The project aims to:
-
-- Preserve the original game client
-- Analyze the Android application structure
-- Recover game assets and configuration data
-- Reverse engineer client-server communication
-- Document the original protocol
-- Build a custom replacement server
-- Restore online functionality
+Content uses the real values recovered from the APK's `Data.bundle`
+(`server/game_data.py`): the three playable professions (Batfighter, Boxer,
+Gunner), 24+ weapons across 8 tiers per class, 7 real vehicles with real
+CarData stats, real consumables/tickets with ItemData prices, and the real
+per-class skill groups. `server/game_data.py` also faithfully replicates the
+client's equipment math (base attrs from `BSValue*QualityModulus + K*level`,
+appraised quality, combat value), pinned by
+[`tests/test_equipment_math.py`](tests/test_equipment_math.py).
 
 ---
 
-# Planned Architecture
+## Supported client versions
 
-```
-Original Game Client
-        |
-        |
-        v
-Custom Server Backend
-        |
- +------+------+
- |             |
- v             v
-Authentication  Game Server
- |
- v
-Database
-```
+- **Auto Theft Gangsters v1.19** (`com.doodlemobile.vicecity`),
+  Android APK, data version **235** (`ATG_DATA_VERSION` defaults to `235`).
+- Signed with the Unity 4.7 / Mono (32-bit armeabi-v7a) runtime; gate over
+  raw TCP `gangsterlogin.galaxyaura.com:9777`, game hop `:9555`.
+- The protocol was verified end-to-end against the real client on a rooted
+  phone via Frida (login → character → world entry → in-game heartbeats).
 
 ---
 
-# Repository Structure
+## Prerequisites
 
-```
-Auto-Theft-Gangsters-Revival/
-
-├── apk/
-├── analysis/
-├── assets/
-├── network/
-├── server/
-└── docs/
-```
+- **Python 3.10+** (the server itself uses only the standard library:
+  `asyncio`, `sqlite3`, `struct`, ... — no third-party runtime deps).
+- For tests: `pytest` and `pytest-asyncio` (`pip install pytest pytest-asyncio`).
+- To run/analyze the client (optional): a v1.19 APK, an Android device/emulator,
+  and `frida`/`frida-server` for the on-device redirect (`tools/frida/`).
 
 ---
 
-# Reverse Engineering Roadmap
+## Setup & configuration
 
-## Phase 1 - Client Analysis
+All configuration is via environment variables; there is no config file.
 
-- Extract APK contents
-- Analyze AndroidManifest
-- Identify frameworks and libraries
-- Analyze Java/native code
-- Locate important classes
+| Variable            | Default           | Meaning                                 |
+|---------------------|-------------------|-----------------------------------------|
+| `ATG_SINGLE_PORT`   | `1`               | `1` = one listener, `0` = gate + game   |
+| `ATG_PORT`          | `13103`           | Single-mode listener port               |
+| `ATG_GATE_PORT`     | `9777`            | Login gate port (two-port mode)         |
+| `ATG_GAME_PORT`     | `9555`            | Game server port (two-port mode)        |
+| `ATG_ADVERTISE_PORT`| listen port       | Port advertised in the server list      |
+| `ATG_ADVERTISE_IP`  | `78.154.103.21`   | IP advertised in the server list        |
+| `ATG_BIND_HOST`     | `0.0.0.0`         | Listen address                          |
+| `ATG_DB_PATH`       | `atg_server.db`   | SQLite database file                    |
+| `ATG_SERVER_NAME`   | `Revival-1`       | Server name shown in server list        |
+| `ATG_DATA_VERSION`  | `235`             | `dataVersionCode` the gate advertises   |
 
-Tools:
+The gate advertises a `game_server` with IP/port from `ATG_ADVERTISE_IP` +
+`ATG_ADVERTISE_PORT`, so operators behind NAT should point those at their
+public address (see `tools/publish_server.sh` for a TTL-limited public
+tunnel).
 
-- JADX
-- APKTool
-- Ghidra
+## Run the server
 
----
-
-## Phase 2 - Asset Recovery
-
-Recover:
-
-- Maps
-- Models
-- Textures
-- Vehicles
-- Weapons
-- Configuration files
-- Game data tables
-
----
-
-## Phase 3 - Network Research
-
-Analyze:
-
-- Server addresses
-- Ports
-- Protocol type
-- Login process
-- Player synchronization
-- Game commands
-
----
-
-## Phase 4 - Protocol Reconstruction
-
-Document:
-
-- Packet structure
-- Headers
-- Commands
-- Data formats
-- Encryption/compression if present
-
-Example:
-
-```
-[Header]
-[Command ID]
-[Length]
-[Payload]
+```bash
+python3 -m server.main               # single-port: gate + game on :13103
+ATG_SINGLE_PORT=0 python3 -m server.main   # legacy gate :9777 + game :9555
 ```
 
----
+Logs go to stdout. For a repeatable clean state:
 
-## Phase 5 - Server Development
-
-Create replacement services:
-
-### Authentication Server
-
-- Account creation
-- Login
-- Session handling
-
-### Player System
-
-- Player data
-- Progress saving
-- Inventory
-- Currency
-
-### World Server
-
-- Player movement
-- Multiplayer synchronization
-- World events
-
----
-
-# Technology Stack
-
-Possible backend technologies:
-
-- Node.js
-- C#
-- Java
-- Go
-- Python
-
-Database:
-
-- PostgreSQL
-- MySQL
-- SQLite
-
----
-
-# Research Tools
-
-Android:
-
-- JADX
-- APKTool
-- Frida
-- Ghidra
-
-Network:
-
-- Wireshark
-- mitmproxy
-- tcpdump
-
-Development:
-
-- Git
-- Docker
-- VS Code
-
----
-
-# Current Findings
-
-```
-Game:
-Auto Theft Gangsters
-
-Version:
-v1.19
-
-Platform:
-Android
+```bash
+ATG_FRESH_DB=1 python3 -m server.main   # wipe + recreate the database
+python3 tools/reset_db.py               # same, as a standalone script
 ```
 
-Initial observations:
+## Point the client at the server
 
-- Traditional Android APK structure
-- Contains classes.dex
-- Contains native libraries
-- No major protection systems detected
-- Suitable for static and dynamic analysis
+The client hardcodes `gangsterlogin.galaxyaura.com:9777`. Redirect it to the
+server (choose one):
+
+1. **Frida hook (rooted phone)** — `tools/frida/atg_redirect.js` rewrites the
+   `connect()` target and a bind-mounted hosts file fixes Mono's DNS lookup.
+   See the "On-device redirect" section of `AGENTS.md`.
+2. **Repacked APK** — patch the host string under `assets/bin/Data/...`, re-sign.
+3. **Local VPN / adb reverse** — map the original host:port to the server.
+
+Only the login host needs redirecting: the gate returns the game-server
+address in `update_game_server`/`verfiy`, so the client hops automatically.
+
+---
+
+## High-level architecture
+
+```
+Client (v1.19 APK, Unity 4.7)
+        │  raw TCP, sproto-over-length-prefixed frames
+        ▼
+server/main.py ──► server/server.py ─ socket accept / frame loop
+        │                  │
+        │                  ├─ protocol.py    tag tables + request/response specs
+        │                  ├─ sproto.py      binary (de)serializer
+        │                  ├─ handlers*.py   message handlers
+        │                  ├─ world.py       AOI, NPC sim, server pushes
+        │                  ├─ economy.py     content/sim tables
+        │                  ├─ game_data.py   client-faithful data + equipment math
+        │                  └─ db.py          SQLite persistence
+        ▼
+SQLite (accounts, characters, items, guilds, mails, ...)
+```
+
+Key points:
+
+- **Single listener protocol switch** — `server.main` demuxes gate vs game
+  messages on one socket; `update_game_server`/`visitor`/`verfiy` are gate,
+  everything else is game.
+- **Server push model** — most state is pushed asynchronously
+  (`sync_*`/`ret_*`/`notice_*` tags), not returned per RPC.
+- **Spec audit tool** — [`tools/check_protocol_specs.py`](tools/check_protocol_specs.py)
+  cross-checks `REQUEST_SPECS`/`RESPONSE_SPECS` against the decompiled
+  `SprotoType/*.cs` classes to catch wire-type mismatches (see
+  **Protocol documentation** below).
+- The `AGENTS.md` device/protocol notes document the proven on-device Frida
+  redirect, the asset self-hosting flow, and resolved blockers.
+
+---
+
+## Protocol documentation
+
+- **[`docs/protocol.md`](docs/protocol.md)** — full protocol spec.
+- **[`research/notes/protocol_tags.json`](research/notes/protocol_tags.json)** —
+  tag → message-name mapping (409 tags).
+- **[`research/notes/HASHES.md`](research/notes/HASHES.md)** — captured
+  message evidence/hashes.
+- **[`server/protocol.py`](server/protocol.py)** — authoritative
+  `REQUEST_SPECS` / `RESPONSE_SPECS` (tag → `{field: kind}`).
+- **[`analysis/SprotoType/*.cs`](analysis/SprotoType/)** — decompiled client
+  SprotoType classes used as ground truth.
+- **`tools/check_protocol_specs.py`** — run it after editing specs:
+
+  ```bash
+  python3 tools/check_protocol_specs.py   # reports wire-type mismatches, 0 = clean
+  ```
+
+  Convention: `REQUEST_SPECS` must match the client's `request` class, server
+  replies the client's `response` class, and client **pushes** are decoded via
+  the `request` class. A wire-type mismatch at a shared tag (string vs int) is
+  what desyncs sproto and silently drops a frame — the primary bug class.
+
+---
+
+## Database schema / persistence
+
+Persistence is a single SQLite file (`atg_server.db` by default) managed by
+`server/db.py` (plain `sqlite3`, created at startup). Tables:
+
+- `accounts` — id, account_key, created/last login. `visitor` creates one;
+  `get_or_create_account` returns a **stable** guest account (most characters).
+- `characters` — profile (name, level, profession, gold/diamond, map, pos),
+  plus `current` flag for the picked character (survives the game-hop
+  reconnect). `data` JSON column holds extended state.
+- `items` / `item_attrs` — inventory, with `index_id < 10000` = bag items,
+  `>= 10000` = worn-gear slots (wire uses `10000 + slot`).
+- `missions`, `equip_slots`, `storagepack`, `skills` — per-character progress.
+- `guilds`, `guild_members`, `guild_requests`, `guild_log`,
+  `guild_battle`, `guild_battle_members`, `guild_battle_guess` — guild + war.
+- `friends`, `mails`, `progress` (tutorial/function-unlock tags), `pvp_history`.
+
+Use `tools/reset_db.py` or `ATG_FRESH_DB=1` for a clean slate.
+
+---
+
+## Testing
+
+```bash
+pip install pytest pytest-asyncio
+python3 -m pytest tests/           # full suite (80 tests, ~25 s)
+```
+
+Every handler ships with unit/integration tests that drive a real server over
+a socket (no mocks). Key suites:
+
+- `test_sproto.py` — binary codec round-trips.
+- `test_equipment_math.py` — pins reconstructed equipment math vs real tables.
+- `test_e2e.py` — full login/character/world flows, movement broadcast.
+- `test_game_systems.py`, `test_guild_battle.py`, `test_world_entry.py`,
+  `test_economy.py`, `test_pvp_dungeons.py`, `test_wild_survive.py` —
+  per-system flows using distinct accounts where multiple players are needed.
+
+---
+
+## Troubleshooting
+
+- **Client stuck on "Connecting to update server…"** — the gate domain is dead
+  (NXDOMAIN); the phone's hosts file must map `gangsterlogin.galaxyaura.com`
+  and `gangsterlogin2.galaxyaura.com` to the server IP (Mono's resolver is
+  not intercepted by libc hooks).
+- **Loading bar stuck / "98%" / reconnect loop** — a server push the client
+  needs never arrived. Check `logcat -d | grep "Unity   :"` for sproto
+  decode exceptions; replay the world-entry push burst (`_WORLD_ENTRY_PUSHES`).
+- **Frames silently ignored** — a wire-type mismatch in a request spec
+  desyncs sproto. Run `tools/check_protocol_specs.py` and fix the flagged tag.
+- **Fresh state** — `ATG_FRESH_DB=1` wipes accounts/characters.
+- **Public access** — free tunnels expire (~60 min); re-run
+  `tools/publish_server.sh` and update the Frida `TARGET_IP`/`TARGET_PORT`.
+
+---
+
+## Known limitations
+
+- **Map-scene assets are not self-hosted.** The APK ships only built-in
+  `level0`/`level1` and no `Bundle/Scene/*.bundle`; the CDN is dead, so
+  streamed map scenes (e.g. `DSJ_GTA`) cannot load — world entry is verified
+  in the loading pipeline but the 3D scene itself may be unavailable.
+- **Provisional field layouts** for systems whose `SprotoType` classes did not
+  survive decompilation (some dungeons/PvP/tower/slot messages) follow the
+  server's conventions and are documented as provisional in
+  `research/server/README.md` and `AGENTS.md`.
+- **Account recovery** (`retrieve_account`) is not supported.
+- **One server → one data version** — the gate always reports `235`.
+- Some niche UI panels may not update because the client depends on additional
+  pushes not yet reproduced.
+
+---
+
+## Legal compliance
+
+This is a **reverse-engineering / interoperability** research project for an
+abandoned game. Only authorized client binaries and open sources are used; no
+DRM is bypassed and no encrypted secrets are extracted. Reverse engineering
+for interoperability is permitted for a legitimate user under applicable law
+(e.g. EU Software Directive 2009/24/EC). This repository holds **no game
+client code or copyrighted assets**; it contains protocol documentation and an
+independent server implementation derived from observed behavior. The original
+game and its assets belong to their respective rights holders (Doodle Mobile).
 
 ---
 
 # Goals
 
-Long-term goals:
-
-- Fully understand the original client
-- Reconstruct the missing backend
-- Make the original client communicate with a custom server
-- Preserve the game for historical and educational purposes
-
----
-
-# Disclaimer
-
-This repository is intended for:
-
-- Software preservation
-- Educational research
-- Reverse engineering study
-- Historical documentation
-
-Respect the original developers and intellectual property owners.
+- Preserve the original game client and protocol knowledge
+- Recover game assets and configuration data from the APK
+- Document the original protocol (the "missing documentation")
+- Build and maintain a compatible replacement server
+- Restore online functionality to the original client
 
 ---
 
@@ -286,25 +272,14 @@ Respect the original developers and intellectual property owners.
 
 Useful contributions:
 
-- Old APK versions
-- Server information
-- Gameplay recordings
-- Technical research
-- Documentation
-- Reverse engineering findings
+- Old APK versions and captures
+- Server information and gameplay recordings
+- Protocol documentation / decompiled class notes
+- Pull requests with passing tests
 
 ---
 
 # Credits
 
-Original Game:
-
-**Auto Theft Gangsters v1.19**
-
-Original Developer:
-
-**Doodle Mobile**
-
-Project:
-
-**Community Revival Research**
+Original Game: **Auto Theft Gangsters v1.19** — Original Developer:
+**Doodle Mobile** — Project: **Community Revival Research**.
