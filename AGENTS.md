@@ -146,6 +146,33 @@ quickstart, then read this file for the full protocol/RE notes.
   (`tests/test_sim_client.py`).
 - **Full suite 129 passed (~43 s)** + 5 sim-client tests (skip without mono).
 
+## Latest changes (2026-12-10, welfare/activity/VIP panels)
+
+- **Activity info 225/619**: `request_activity_info` routed to a dedicated
+  handler (`h_request_activity_info` in `server/handlers_welfare.py`);
+  `RET_REQUEST_ACTIVITY_INFO` response spec is `{0:"oa"}` (object array, not
+  `{0:"i",1:"i"}`). Rows come from `_activity_blobs` (`ACTIVITY_ROWS`) with
+  real ids/types (30001/30002/1101/101 etc.) gated by the `_next_reset`
+  24h/static-window times.
+- **Daily active 261/649, daily buy 258/646, invest 257/645**: handlers +
+  real tables (DailyActiveData/DailyActiveRewardData/DailyBuyData/InvestData).
+  Task counts bump from real actions (`_bump_daily_active`: equip upgrade 8,
+  refine 9, skill upgrade 10, rank PvP 7, tower 5, survive 18) wired into the
+  existing handlers in handlers_pvp/wild/handlers.py. Total-condition rows
+  (DAILY_ACTIVE_TYPE.TOTAL_* = 21/22/23) are skipped (no server-wide daily
+  accumulation yet).
+- **VIP / monthly card 299/678 + reward 300/679**: `require_vip_info` → push
+  `ret_require_vip_info` carrying a NESTED `vip` object (`{0:"o"}` in
+  RESPONSE_SPECS — was an int stub), field layout id/string(0), count(1),
+  state(2) from `analysis/vip.cs`. Client decode verified by the ORIGINAL
+  assembly sim (`tools/sim_client/scenarios/welfare.json`: `vip.id==1`,
+  `vip.state==-1`). Claim (300/679) grants `MonthlyCardData` ItemID1..5 and
+  pushes the updated card; purchase is platform-IAP (MonthlyCardData.ProductId)
+  so the revival server cannot verify it — cards start unowned (-1) and the
+  claim path is dormant until a card is activated.
+- Sim welfare scenario now: PASSED=44 FAILURES=0 PUSHES=21 against the real
+  Assembly-CSharp.dll. Full suite: 141 pytest pass; protocol audit 0 issues.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

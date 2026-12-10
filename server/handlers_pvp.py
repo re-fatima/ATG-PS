@@ -376,6 +376,7 @@ class PvpHandlersMixin:
         s.push(P.TIANTTI_RESULT, {0: 1 if win else 0,
                                   1: new_score,
                                   2: delta})
+        self._bump_daily_active(char_id, 7)      # DAILY_ACTIVE_TYPE.RANK_PVP
         s.pvp_battle = None
         log.info("char %s %s pvp (score %d)", row["name"],
                  "won" if win else "lost", new_score)
@@ -466,6 +467,7 @@ class PvpHandlersMixin:
         self.server.world.npcs.setdefault("tower", {})[npc.npc_id] = npc
         s.tower_npc_id = npc.npc_id
         s.respond(msg, {0: 0, 1: floor})
+        self._bump_daily_active(row["id"], 5)    # DAILY_ACTIVE_TYPE.TOWER_COPY
         s.push(P.NPC_CREATE, {0: npc.blob()})
         log.info("char %s entered tower floor %d", row["name"], floor)
 

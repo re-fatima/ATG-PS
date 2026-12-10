@@ -21,6 +21,12 @@ not implemented / no evidence.
 | Level packs (obsolete table) | ✔ server | `request_level_pack(256)`/`require_level_reward(262)` on real `LevelPackageData` (row marked obsolete in v1.19); claim-at-level + paid tiers recorded but not billed |
 | Daily missions, sign-in | ✔ server | `request_daily_mission`, mission progress persisted |
 | **Daily retrieve (找回)** | ✔ server | `request_retrieve_info(278)` → `ret_request_retrieve_info(658)` state map; `request_retrieve(279)` charges real price columns (normal ingot / perfect diamond) + grants `ShowRewardData` items per `AdaptData` level key; day-scoped ledger; wait box closed by the 658 push (no 279 reply) |
+| Sign-in weekly/30-day | ✔ server | `request_sign_week_info(255)`/`request_sign_30_day_info(254)` from real `SignInWeekData`/`RechargeGiftData`; per-day claim state persisted; wait box closed by the ret push |
+| **Daily active (日环)** | ✔ server | `request_daily_active(261)` → `ret_request_daily_active(649)` task map + reward-tier map + score; tasks count from real actions (equip upgrade, refine, skill upgrade, PvP, tower, survive); `require_daily_active_reward(265)` grants `DailyActiveRewardData` tiers |
+| **Daily buy (特惠)** | ✔ server | `request_daily_buy(258)` → `ret_request_daily_buy(646)` on real `DailyBuyData` (diamond-priced buys, purchase state persisted per day) |
+| **Invest pack (投资)** | ✔ server | `request_invest_pack(257)`/`buy_invest_pack(271)`/`require_invest_reward(263)` on real `InvestData`; daily return claim ledged per day |
+| **Activity info (活动)** | ✔ server | `request_activity_info(225)` → `ret_request_activity_info(619)` on real activity rows (sign-in/accumulate types) with time-window gating |
+| **VIP / monthly card** | ✔ server | `require_vip_info(299)` → `ret_require_vip_info(678)` nested `vip{id,count,state}` on real `MonthlyCardData`; `require_vip_reward(300)`/679 daily claim. Purchase is platform-IAP (`ProductId`) so cards start unowned; claim machinery dormant until a card is activated |
 
 ## World & combat
 

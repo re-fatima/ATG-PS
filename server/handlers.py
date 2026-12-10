@@ -23,6 +23,7 @@ from .session import Session
 from .handlers_pvp import PvpHandlersMixin
 from .handlers_wild import WildHandlersMixin
 from .handlers_guild_battle import GuildBattleHandlersMixin
+from .handlers_welfare import WelfareHandlersMixin
 
 log = logging.getLogger("atg.handlers")
 
@@ -39,7 +40,7 @@ VERIFY_NEW_ACCOUNT = 2
 
 
 class Handlers(PvpHandlersMixin, WildHandlersMixin,
-               GuildBattleHandlersMixin):
+               GuildBattleHandlersMixin, WelfareHandlersMixin):
     """Registry of tag -> async handler(session, msg)."""
 
     def __init__(self, server) -> None:
@@ -194,21 +195,25 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ENTER_GUILD_BATTLE: self.h_enter_guild_battle,
             # login-time info burst (client fires these right after login;
             # unanswered ones leave the corresponding UI panel waiting forever)
-            P.REQUEST_ACTIVITY_INFO: self.h_info_burst,
+            P.REQUEST_ACTIVITY_INFO: self.h_request_activity_info,
             P.REQUEST_DANCE_INFO: self.h_info_burst,
             P.REQUEST_GUILD_BOSS: self.h_info_burst,
             P.REQUEST_SIGN_30_DAY_INFO: self.h_request_sign_30_day_info,
             P.REQUEST_SIGN_WEEK_INFO: self.h_request_sign_week_info,
-            P.REQUEST_INVEST_PACK: self.h_info_burst,
-            P.REQUEST_DAILY_BUY: self.h_info_burst,
-            P.REQUEST_DAILY_ACTIVE: self.h_info_burst,
+            P.REQUEST_INVEST_PACK: self.h_request_invest_pack,
+            P.BUY_INVEST_PACK: self.h_buy_invest_pack,
+            P.REQUIRE_INVEST_REWARD: self.h_require_invest_reward,
+            P.REQUEST_DAILY_BUY: self.h_request_daily_buy,
+            P.REQUEST_DAILY_ACTIVE: self.h_request_daily_active,
+            P.REQUIRE_DAILY_ACTIVE_REWARD: self.h_require_daily_active_reward,
             P.REQUEST_RETRIEVE_INFO: self.h_request_retrieve_info,
             P.REQUEST_RETRIEVE: self.h_request_retrieve,
             P.REQUEST_LEVEL_PACK: self.h_request_level_pack,
             P.REQ_LEVEL_REWARD: self.h_req_level_reward,
             P.RECEIVE_LEVEL_REWARD: self.h_receive_level_reward,
             P.REQUIRE_LEVEL_REWARD: self.h_require_level_reward,
-            P.REQUIRE_VIP_INFO: self.h_info_burst,
+            P.REQUIRE_VIP_INFO: self.h_require_vip_info,
+            P.REQUIRE_VIP_REWARD: self.h_require_vip_reward,
             P.REQUEST_DOMIN_INFO: self.h_info_burst,
             P.REQUEST_DANCE_STATE_INFO: self.h_info_burst,
             P.REQUEST_GUILD_MAP_INFO: self.h_info_burst,
@@ -1868,6 +1873,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
         s.respond(msg, {0: 0, 1: part, 2: level, 3: allstar})
+        self._bump_daily_active(char_id, 9)      # DAILY_ACTIVE_TYPE.REFINE_UPGRADE
         log.info("char %s refine part %d -> lvl %d (allstar %d)",
                  row["name"], part, level, allstar)
 
@@ -2175,6 +2181,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                    list(a.get("parm") or [0])[1:])))
         self._refresh_attr_push(s, char_id)
         s.respond(msg, {0: 0})
+        self._bump_daily_active(char_id, 8)      # DAILY_ACTIVE_TYPE.EQUIP_UPGRADE
         log.info("%s enhanced %s (part %s) %s -> lv %s (exp +%s, gold -%s)",
                  row["name"], item_id, part_id, cur_level, target,
                  need_exp, need_money)
@@ -2497,6 +2504,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                         -economy.SKILL_LEVELUP_COST)
         db.learn_skill(char_id, skill_id)
         s.respond(msg, {0: 0})
+        self._bump_daily_active(char_id, 10)     # DAILY_ACTIVE_TYPE.SKILL_UPGRADE
         self._sync_skills(s, char_id)
 
     async def h_change_skill_position(self, s: Session, msg) -> None:

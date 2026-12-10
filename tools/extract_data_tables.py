@@ -38,6 +38,11 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                "InvestData", "RetrieveData", "StrongerData",
                "MonthlyCardData", "SignInMonthData", "SignInWeekData",
                "LadderRewardData", "LadderDailyReward",
+               # welfare/welfare-commercial panels: daily preferred-buy
+               # (258/646), daily active (261/649), timed activity (225/619)
+               "DailyBuyData", "DailyActiveData", "DailyActiveRewardData",
+               "DanceData", "CityDanceData", "SocialDanceData",
+               "GuildBossData", "DominData", "TimerActivityData",
                # level-scaled stats + welfare reward-key table (DorpKeyDic):
                # the retrieve (找回) ShowRewardID/DropID keys resolve to a
                # concrete ShowRewardData id only through AdaptData[level].

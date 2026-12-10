@@ -148,5 +148,6 @@ class WildHandlersMixin:
         s.respond(msg, {0: 0, 1: best, 2: reward["gold"]})
         s.push(P.SHOW_REWARD_ITEMS_TIPS,
                P.encode_reward_tips([(1001, reward["gold"])]))
+        self._bump_daily_active(char_id, 18)     # DAILY_ACTIVE_TYPE.SURVIVE
         log.info("char %s survive finish wave %d (best %d)",
                  row["name"], wave, best)

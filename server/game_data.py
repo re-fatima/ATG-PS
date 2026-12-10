@@ -742,6 +742,72 @@ def month_replenish_price(day: int):
     return (int(r.get("PriceType") or 0), int(r.get("PriceCost") or 0))
 
 
+# Welfare panels: daily active tasks/rewards, daily preferred buy, invest.
+_WELFARE = None
+
+
+def _welfare_tables() -> dict:
+    """Cache the welfare panel content tables (real v1.19 Data.bundle CSVs)."""
+    global _WELFARE
+    if _WELFARE is None:
+        d = game_tables()
+        _WELFARE = {
+            "daily_active": [r for r in d.get("DailyActiveData", [])
+                             if r.get("ID")],
+            "daily_active_reward": [r for r in d.get(
+                "DailyActiveRewardData", []) if r.get("ID")],
+            "daily_buy": [r for r in d.get("DailyBuyData", [])
+                          if r.get("ID")],
+            "invest": [r for r in d.get("InvestData", []) if r.get("ID")],
+            "monthly_card": [r for r in d.get("MonthlyCardData", [])
+                             if r.get("ID")],
+        }
+        for key in _WELFARE:
+            _WELFARE[key].sort(key=lambda r: int(r["ID"]))
+    return _WELFARE
+
+
+def daily_active_rows() -> list:
+    return _welfare_tables()["daily_active"]
+
+
+def daily_active_reward_rows() -> list:
+    return _welfare_tables()["daily_active_reward"]
+
+
+def daily_active_reward_by_id(reward_id) -> dict:
+    for r in daily_active_reward_rows():
+        if r.get("ID") == str(reward_id):
+            return r
+    return {}
+
+
+def daily_buy_rows() -> list:
+    return _welfare_tables()["daily_buy"]
+
+
+def invest_rows() -> list:
+    return _welfare_tables()["invest"]
+
+
+def invest_by_id(pack_id) -> dict:
+    for r in invest_rows():
+        if r.get("ID") == str(pack_id):
+            return r
+    return {}
+
+
+def monthly_card_rows() -> list:
+    return _welfare_tables()["monthly_card"]
+
+
+def monthly_card_by_id(card_id) -> dict:
+    for r in monthly_card_rows():
+        if r.get("ID") == str(card_id):
+            return r
+    return {}
+
+
 def currency_item_currency(item_id: int):
     """Map an ItemData currency id to a server currency constant (or None)."""
     from . import economy  # deferred: economy imports game_data

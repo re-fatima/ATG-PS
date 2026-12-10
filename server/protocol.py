@@ -310,10 +310,14 @@ REQUEST_SIGN_WEEK_INFO = 253
 RET_REQUEST_SIGN_WEEK_INFO = 641
 REQUEST_INVEST_PACK = 257
 RET_REQUEST_INVEST_PACK = 645
+BUY_INVEST_PACK = 271          # buy an invest pack with in-game currency
+RET_BUY_INVEST_PACK = 655      # updated invest_pack map after buy/claim
+REQUIRE_INVEST_REWARD = 263    # claim the daily return of an invest pack
 REQUEST_DAILY_BUY = 258
 RET_REQUEST_DAILY_BUY = 646
 REQUEST_DAILY_ACTIVE = 261
 RET_REQUEST_DAILY_ACTIVE = 649
+REQUIRE_DAILY_ACTIVE_REWARD = 265   # claim a daily-active score tier
 REQUEST_RETRIEVE_INFO = 278
 REQUEST_RETRIEVE = 279
 RET_REQUEST_RETRIEVE_INFO = 658
@@ -325,7 +329,9 @@ RET_REQUEST_LEVEL_PACK = 644
 RET_LEVEL_REWARD = 674
 GET_LEVEL_REWARD = 675
 REQUIRE_VIP_INFO = 299
+REQUIRE_VIP_REWARD = 300
 RET_REQUIRE_VIP_INFO = 678
+RET_REQUIRE_VIP_REWARD = 679
 REQUEST_DOMIN_INFO = 310
 RET_DOMIN_INFO = 684
 REQUEST_DANCE_STATE_INFO = 313
@@ -564,10 +570,14 @@ TAG_NAMES = {
     RET_REQUEST_SIGN_WEEK_INFO: "ret_request_sign_week_info",
     REQUEST_INVEST_PACK: "request_invest_pack",
     RET_REQUEST_INVEST_PACK: "ret_request_invest_pack",
+    BUY_INVEST_PACK: "buy_invest_pack",
+    RET_BUY_INVEST_PACK: "ret_buy_invest_pack",
+    REQUIRE_INVEST_REWARD: "require_invest_reward",
     REQUEST_DAILY_BUY: "request_daily_buy",
     RET_REQUEST_DAILY_BUY: "ret_request_daily_buy",
     REQUEST_DAILY_ACTIVE: "request_daily_active",
     RET_REQUEST_DAILY_ACTIVE: "ret_request_daily_active",
+    REQUIRE_DAILY_ACTIVE_REWARD: "require_daily_active_reward",
     REQUEST_RETRIEVE_INFO: "request_retrieve_info",
     REQUEST_RETRIEVE: "request_retrieve",
     RET_REQUEST_RETRIEVE_INFO: "ret_request_retrieve_info",
@@ -579,7 +589,9 @@ TAG_NAMES = {
     RET_LEVEL_REWARD: "ret_level_reward",
     GET_LEVEL_REWARD: "get_level_reward",
     REQUIRE_VIP_INFO: "require_vip_info",
+    REQUIRE_VIP_REWARD: "require_vip_reward",
     RET_REQUIRE_VIP_INFO: "ret_require_vip_info",
+    RET_REQUIRE_VIP_REWARD: "ret_require_vip_reward",
     REQUEST_DOMIN_INFO: "request_domin_info",
     RET_DOMIN_INFO: "ret_domin_info",
     REQUEST_DANCE_STATE_INFO: "request_dance_state_info",
@@ -816,6 +828,10 @@ REQUEST_SPECS = {
     REQUIRE_LEVEL_REWARD: {0: "s"},   # level-pack reward ID
     REQ_LEVEL_REWARD: {},
     RECEIVE_LEVEL_REWARD: {0: "s", 1: "i"},  # reward ID + index 0..3
+    # welfare: invest / daily active (ID strings; fire-and-forget pushes)
+    BUY_INVEST_PACK: {0: "s"},
+    REQUIRE_INVEST_REWARD: {0: "s"},
+    REQUIRE_DAILY_ACTIVE_REWARD: {0: "s"},
 }
 
 # Server->client response field specs (used by tests / client-side parsing).
@@ -958,13 +974,15 @@ RESPONSE_SPECS = {
                               6: "s"},
     RET_REQUEST_SIGN_WEEK_INFO: {0: "i", 1: "b", 2: "b"},
     RET_REQUEST_INVEST_PACK: {0: "oa"},
+    RET_BUY_INVEST_PACK: {0: "oa"},
     RET_REQUEST_DAILY_BUY: {0: "oa"},
-    RET_REQUEST_DAILY_ACTIVE: {0: "oa"},
+    RET_REQUEST_DAILY_ACTIVE: {0: "oa", 1: "oa", 2: "i"},
     RET_REQUEST_RETRIEVE_INFO: {0: "oa"},
     RET_REQUEST_LEVEL_PACK: {0: "oa"},
     RET_LEVEL_REWARD: {0: "oa"},
     GET_LEVEL_REWARD: {0: "oa", 1: "oa"},
-    RET_REQUIRE_VIP_INFO: {0: "i", 1: "i"},
+    RET_REQUIRE_VIP_INFO: {0: "o"},
+    RET_REQUIRE_VIP_REWARD: {0: "o"},
     RET_DOMIN_INFO: {0: "i"},
     SYNC_DANCE_STATE_INFO: {0: "oa"},
     RET_REQUEST_GUILD_MAP_INFO: {0: "oa"},
@@ -1036,6 +1054,7 @@ RESPONSE_ALIASES = {
     REQUEST_RETRIEVE_INFO: RET_REQUEST_RETRIEVE_INFO,
     REQ_LEVEL_REWARD: RET_LEVEL_REWARD,
     REQUIRE_VIP_INFO: RET_REQUIRE_VIP_INFO,
+    REQUIRE_VIP_REWARD: RET_REQUIRE_VIP_REWARD,
     REQUEST_DOMIN_INFO: RET_DOMIN_INFO,
     REQUEST_DANCE_STATE_INFO: SYNC_DANCE_STATE_INFO,
     REQUEST_GUILD_MAP_INFO: RET_REQUEST_GUILD_MAP_INFO,

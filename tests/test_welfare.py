@@ -1,0 +1,281 @@
+"""Welfare panels: daily active (261/649/265), daily buy (258/646), invest
+(257/645, 271/655, 263).
+
+Evidence (decompiled client):
+  * WelfareData caches dailyBuy/investPack/levelPack/daily_actives/vip.
+    request_invest_pack(257) -> ret_request_invest_pack(645) map<ID,
+    invest_pack{ID(string),state}>; request_daily_buy(258) ->
+
+    ret_request_daily_buy(646) map<ID, daily_buy{ID,state}>; request_
+    daily_active(261) -> ret_request_daily_active(649) {0: map<ID,
+    daily_active{ID,count,Type}>, 1: map<ID, daily_reward{ID,state}>, 2:
+    score}. Claming a tier sends require_daily_active_reward(265) {ID};
+    buying an invest pack sends buy_invest_pack(271) {ID}; claiming its
+    daily return sends require_invest_reward(263) {ID}. These requests are
+    fire-and-forget: the wait box closes on the FOLLOW-UP ret push, not on an
+    RPC reply (the client has no response class for them).
+  * InvestData row 0 costs PriceCost 1200 of PriceType 2 (MONEY_TYPE 2 =
+    diamond) and returns ItemID1 1003 x ItemCount1 300; rows 1+ have no
+    PriceType/PriceCost (platform IAP bundles) so buying them in-game fails.
+  * DailyActiveRewardData tiers gate by LvMin/LvMax + Score; tier 13 needs
+    50 score at levels 61-80 and pays item 8901.
+"""
+
+import datetime
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest
+
+from server import economy
+from server import game_data as GD
+from server import protocol as P
+from server import sproto
+
+from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
+from tests.test_accounts import create_character, register_and_login  # noqa
+
+DAILY_ACTIVE_SPEC = {0: "s", 1: "i", 2: "i"}
+DAILY_REWARD_SPEC = {0: "s", 1: "i"}
+INVEST_SPEC = {0: "s", 1: "i"}
+
+
+def _da(frame):
+    return [sproto.decode_typed(b, DAILY_ACTIVE_SPEC)
+            for b in frame.body[0]]
+
+
+def _dar(frame, index=1):
+    return [sproto.decode_typed(b, DAILY_REWARD_SPEC)
+            for b in frame.body[index]]
+
+
+def _invest(frame):
+    return [sproto.decode_typed(b, INVEST_SPEC)
+            for b in frame.body[0]]
+
+
+@pytest.mark.asyncio
+async def test_welfare_content_matches_tables(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "Welfare")
+
+        # daily active: every DA row present with fresh counts, score 0
+        await c.rpc(P.REQUEST_DAILY_ACTIVE, {})
+        frame = await c.next_push(P.RET_REQUEST_DAILY_ACTIVE)
+        assert frame is not None
+        rows = _da(frame)
+        assert [d[0] for d in rows] == [str(r["ID"]) for r in GD.daily_active_rows()]
+        assert all(d[1] == 0 for d in rows)          # nothing done yet
+        reward_states = {d[0]: d[1] for d in _dar(frame)}
+        assert reward_states["13"] == 0              # 50-score tier locked
+
+        # daily buy: every DailyBuyData row reported available (state 0)
+        await c.rpc(P.REQUEST_DAILY_BUY, {})
+        frame = await c.next_push(P.RET_REQUEST_DAILY_BUY)
+        assert frame is not None
+        buy_rows = [d[0] for d in _invest(frame)]
+        assert buy_rows == [str(r["ID"]) for r in GD.daily_buy_rows()]
+
+        # invest: every InvestData row reported, none bought (state -1)
+        await c.rpc(P.REQUEST_INVEST_PACK, {})
+        frame = await c.next_push(P.RET_REQUEST_INVEST_PACK)
+        assert frame is not None
+        invest_rows = _invest(frame)
+        assert [d[0] for d in invest_rows] == [
+            str(r["ID"]) for r in GD.invest_rows()]
+        assert all(d[1] == -1 for d in invest_rows)
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_daily_active_score_and_claim(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "Active")
+        assert srv.db.get_character(char_id)["level"] >= 61  # tier 13 range
+
+        # complete five distinct score-10 tasks (score is awarded once per
+        # task when its count target is met, not per extra action)
+        for atype in (4, 5, 7, 15, 18):
+            srv.handlers._bump_daily_active(char_id, atype)
+        await c.rpc(P.REQUEST_DAILY_ACTIVE, {})
+        frame = await c.next_push(P.RET_REQUEST_DAILY_ACTIVE)
+        assert frame is not None
+        by_id = {d[0]: d for d in _da(frame)}
+        assert by_id["6"][1] == 1                    # tower task completed
+        assert frame.body[2] == 50                   # score accumulated
+        reward_states = {d[0]: d[1] for d in _dar(frame)}
+        assert reward_states["13"] == 1              # 50-score tier claimable
+
+        item0 = srv.db.get_item_count(char_id, 8901)
+        await c.rpc(P.REQUIRE_DAILY_ACTIVE_REWARD, {0: "13"})
+        await c.next_push(P.RET_REQUEST_DAILY_ACTIVE)  # refreshed panel push
+        assert srv.db.get_item_count(char_id, 8901) == item0 + 1
+
+        # second claim must be rejected (already taken)
+        await c.rpc(P.REQUIRE_DAILY_ACTIVE_REWARD, {0: "13"})
+        assert (await c.rpc(P.REQUIRE_DAILY_ACTIVE_REWARD,
+                            {0: "13"})).body == {0: 1}
+    finally:
+        await c.close()
+
+
+ACTIVITY_SPEC = {0: "s", 1: "i", 2: "i", 3: "i", 4: "i",
+                   5: "s", 6: "i", 7: "i", 8: "i"}
+
+
+def _activity(frame):
+    return [sproto.decode_typed(b, ACTIVITY_SPEC)
+            for b in frame.body[0]]
+
+
+@pytest.mark.asyncio
+async def test_activity_info_panel(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        await create_character(c, "Activities")
+
+        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        assert frame is not None
+        by_id = {a[0]: a for a in _activity(frame)}
+
+        # exactly the four dev-server rows, in ID order
+        assert list(by_id) == ["30001", "30002", "1101", "101"]
+        assert by_id["30001"][2] == 1 and by_id["30002"][2] == 2
+        assert by_id["1101"][2] == 7 and by_id["101"][2] == 3
+
+        # shared push-time snapshot; dance always open (state 1, parm 0)
+        now = by_id["30001"][7]
+        assert all(a[7] == now for a in by_id.values())
+        assert by_id["101"][3] == 1 and by_id["101"][4] == 0
+
+        # timed rows: state agrees with now vs the open window
+        for aid in ("30001", "30002", "1101"):
+            state, parm = by_id[aid][3], by_id[aid][4]
+            assert parm > now, aid            # open window is in the future
+            assert state == 0, aid
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_vip_panel(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        await create_character(c, "Vip")
+
+        await c.rpc(P.REQUIRE_VIP_INFO, {})
+        frame = await c.next_push(P.RET_REQUIRE_VIP_INFO)
+        assert frame is not None
+        vip = sproto.decode_typed(frame.body[0], {0: "s", 1: "i", 2: "i"})
+        # no IAP verification on the revival server -> the card sits unowned
+        assert vip[0] == "1" and vip[2] == -1 and vip[1] == 0
+
+        # claiming without an active card is rejected (state -1): the server
+        # acks and pushes nothing (the wait box relies on the ret push)
+        resp = await c.rpc(P.REQUIRE_VIP_REWARD, {})
+        assert resp is not None and resp.body == {}
+        assert await c.next_push(P.RET_REQUIRE_VIP_REWARD, 0.5) is None
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_vip_claim_active_card(server):
+    """An owned card's daily reward is grantable once per day (300/679)."""
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "VipActive")
+
+        # activate the card with 3 days left, last claimed yesterday
+        import time
+        data = srv.db.get_char_data(char_id)
+        wf = data.setdefault("welfare", {})
+        wf["vip"] = {"state": 0, "day": int(time.time()) // 86400 - 1,
+                     "count": 3}
+        srv.db.set_char_data(char_id, data)
+
+        monthly = GD.monthly_card_by_id("1")
+        first = int(monthly["ItemID1"])
+        before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+
+        resp = await c.rpc(P.REQUIRE_VIP_REWARD, {})
+        assert resp is not None and resp.body == {}
+
+        # the new card state is pushed (679) and the daily items granted
+        frame = await c.next_push(P.RET_REQUIRE_VIP_REWARD)
+        assert frame is not None
+        vip = sproto.decode_typed(frame.body[0], {0: "s", 1: "i", 2: "i"})
+        assert vip[0] == "1" and vip[1] == 2 and vip[2] == 1
+        assert GD.currency_item_currency(first) is economy.CURRENCY_DIAMOND
+        assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
+            before + int(monthly["ItemCount1"])
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_invest_buy_and_daily_claim(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "Investor")
+        srv.db.add_currency(char_id, economy.CURRENCY_DIAMOND, 5000)
+        dia = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+
+        # row 0 costs 1200 diamonds; rows 1+ are IAP-only and must fail
+        await c.rpc(P.BUY_INVEST_PACK, {0: "0"})
+        await c.next_push(P.RET_BUY_INVEST_PACK)
+        assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == dia - 1200
+        for bid in ("1", "2"):
+            assert (await c.rpc(P.BUY_INVEST_PACK, {0: bid})).body == {0: 1}
+
+        # day-1 return is not claimable the same day (state 0)
+        assert (await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})).body == {0: 1}
+
+        # roll to the next day: the return becomes claimable
+        st = srv.handlers._invest_ledger(char_id, "0")
+        srv.handlers._save_invest_ledger(
+            char_id, "0",
+            {"state": st["state"], "day": st["day"] - 1, "n": st["n"]})
+        dia_mid = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+        await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})
+        await c.next_push(P.RET_BUY_INVEST_PACK)
+        # ItemID1 is 1003 (diamond): the daily return lands on the diamond balance
+        assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
+            dia_mid + 300
+
+        # 7 claims complete the pack (state 2); the 7th is the last
+        for _ in range(6):
+            st = srv.handlers._invest_ledger(char_id, "0")
+            if st["state"] == 2:
+                break
+            srv.handlers._save_invest_ledger(
+                char_id, "0",
+                {"state": st["state"], "day": st["day"] - 1, "n": st["n"]})
+            assert (await c.rpc(P.REQUIRE_INVEST_REWARD,
+                                {0: "0"})).body == {}
+        st = srv.handlers._invest_ledger(char_id, "0")
+        assert st["state"] == 2 and st["n"] == 7
+        assert (await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})).body == {0: 1}
+        assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
+            dia - 1200 + 7 * 300
+    finally:
+        await c.close()
