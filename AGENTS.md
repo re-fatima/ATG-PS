@@ -11,7 +11,41 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
-## Latest changes (2026-12-10, sign-in panels live on the REAL client)
+## Latest changes (2026-12-10, guild active interactions live on the REAL client)
+
+- **Guild active interactions (Milestone 10) done/committed.** The guild
+  activity panes (M9) opened, but the *active* buttons behind them were
+  `h_info_burst` stubs: `open_guild_boss(233)`, `enter_guild_boss_scene(194)`,
+  `enter_domin_pk_scene(311)`, `require_domin_rewards(312)`,
+  `update_guild_dance_time(315)`, `enter_guild_city_scene(322)`. All now have
+  real handlers in `server/handlers_guild_battle.py`:
+  - `open_guild_boss(233)→ret_open_guild_boss(628)`: `{ok, guild_boss}` from
+    `GuildBossData` by id (`ok=false` for unknown).
+  - `enter_guild_boss_scene(194)`: spawns the boss's real `BossID` NpcData
+    mob (economy `NPC_KINDS` now carries bosses 900101-900107) + countdown.
+  - `enter_domin_pk_scene(311)`: spawns the building's `NpcData` guard +
+    countdown.
+  - `require_domin_rewards(312)` `{id,index,cost}`: the SERVER owns the
+    dominium resource math — `dominium.res_timeN` accrues `SpeedN`/s capped at
+    `TotalN`; collecting grants `PriceTypeN` currency (or a `cost` buy-out of
+    the remaining cap at `ceil(remaining*PriceN/10000)`), resets the timer,
+    broadcasts `ret_domin_info(684)`. Currency ids: **1001=cash(gold),
+    1002=ingot, 1003=diamond** (`game_data.currency_item_currency`; economy
+    `CURRENCY_CASH/GOLD=1, INGOT=3, DIAMOND=2`). On a fresh DB no building is
+    owned, so 312 is a quiet no-op.
+  - `update_guild_dance_time(315)` acked (client-local dance timer).
+  - `enter_guild_city_scene(322)` acked no-op (owned-city entry streams scene
+    bundles the stripped APK lacks).
+  - **Sim-verified**: `tools/sim_client/scenarios/guild.json` now drives the
+    ORIGINAL `Assembly-CSharp.dll` through 233/194/311/312 — **49 PASS, 0
+    FAIL**. Full suite 147 passed (~76 s). Protocol spec audit: 0 issues.
+    New tests: `tests/test_guild_actions.py`.
+  - Boss NPC criticals: `NPC_KINDS` keys **have no gameplay layer** (the world
+    never spawns them) but the npcdataid must be a real `NpcData` row or the
+    client null-crashes. Guard-spawn reuses the world's NpcData lookup so any
+    building maps to its real guard. `_spawn_guard_npc` reuses the existing
+    `world.create_npc` path (counter/guid). NOTE: `npcs` cleanup on disconnect
+    is not yet wired (see TODO in handlers).
 
 - **Weekly + monthly sign-in implemented against the REAL tables and verified
   in the sim harness (original Assembly-CSharp.dll under Mono).** The sign

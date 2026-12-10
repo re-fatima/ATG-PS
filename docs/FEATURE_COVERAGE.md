@@ -75,6 +75,12 @@ not implemented / no evidence.
 | Guild activity panel | ✔ server | `request_guild_boss(195)→599` (boss rows + level + city map) |
 | City damage ranking | ✔ server | `request_guild_map_domine_top(318)→688` (empty until a capture fight) |
 | City reward claim | ✔ server | `request_guild_map_reward(320)→690` (grants `ShowRewardData` to the claimer) |
+| Guild boss sub-panel | ✔ server | `open_guild_boss(233)→628` {ok, guild_boss} |
+| Guild boss fight | ✔ server | `enter_guild_boss_scene(194)` spawns the real `BossID` NpcData + countdown |
+| Domin PK fight | ✔ server | `enter_domin_pk_scene(311)` spawns the building guard + countdown |
+| Domin resource collection | ✔ server | `require_domin_rewards(312)` {id, index, cost} — server-authoritative accrual, buy-out fee (PriceN), grant + reset |
+| Guild dance timer | ✔ server | `update_guild_dance_time(315)` acked (no persistent state) |
+| Enter owned guild city | partial | `enter_guild_city_scene(322)` acked but no map switch (streamed scene bundles absent) |
 | Facebook link/unlink | partial | No-op ack (state 0) so the linking UI closes; no FB graph integration on a revival server |
 
 ## Explicitly unsupported registry

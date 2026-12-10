@@ -345,6 +345,13 @@ REQUEST_GUILD_MAP_DOMINE_TOP = 318
 RET_GUILD_MAP_DOMINE_TOP = 688
 REQUEST_GUILD_MAP_REWARD = 320
 RET_GUILD_MAP_REWARD = 690
+ENTER_DOMIN_PK_SCENE = 311
+REQUIRE_DOMIN_REWARDS = 312
+ENTER_GUILD_BOSS_SCENE = 194
+OPEN_GUILD_BOSS = 233
+RET_OPEN_GUILD_BOSS = 628
+UPDATE_GUILD_DANCE_TIME = 315
+ENTER_GUILD_CITY_SCENE = 322
 
 TAG_NAMES = {
     VISITOR: "visitor",
@@ -612,6 +619,13 @@ TAG_NAMES = {
     RET_GUILD_MAP_DOMINE_TOP: "ret_guild_map_domine_top",
     REQUEST_GUILD_MAP_REWARD: "request_guild_map_reward",
     RET_GUILD_MAP_REWARD: "ret_guild_map_reward",
+    ENTER_DOMIN_PK_SCENE: "enter_domin_pk_scene",
+    REQUIRE_DOMIN_REWARDS: "require_domin_rewards",
+    ENTER_GUILD_BOSS_SCENE: "enter_guild_boss_scene",
+    OPEN_GUILD_BOSS: "open_guild_boss",
+    RET_OPEN_GUILD_BOSS: "ret_open_guild_boss",
+    UPDATE_GUILD_DANCE_TIME: "update_guild_dance_time",
+    ENTER_GUILD_CITY_SCENE: "enter_guild_city_scene",
 }
 
 
@@ -714,6 +728,13 @@ REQUEST_SPECS = {
     REQUEST_GUILD_MAP_INFO: {},
     REQUEST_GUILD_MAP_REWARD: {0: "s"},        # GuildCaptureData id
     REQUEST_GUILD_MAP_DOMINE_TOP: {0: "s"},    # GuildCaptureData id
+    OPEN_GUILD_BOSS: {0: "s"},                 # guild_boss id
+    ENTER_GUILD_BOSS_SCENE: {0: "s"},          # guild_boss id
+    ENTER_DOMIN_PK_SCENE: {0: "s"},            # domin building id
+    ENTER_GUILD_CITY_SCENE: {0: "s"},          # GuildCaptureData id
+    REQUIRE_DOMIN_REWARDS: {0: "s", 1: "i",    # domin id, resource 0/1, buyout
+                            2: "b"},
+    UPDATE_GUILD_DANCE_TIME: {0: "i"},
     REQUEST_GUILD_BOSS: {},
     REQUEST_DOMIN_INFO: {},
     REQUEST_DANCE_STATE_INFO: {},
@@ -1013,6 +1034,7 @@ RESPONSE_SPECS = {
     RET_GUILD_MAP_DOMINE_TOP: {0: "oa", 1: "oa", 2: "i", 3: "i", 4: "i",
                               5: "i"},
     RET_GUILD_MAP_REWARD: {0: "s", 1: "i"},
+    RET_OPEN_GUILD_BOSS: {0: "b", 1: "o"},
 }
 
 

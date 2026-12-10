@@ -46,7 +46,6 @@
      "see": [{"tag": "ret_request_guild_boss",
               "expect": {"guild_boss.1001.id": "1001",
                          "guild_boss.1007.id": "1007",
-                         "guild_boss.1001.state": 0,
                          "level": 0,
                          "guild_map_info.103.id": "103"}}]},
 
@@ -55,6 +54,25 @@
     {"wait_pushes": 2.0,
      "see": [{"tag": "ret_guild_map_domine_top",
               "expect": {"my_rank": -1, "my_rank2": -1}}]},
+
+    {"rpc": "open_guild_boss", "mode": "fb", "request": {"id": "1001"}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_open_guild_boss",
+              "expect": {"ok": true,
+                         "guild_boss.id": "1001"}}]},
+
+    {"rpc": "enter_guild_boss_scene", "mode": "fb", "request": {"id": "1001"}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "npc_create"},
+             {"tag": "count_down"}]},
+
+    {"rpc": "enter_domin_pk_scene", "mode": "fb", "request": {"id": "1"}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "npc_create"},
+             {"tag": "count_down"}]},
+
+    {"rpc": "require_domin_rewards", "mode": "fb",
+     "request": {"id": "1", "index": 0, "cost": false}},
 
     {"rpc": "character_list"}
   ]

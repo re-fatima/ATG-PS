@@ -35,6 +35,36 @@ listed per commit.
   `Assembly-CSharp.dll`: **39 PASS, 0 FAIL** (all five panes decode and
   populate on the real client).
 
+## Milestone 10 — Guild active interactions (boss, domin PK, rewards, dance)
+
+### 2026-12-10 — Active guild interactions implemented, verified via the original client
+
+- **`open_guild_boss(233) → ret_open_guild_boss(628)`**: resolves the
+  requested `GuildBossData` row and pushes `{ok, guild_boss}` — the same
+  `guild_boss` element {id, state, time, curNum, sort_item} the activity
+  panel uses. `ok=false` for an unknown id (button state stays waning).
+- **`enter_guild_boss_scene(194)`** (`{id}`): spawns the boss row's real
+  `BossID` NpcData mob (economy `NPC_KINDS` now carries the 7 boss NPCs
+  900101-900107) into the world + the client countdown push.
+- **`enter_domin_pk_scene(311)`** (`{id}`): spawns the building's real
+  `NpcData` guard (per `DominData.MapID` NpcData numbers) + countdown.
+- **`require_domin_rewards(312)`** (`{id, index, cost}`): server-owned
+  resource accrual. `dominium.res_timeN` drives per-second growth (`SpeedN`,
+  capped at `TotalN`); collecting grants `PriceTypeN` currency for the
+  accrued amount (or a buy-out of the full remaining cap at
+  `ceil(remaining*PriceN/10000)` when `cost`), then resets the timer.
+  Non-owners are rejected; the updated `ret_domin_info(684)` broadcasts to
+  the map so the panel refreshes.
+- **`update_guild_dance_time(315)`** acked (client-local dance timer;
+  negative values rejected server-side).
+- **`enter_guild_city_scene(322)`** acked as a no-op — owned-city entry is
+  client scene streaming the stripped APK cannot source.
+- Protocol constants/specs/tag names for 194/233/311/312/315/322/628;
+  `dominium.res_timeN/res_countN` reader; `game_data.npc_row()`.
+- Tests `tests/test_guild_actions.py` (open boss, domin collect/buy-out,
+  scene guard spawns) + extended `tools/sim_client/scenarios/guild.json`:
+  **49 PASS, 0 FAIL** against the ORIGINAL `Assembly-CSharp.dll`.
+
 ## Milestone 8 — Client→server reconstruction, systems audit & asset integration
 
 ### 2026-12-10 — Daily retrieve (找回) welfare flow + client-side test harness

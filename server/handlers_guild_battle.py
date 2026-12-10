@@ -29,6 +29,7 @@ from . import economy
 from . import game_data
 from . import protocol as P
 from . import sproto
+from . import world as W
 from .session import Session
 
 log = logging.getLogger("atg.handlers.guildbattle")
@@ -328,28 +329,65 @@ class GuildBattleHandlersMixin:
     # by building id) plus the dominating characters (map keyed by id).
     # DominInfoRootLogic renders each row with state 0 = unowned (attack
     # button), state 1 = owned (collect/grab routes).
+    @staticmethod
+    def _building_income(dom_row: dict, which: int, state: dict) -> tuple:
+        """(accrued resource units, item id, speed s/unit, price, price type)
+        for a DominData building's resource 0/1, counting only what has
+        accumulated since res_time. Mirrors the client's DominInfoRootLogic
+        UpdatePercentLabel math (res_count + (now-res_time)/Speed)."""
+        now = int(time.time())
+        total = int(dom_row.get("Total1" if which == 0 else "Total2") or 0)
+        speed = int(dom_row.get("Speed1" if which == 0 else "Speed2") or 1)
+        res_time = state["res_time%d" % (which + 1)] if state else now
+        res_count = state["res_count%d" % (which + 1)] if state else 0
+        accrued = res_count
+        if state and state["state"]:
+            accrued += max(0, (now - res_time) // speed)
+        accrued = min(accrued, total)
+        item_id = int(dom_row.get(
+            "Resources1" if which == 0 else "Resources2") or 0)
+        price = int(dom_row.get("Price1" if which == 0 else "Price2") or 0)
+        price_type = int(dom_row.get(
+            "PriceType1" if which == 0 else "PriceType2") or 0)
+        return accrued, item_id, speed, price, price_type
+
     def _domin_blobs(self) -> list:
         db = self.server.db
         states = {d["id"]: d for d in db.list_dominium()}
+        now = int(time.time())
         blobs = []
         for row in GD.domin_rows():
             did = int(row.get("ID") or 0)
             d = states.get(did)
             owned = bool(d and d["state"])
+            total1 = int(row.get("Total1") or 0)
+            total2 = int(row.get("Total2") or 0)
+            speed1 = int(row.get("Speed1") or 1)
+            speed2 = int(row.get("Speed2") or 1)
+            if owned:
+                t1 = d["res_time1"] or now
+                t2 = d["res_time2"] or now
+                r1 = min(d["res_count1"] +
+                         max(0, (now - t1) // speed1), total1)
+                r2 = min(d["res_count2"] +
+                         max(0, (now - t2) // speed2), total2)
+            else:
+                r1 = r2 = 0
+                t1 = t2 = 0
             blobs.append(P._enc.encode_object({
                 0: str(did),
-                1: int(row.get("Total1") or 0),
+                1: int(row.get("DominantMax") or 0),   # building control value
                 2: d["donmin_time"] if owned else 0,
                 3: d["end_time"] if owned else 0,
-                4: d["res_time1"] if owned else 0,
+                4: t1,
                 5: d["res_count1"] if owned else 0,
-                6: d["res_time2"] if owned else 0,
+                6: t2,
                 7: d["res_count2"] if owned else 0,
                 8: 1 if owned else 0,
                 9: d["server_id"] if owned else 0,
                 10: 0,
-                11: d["res_end_time1"] if owned else 0,
-                12: d["res_end_time2"] if owned else 0,
+                11: t1 + max(0, total1 - r1) * speed1 if owned else 0,
+                12: t2 + max(0, total2 - r2) * speed2 if owned else 0,
             }))
         return blobs
 
@@ -398,3 +436,166 @@ class GuildBattleHandlersMixin:
             4: sproto.encode_object_array(self._guild_map_blobs(s)),
         })
         s.respond(msg, {})
+
+    # guild boss sub-panel (open_guild_boss 233 -> ret 628)
+    # GuildActivityRootLogic.OnClickOpenBtn sends {id: guild_boss id} and
+    # opens a wait box; the 628 push {ok, guild_boss} closes it and feeds
+    # refershOpenBtn. The guild_boss element carries id/state/time/curNum and
+    # sort_item (the boss damage ranking, empty until a fight runs).
+    async def h_open_guild_boss(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        bid = str(msg.body.get(0) or "")
+        bdef = GD.guild_boss_by_id(bid)
+        start = int(bdef.get("StartTime") or 0) if bdef else 0
+        dur = int(bdef.get("DurationTime") or 0) if bdef else 0
+        secs = int(time.time()) % 86400
+        open_state = 1 if bdef and start <= secs < start + dur else 0
+        s.push(P.RET_OPEN_GUILD_BOSS, {
+            0: bool(bdef),
+            1: P._enc.encode_object({
+                0: bid, 1: open_state, 2: 0, 3: 0, 4: b""}) if bdef else b"",
+        })
+        s.respond(msg, {})
+
+    # domin resource collection (require_domin_rewards 312)
+    # DominInfoRootLogic.OnClickReward1Btn/2Btn sends {id, index 0/1, cost} —
+    # index picks the resource half, cost means "pay the remaining top-up fee".
+    # The server is authoritative: it re-counts the accrued resource from the
+    # dominium row, charges the buy-out fee when cost is set (PriceN >> 10000
+    # on the remaining amount), grants the resource and resets the counter.
+    async def h_require_domin_rewards(self, s: Session, msg) -> None:
+        db = self.server.db
+        row, g = self._require_guild(s)
+        did = str(msg.body.get(0) or "")
+        which = 0 if self._int(msg.body.get(1), 0) == 0 else 1
+        cost = bool(msg.body.get(2))
+        if row is None or g is None or not did:
+            s.respond(msg, {})
+            return
+        try:
+            dom_id = int(did)
+        except (TypeError, ValueError):
+            s.respond(msg, {})
+            return
+        drow = GD.domin_by_id(did)
+        state = db.dominium(dom_id)
+        if not drow or state is None or not state["state"]:
+            s.respond(msg, {})            # not owned -> nothing to collect
+            return
+        if state["guild_id"] != g["id"]:
+            s.respond(msg, {})            # only the owning guild collects
+            return
+        accrued, item_id, _speed, price, price_type = \
+            self._building_income(drow, which, state)
+        if cost:
+            total = int(drow.get("Total1" if which == 0 else "Total2") or 0)
+            missing = max(0, total - accrued)
+            fee = (missing * price + 9999) // 10000
+            currency = GD.currency_item_currency(price_type)
+            if currency is not None and fee > 0:
+                if db.get_currency(row["id"], currency) < fee:
+                    s.respond(msg, {})
+                    return
+                db.add_currency(row["id"], currency, -fee)
+        if accrued > 0:
+            self._grant_reward_items(row["id"], [(item_id, accrued)])
+        self._sync_backpack(s, row["id"])
+        if accrued > 0:
+            s.push(P.SHOW_REWARD_ITEMS_TIPS,
+                   P.encode_reward_tips([(item_id, accrued)]))
+        now = int(time.time())
+        if which == 0:
+            db.set_dominium(dom_id, state["state"], state["guild_id"],
+                            state["guild_name"], state["server_id"],
+                            state["donmin_time"], state["end_time"],
+                            res_count1=0)
+        else:
+            db.set_dominium(dom_id, state["state"], state["guild_id"],
+                            state["guild_name"], state["server_id"],
+                            state["donmin_time"], state["end_time"],
+                            res_count1=state["res_count1"],
+                            res_count2=0)
+        self._broadcast_domin(now)
+        log.info("char %s collected %s x%d from dominium %s%s",
+                 row["name"], item_id, accrued, did,
+                 " (buyout)" if cost else "")
+        s.respond(msg, {})
+
+    def _broadcast_domin(self, now: int) -> None:
+        """Re-push ret_domin_info to players on the accept map (map 11) so an
+        open DominPageRoot refreshes after a collection."""
+        blobs = sproto.encode_object_array(self._domin_blobs())
+        for wp in list(self.server.world.maps.get(
+                economy.MAIN_CITY_MAP, {}).values()):
+            wp.conn.push(P.RET_DOMIN_INFO, {0: blobs, 1: b""})
+
+    # guild scene entries (fire-and-forget; the dev server replies with the
+    # in-map npc spawn + countdown the moment the fight begins).
+    async def h_enter_guild_boss_scene(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        bid = str(msg.body.get(0) or "")
+        bdef = GD.guild_boss_by_id(bid)
+        if not bdef:
+            s.respond(msg, {})
+            return
+        npcdata = bdef.get("BossID") or "900101"
+        kind = int(npcdata)
+        level = int(GD.npc_row(npcdata).get("Lv") or 30)
+        self._spawn_guard_npc(s, kind, level)
+        s.push(P.COUNT_DOWN, {0: int(bdef.get("WaitTime") or 10)})
+        log.info("char %s opened guild boss %s", row["name"], bid)
+        s.respond(msg, {})
+
+    async def h_enter_domin_pk_scene(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        did = str(msg.body.get(0) or "")
+        drow = GD.domin_by_id(did)
+        if not drow:
+            s.respond(msg, {})
+            return
+        # guard: the building is held by NPC fighters until a guild takes it
+        self._spawn_guard_npc(s, 3, int(drow.get("LevelMin") or 1) + 20)
+        s.push(P.COUNT_DOWN, {0: 10})
+        log.info("char %s opened domin PK of building %s", row["name"], did)
+        s.respond(msg, {})
+
+    async def h_enter_guild_city_scene(self, s: Session, msg) -> None:
+        # A captured city is a separate map whose scenes ship as streamed
+        # bundles; without those assets a map switch would brick the real
+        # client into the loading loop, so acknowledge and keep the player on
+        # the main city map (guild-capture rounds are not yet wired).
+        row = self._require_char(s)
+        if row is not None:
+            log.info("char %s entered guild city %s",
+                     row["name"], str(msg.body.get(0) or ""))
+        s.respond(msg, {})
+
+    async def h_update_guild_dance_time(self, s: Session, msg) -> None:
+        # Client-side dance-scene timer sync; nothing persistent server-side.
+        row = self._require_char(s)
+        if row is not None:
+            log.info("char %s guild dance time=%s",
+                     row["name"], str(msg.body.get(0) or 0))
+        s.respond(msg, {})
+
+    def _spawn_guard_npc(self, s: Session, kind: int, level: int) -> None:
+        """Push an npc_create for a fight guardian on the player's map."""
+        wp = s.world_player
+        pos = {"x": (wp.pos["x"] + 200 if wp else 400), "y": 0,
+               "z": (wp.pos["z"] + 200 if wp else 400), "o": 0}
+        npc = W.WorldNpc(kind, wp.map_id if wp else economy.MAIN_CITY_MAP,
+                         pos)
+        npc.level = level
+        npc.max_hp = int(npc.max_hp * (1 + level / 10.0))
+        npc.hp = npc.max_hp
+        self.server.world.npcs.setdefault(npc.map_id, {})[npc.npc_id] = npc
+        s.push(P.NPC_CREATE, {0: npc.blob()})

@@ -221,6 +221,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_GUILD_MAP_INFO: self.h_request_guild_map_info,
             P.REQUEST_GUILD_MAP_DOMINE_TOP: self.h_request_guild_map_domine_top,
             P.REQUEST_GUILD_MAP_REWARD: self.h_request_guild_map_reward,
+            P.OPEN_GUILD_BOSS: self.h_open_guild_boss,
+            P.REQUIRE_DOMIN_REWARDS: self.h_require_domin_rewards,
+            P.ENTER_GUILD_BOSS_SCENE: self.h_enter_guild_boss_scene,
+            P.ENTER_DOMIN_PK_SCENE: self.h_enter_domin_pk_scene,
+            P.ENTER_GUILD_CITY_SCENE: self.h_enter_guild_city_scene,
+            P.UPDATE_GUILD_DANCE_TIME: self.h_update_guild_dance_time,
         }
 
     # ------------------------------------------------------------------

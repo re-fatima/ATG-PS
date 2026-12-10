@@ -56,29 +56,34 @@ async def test_npcs_are_created_on_map_entry(server):
     await c.rpc(P.CHARACTER_PICK, {0: char_id})
     await c.send_request(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
     # read the push burst: response + npc_create per NPC
-    npc_frames = []
-    for _ in range(10):
-        data = await asyncio.wait_for(c.reader.read(8192), 5)
-        for payload in c.decoder.feed(data):
-            frame = P.parse_frame(payload, response=True)
-            if frame.type == P.NPC_CREATE:
-                # client's real SprotoType.npc_attribute:
-                # id(0) int, npcdataid(1) STRING, hp(2), max_hp(3),
-                # atk(4), ..., x(15), z(16), o(17), level(18)
-                npc_frames.append(sproto.decode_typed(
-                    sproto.as_bytes(frame.body[0]),
-                    {0: "i", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i",
-                     15: "i", 16: "i", 17: "i", 18: "i"}))
-        if len(npc_frames) >= len(economy.NPC_SPAWNS[economy.MAIN_CITY_MAP]):
-            break
-    assert len(npc_frames) == len(economy.NPC_SPAWNS[economy.MAIN_CITY_MAP]), \
-        "all map NPCs pushed"
-    # npcdataid must be a real NpcData row id (string) — an unknown id makes
-    # the client's GetNpcDataByID return null and crash the loading screen
-    real_rows = {k["npcdataid"] for k in economy.NPC_KINDS.values()}
-    assert {n[1] for n in npc_frames} == real_rows
-    assert all(isinstance(n[1], str) and n[1].isdigit() for n in npc_frames)
-    await c.close()
+    try:
+        npc_frames = []
+        for _ in range(10):
+            data = await asyncio.wait_for(c.reader.read(8192), 5)
+            for payload in c.decoder.feed(data):
+                frame = P.parse_frame(payload, response=True)
+                if frame.type == P.NPC_CREATE:
+                    # client's real SprotoType.npc_attribute:
+                    # id(0) int, npcdataid(1) STRING, hp(2), max_hp(3),
+                    # atk(4), ..., x(15), z(16), o(17), level(18)
+                    npc_frames.append(sproto.decode_typed(
+                        sproto.as_bytes(frame.body[0]),
+                        {0: "i", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i",
+                         15: "i", 16: "i", 17: "i", 18: "i"}))
+            if len(npc_frames) >= \
+                    len(economy.NPC_SPAWNS[economy.MAIN_CITY_MAP]):
+                break
+        spawn_kinds = [e[0]
+                       for e in economy.NPC_SPAWNS[economy.MAIN_CITY_MAP]]
+        assert len(npc_frames) == len(spawn_kinds), "all map NPCs pushed"
+        # npcdataid must be a real NpcData row id (string) — an unknown id
+        # makes the client's GetNpcDataByID return null and crash the load
+        real_rows = {economy.NPC_KINDS[k]["npcdataid"] for k in spawn_kinds}
+        assert {n[1] for n in npc_frames} == real_rows
+        assert all(isinstance(n[1], str) and n[1].isdigit()
+                   for n in npc_frames)
+    finally:
+        await c.close()
 
 
 @pytest.mark.asyncio

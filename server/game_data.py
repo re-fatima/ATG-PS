@@ -902,6 +902,26 @@ def guild_battle_rows() -> list:
     return _guild_tables()["guild_battle"]
 
 
+_NPC_ROWS = None
+
+
+def npc_rows() -> list:
+    global _NPC_ROWS
+    if _NPC_ROWS is None:
+        _NPC_ROWS = [r for r in game_tables().get("NpcData", [])
+                     if r.get("ID")]
+    return _NPC_ROWS
+
+
+def npc_row(npc_id) -> dict:
+    """NpcData row for an npcdataid string/int, or {} when unknown."""
+    want = str(npc_id) if npc_id is not None else ""
+    for r in npc_rows():
+        if r.get("ID") == want:
+            return r
+    return {}
+
+
 def currency_item_currency(item_id: int):
     """Map an ItemData currency id to a server currency constant (or None)."""
     from . import economy  # deferred: economy imports game_data

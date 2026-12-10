@@ -272,6 +272,13 @@ NPC_KINDS = {
         "loot": {11: (0.08, 1), 20: (0.2, 1)}},
 }
 
+# guild boss guardians (enter_guild_boss_scene): real NpcData rows 9001xx
+# (e.g. 900101 "Jerry the Ripper"); WorldNpc/encode_npc look these up by kind.
+for _boss in ("900101", "900102", "900103", "900104", "900105", "900106",
+              "900107"):
+    NPC_KINDS[int(_boss)] = {"name": "GuildBoss", "npcdataid": _boss,
+                             "level": 30, "max_hp": 50000, "atk": 900}
+
 # The main open-world map the client loads after character pick.
 # npc spawn tables: map_id -> [(kind, x, y, z)]
 NPC_SPAWNS = {

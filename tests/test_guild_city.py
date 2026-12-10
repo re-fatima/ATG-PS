@@ -75,7 +75,7 @@ async def test_guild_city_panels_match_tables(server):
         assert [r[0] for r in rows] == \
             [str(r["ID"]) for r in GD.domin_rows()]
         assert all(r[8] == 0 for r in rows)          # state 0 = unowned
-        assert all(rows[i][1] == int(d["Total1"])
+        assert all(rows[i][1] == int(d["DominantMax"])   # building control
                    for i, d in enumerate(GD.domin_rows()))
 
         # -- 195/599: every GuildBossData row + guild level + the city map
