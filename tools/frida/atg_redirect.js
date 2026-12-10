@@ -497,8 +497,14 @@ function installModelPatch(cb) {
 
     function exp(name, ret, args) {
         var p = Module.findExportByName('libmono.so', name);
-        if (p === null) throw new Error('missing export ' + name);
-        return new NativeFunction(p, ret, args);
+        if (p === null || (typeof p.isNull === 'function' && p.isNull())) {
+            throw new Error('missing export ' + name);
+        }
+        try {
+            return new NativeFunction(p, ret, args);
+        } catch (e) {
+            throw new Error('NativeFunction(' + name + '): ' + e);
+        }
     }
 
     var mono_get_root_domain;
