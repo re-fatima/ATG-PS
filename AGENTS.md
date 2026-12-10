@@ -282,9 +282,12 @@ Notes:
   `_close_after(s, 1.5)` after the world-entry pushes. Leaving the gate open =
   loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
   lands on the game connection, which logs in and `map_ready`s in ~1 s.
-- **Public endpoint (current)**: pinggy tunnel **185.28.119.48:39189** →
-  127.0.0.1:13103. Free pinggy expires ~60 min — re-run `tools/publish_server.sh`
-  and update `atg_redirect.js` TARGET_IP/TARGET_PORT, then push to phone.
+- **Public endpoint (current, 2026-12-09 M8 live session)**: pinggy tunnel
+  **185.28.119.48:40347** → 127.0.0.1:13103 (`tcp://qszfc-34-10-175-217.run.pinggy-free.link:40347`).
+  `atg_redirect.js` is already set to that target + pushed (main 00a91ec).
+  Free pinggy expires ~60 min — re-run `tools/publish_server.sh` and update
+  `atg_redirect.js` TARGET_IP/TARGET_PORT, then push to phone. Sandbox SSH pubkey
+  `atg-sandbox`: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7UECH0746w1SeTnuxs7w8EiJOCBmWJ4WiWKMOid2Co`.
 - Phone control: pinggy SSH keeps expiring; **use the work-1 relay instead**
   (`tools/relay/relay_server.py`, KEY in `tools/relay/.key`, BASE
   `https://work-1-…all-hands.dev`): `POST /queue?k=KEY` (form `cmd=…&timeout_s=…`)
