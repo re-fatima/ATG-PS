@@ -31,8 +31,8 @@
 
 // public pinggy TCP endpoint that forwards to 13103 in this sandbox.
 // Re-run tools/publish_server.sh if the tunnel is re-created (endpoint changes).
-var TARGET_IP = '91.236.230.6';   // pinggy ingress -> this sandbox:13103
-var TARGET_PORT = 41383;
+var TARGET_IP = '45.33.62.68';   // pinggy ingress -> this sandbox:13103
+var TARGET_PORT = 35535;
 var LOGIN_PORT = 9777;     // hardcoded gate port in the client
 var LEGACY_GAME_PORT = 9555; // fallback game hop the old client would use
 var EXTRA_GAME_PORTS = [15589, 21059]; // ports the repack/dev client uses (Railway proxy)
@@ -495,8 +495,41 @@ function installModelPatch(cb) {
         return cb(false);
     }
 
+    // Frida 17 rejects some legacy static Module.findExportByName calls
+    // (throws TypeError: not a function at runtime/core.js when the first
+    // arg isn't an accepted module handle). Resolve through the Module
+    // object / enumerateExports instead, which are stable across versions.
+    var MONO_EXPORTS = null;
+    function resolveMono(name) {
+        if (MONO_EXPORTS !== null) {
+            return MONO_EXPORTS[name] !== undefined ? MONO_EXPORTS[name] : null;
+        }
+        var map = {};
+        var mod = Process.findModuleByName('libmono.so');
+        if (mod !== null) {
+            try {
+                var es = mod.enumerateExports();
+                for (var i = 0; i < es.length; i++) map[es[i].name] = es[i].address;
+            } catch (e) {}
+            try {
+                var es2 = Module.enumerateExports('libmono.so');
+                for (var j = 0; j < es2.length; j++) map[es2[j].name] = es2[j].address;
+            } catch (e) {}
+        }
+        MONO_EXPORTS = map;
+        return map[name] !== undefined ? map[name] : null;
+    }
+
     function exp(name, ret, args) {
-        var p = Module.findExportByName('libmono.so', name);
+        var p = null;
+        try {
+            p = resolveMono(name);
+            if (p === null && Process.findModuleByName('libmono.so') !== null) {
+                p = Process.findModuleByName('libmono.so').findExportByName(name);
+            }
+        } catch (e) {
+            throw new Error('resolve ' + name + ': ' + e);
+        }
         if (p === null || (typeof p.isNull === 'function' && p.isNull())) {
             throw new Error('missing export ' + name);
         }
@@ -510,6 +543,7 @@ function installModelPatch(cb) {
     var mono_get_root_domain;
     var mono_thread_attach;
     var mono_string_new;
+    var mono_image_loaded;
     var mono_assembly_loaded;
     var mono_assembly_get_image;
     var mono_image_get_name;
@@ -534,7 +568,7 @@ function installModelPatch(cb) {
         mono_get_root_domain = exp('mono_get_root_domain', 'pointer', []);
         mono_thread_attach = exp('mono_thread_attach', 'pointer', ['pointer']);
         mono_string_new = exp('mono_string_new', 'pointer', ['pointer', 'pointer']);
-        mono_assembly_loaded = exp('mono_assembly_loaded', 'pointer', ['pointer']);
+        mono_image_loaded = exp('mono_image_loaded', 'pointer', ['pointer']);
         mono_assembly_get_image = exp('mono_assembly_get_image', 'pointer', ['pointer']);
         mono_image_get_name = exp('mono_image_get_name', 'pointer', ['pointer']);
         mono_class_from_name = exp('mono_class_from_name', 'pointer',
@@ -546,7 +580,7 @@ function installModelPatch(cb) {
         mono_method_get_name = exp('mono_method_get_name', 'pointer', ['pointer']);
         mono_method_get_signature = exp('mono_method_get_signature', 'pointer', ['pointer', 'pointer']);
         mono_signature_get_param_count = exp('mono_signature_get_param_count', 'int', ['pointer']);
-        mono_signature_get_params = exp('mono_signature_get_params', 'pointer', ['pointer', 'int']);
+        mono_signature_get_params = exp('mono_signature_get_params', 'pointer', ['pointer', 'pointer']);
         mono_type_get_class = exp('mono_type_get_class', 'pointer', ['pointer']);
         mono_class_get_type = exp('mono_class_get_type', 'pointer', ['pointer']);
         mono_type_get_object = exp('mono_type_get_object', 'pointer', ['pointer', 'pointer']);
@@ -557,7 +591,7 @@ function installModelPatch(cb) {
         mono_string_to_utf8 = exp('mono_string_to_utf8', 'pointer', ['pointer']);
         g_free = exp('g_free', 'void', ['pointer']);
     } catch (e) {
-        mono_log('init failed: ' + e);
+        mono_log('init failed: ' + e + ' | ' + (e.stack || 'no-stack'));
         return cb(false);
     }
 
@@ -577,15 +611,13 @@ function installModelPatch(cb) {
     }
     mono_thread_attach(domain);
 
-    // resolve Assembly-CSharp image
-    var asmName = Memory.allocUtf8String('Assembly-CSharp');
-    var asmStr = mono_string_new(domain, asmName);
-    var asm = mono_assembly_loaded(asmStr);
-    if (asm.isNull()) {
-        mono_log('Assembly-CSharp not found');
+    // resolve Assembly-CSharp image (mono_assembly_loaded returns null in this
+    // build even for a loaded assembly; mono_image_loaded finds it directly)
+    var image = mono_image_loaded(Memory.allocUtf8String('Assembly-CSharp'));
+    if (image.isNull()) {
+        mono_log('Assembly-CSharp image not found');
         return cb(false);
     }
-    var image = mono_assembly_get_image(asm);
 
     var rmClass = mono_class_from_name(image, Memory.allocUtf8String(''),
                                        Memory.allocUtf8String('ResourcesManager'));
@@ -604,11 +636,10 @@ function installModelPatch(cb) {
         mono_log('LoadAndInstantiate has no code');
         return cb(false);
     }
-    var codeAddr = code.or(1); // force Thumb bit
+    var codeAddr = code;
 
     // UnityEngine.GameObject + UnityEngine.Animation classes
-    var unityImage = mono_assembly_get_image(
-        mono_assembly_loaded(mono_string_new(domain, Memory.allocUtf8String('UnityEngine'))));
+    var unityImage = mono_image_loaded(Memory.allocUtf8String('UnityEngine'));
     if (unityImage.isNull()) {
         mono_log('UnityEngine assembly not found');
         return cb(false);
@@ -626,20 +657,25 @@ function installModelPatch(cb) {
     var ctor = mono_class_get_method_from_name(goClass, Memory.allocUtf8String('.ctor'), 1);
 
     // Find GameObject.AddComponent(System.Type) precisely (avoid the string overload)
+    // mono_class_get_methods yields one method per call through an iterator slot.
     var addComp = null;
-    var methods = mono_class_get_methods(goClass, ptr(0));
-    if (!methods.isNull()) {
-        var i = 0;
-        while (true) {
-            var m = methods.add(i * Process.pointerSize).readPointer();
-            if (m.isNull()) break;
-            try {
-                var mname = mono_method_get_name(m);
-                var nm = mname.readCString();
-                if (nm === 'AddComponent') {
-                    var sig = mono_method_get_signature(m, ptr(0));
-                    if (mono_signature_get_param_count(sig) === 1) {
-                        var params = mono_signature_get_params(sig, 0);
+    var mit = Memory.alloc(Process.pointerSize);
+    mit.writePointer(ptr(0));
+    while (true) {
+        var m = mono_class_get_methods(goClass, mit);
+        if (m.isNull()) break;
+        try {
+            var mname = mono_method_get_name(m);
+            var nm = mname.readCString();
+            if (nm === 'AddComponent') {
+                var sig = mono_method_get_signature(m, ptr(0));
+                if (sig.isNull()) continue;
+                var pcnt = mono_signature_get_param_count(sig);
+                if (pcnt === 1) {
+                    var pit = Memory.alloc(Process.pointerSize);
+                    pit.writePointer(ptr(0));
+                    var params = mono_signature_get_params(sig, pit);
+                    if (!params.isNull()) {
                         var pc = mono_type_get_class(params.readPointer());
                         var pcn = mono_class_get_name(pc);
                         if (pcn.readCString() === 'Type') {
@@ -648,8 +684,9 @@ function installModelPatch(cb) {
                         }
                     }
                 }
-            } catch (e) {}
-            i++;
+            }
+        } catch (e) {
+            // skip overloads whose signature can't be walked (garbage vtable)
         }
     }
     if (addComp === null) {
