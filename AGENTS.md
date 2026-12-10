@@ -269,17 +269,22 @@ Notes:
   (`test_aoi_update_attribute_push_body_matches_client`,
   `test_random_attri_map_decodes_as_client_map`) and updated gameitem/aoi
   decoders in `tests/test_game_systems.py`.
-- **NEXT (blocked): live re-verify `map_ready` on the phone.** The server was
-  restarted with the fixed code (sandbox :13103, DB `atg_server.db` retained so
-  the phone's stable account/character persists). But the phone control channel
-  is DOWN: the user-supplied pinggy SSH endpoint
-  (`jymnw-197-133-138-184.run.pinggy-free.link:39873`) stopped resolving and
-  the phone's `remote_agent.sh` relay poller is no longer polling
-  (relay shows queued jobs with sent=0). Re-establish ONE of:
-  (a) re-run `remote_agent.sh` on the phone (Termux) so commands work again,
-  or (b) recreate the pinggy SSH tunnel from the phone and share the endpoint.
-  Then: `atg_run` (spawn `com.doodlemobile.vicecity` via frida-server-arm),
-  watch `~/fr.log` + sandbox `/tmp/atg_server.log`, confirm `map_ready(100)`.
+- **DONE (2026-12-10, live-verified): `map_ready(100)` on the REAL client.**
+  A fresh `atg_run` spawn (frida-server-arm on the phone, relay-driven after
+  the phone's `remote_agent.sh` was re-run) completed
+  `verfiy -> login -> character_list -> character_pick -> world-entry burst ->
+  map_ready` in ~15 s, log: `Angela Bianchi entered map 11 (line 0)`.
+  The client then PLAYED for minutes: `move`, `request_tower_copy_info`,
+  `unlock_function_complete` burst, `download_finish` (reward claimed),
+  `chat`, and repeated `equip_item(116)` ("equipped 30103..30106 on slots
+  2..5") + `change_item_state(240)` with continuous heartbeats — no client
+  decode errors, no server handler errors. Both wire bugs from `7514e25`
+  are confirmed dead (equipping exercises the fixed `aoi_update_attribute`
+  `push_raw` path live). A prior run's client exit after ~45 s was NOT a
+  crash (no frida error, no logcat FATAL) — likely app closed/backgrounded.
+  Phone channel note: the user re-ran (a) `remote_agent.sh`; the pinggy SSH
+  endpoint (b) is dead (NXDOMAIN) and NOT needed — the relay is the control
+  channel. `atg_run` auto-kills the game after MAX_S=1800 s.
 - **FIXED (2026-12-09): world entry works end-to-end on OUR server.** Client →
   verfiy/login/character_list/character_create/character_pick → **map_ready(100) →
   h_map_ready logs "entered map 11" → refresh_online_state** → in-game (heartbeats).
