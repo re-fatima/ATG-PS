@@ -145,3 +145,23 @@ def test_generic_scenario_runner():
     assert "saved charId = 1" in out, out
     assert "rpc character_list [103] decoded=response" in out, out
     assert r.returncode == 0, (out + r.stderr)
+
+
+def test_daily_retrieve_scenario():
+    """Daily retrieve (278/279/658/638) driven by the ORIGINAL client code.
+
+    The original request classes build 278/279, the server's 658 info push is
+    decoded into a ret_request_retrieve_info.request with the per-activity
+    states, a perfect (diamond, Type=PriceType1) buy is charged/granted, and
+    the reward toast (638) decodes through the client's show_reward_items_tips
+    request class. Any wire mismatch crashes the decode path."""
+    r = _run(os.path.join(SCENARIOS, "retrieve.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push ret_request_retrieve_info [658] decoded=request" in out, out
+    assert "expect info.1.state == 0" in out, out
+    assert "rpc request_retrieve [279] sent (fire-and-forget)" in out, out
+    assert "push show_reward_items_tips [638] decoded=request" in out, out
+    assert "expect items.Count == 3" in out, out
+    assert "rpc character_list [103] decoded=response" in out, out
+    assert r.returncode == 0, (out + r.stderr)
