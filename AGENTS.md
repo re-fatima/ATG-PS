@@ -243,6 +243,43 @@ Notes:
 
 ## Current status / remaining gap
 
+- **FIXED (2026-12-10, M8 live): two sproto wire bugs that crashed the client
+  at world entry** (committed `7514e25`, pushed to main; full suite 97 passed).
+  A live phone run got all the way through verfiy/login/create/pick and the
+  world-entry push burst, then the client threw (logcat Unity lines):
+  1. `SprotoType.random_attri "error array object"` in `GameItem.decode`
+     (character `random_attri` field 9) → `main_player_create` was dropped.
+     `encode_random_attri_map` used `{tag: bytes}` object tags, but the
+     client's `read_map` (SprotoTypeDeserialize.cs:294) expects a CONSECUTIVE
+     `(u32 len + object)` element stream keyed by each value's `index`
+     (`gameitem.cs:243`); empty must be a **zero-length stream** (`b""`), not
+     an empty sproto object (which reads 2 < 4 → "error array size").
+     Fixed in `server/protocol.py` → now `_enc.encode_object_array(...)`,
+     empty → `b""` (`server/world.py` equip patch).
+  2. `read invalid integer size (168)` in `character_aoi_attribute` decoding
+     the `aoi_update_attribute(510)` push. `encode_aoi_update_attribute`
+     already returns the FULL request body `{0: character}`, but all 4 push
+     sites wrapped it AGAIN as `{0: <body>}` (`push(...)`); the client read
+     the nested `{0:...}` blob length (168 = character length) as
+     `character.id`. Exactly the same double-wrap class as the resolved
+     `main_player_create` bug. The 4 sites now use `push_raw(...)`.
+     Also: `combValue` moved to `attribute_other` tag 3 (was 16 = pkMode),
+     `WeaponItemId` to `characterVisual` tag 15 (was 14 = mount_color).
+  Regression tests live in `tests/test_world_entry.py`
+  (`test_aoi_update_attribute_push_body_matches_client`,
+  `test_random_attri_map_decodes_as_client_map`) and updated gameitem/aoi
+  decoders in `tests/test_game_systems.py`.
+- **NEXT (blocked): live re-verify `map_ready` on the phone.** The server was
+  restarted with the fixed code (sandbox :13103, DB `atg_server.db` retained so
+  the phone's stable account/character persists). But the phone control channel
+  is DOWN: the user-supplied pinggy SSH endpoint
+  (`jymnw-197-133-138-184.run.pinggy-free.link:39873`) stopped resolving and
+  the phone's `remote_agent.sh` relay poller is no longer polling
+  (relay shows queued jobs with sent=0). Re-establish ONE of:
+  (a) re-run `remote_agent.sh` on the phone (Termux) so commands work again,
+  or (b) recreate the pinggy SSH tunnel from the phone and share the endpoint.
+  Then: `atg_run` (spawn `com.doodlemobile.vicecity` via frida-server-arm),
+  watch `~/fr.log` + sandbox `/tmp/atg_server.log`, confirm `map_ready(100)`.
 - **FIXED (2026-12-09): world entry works end-to-end on OUR server.** Client →
   verfiy/login/character_list/character_create/character_pick → **map_ready(100) →
   h_map_ready logs "entered map 11" → refresh_online_state** → in-game (heartbeats).
