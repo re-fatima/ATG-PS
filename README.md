@@ -32,9 +32,11 @@ reset, wipe-out), the slot machine (spins + accumulating sum-reward pool),
 map/line switching + teleport points, client progress tags (tutorial,
 function unlocks, renames), the open-world wild boss raid (shared boss HP
 pool, boss info + entry sync), the survive mode (escalating NPC waves,
-wave-scaled rewards, best-wave leaderboard), and the weekly guild battle
+wave-scaled rewards, best-wave leaderboard), the weekly guild battle
 (tags 285–295 / 662–677 with the real schedule from the client's
-`GuildBattleData`).
+`GuildBattleData`), and the daily retrieve 找回 welfare flow (`request_
+retrieve_info(278)`/`request_retrieve(279)` with real `RetriveData` prices +
+per-level `AdaptData`→`ShowRewardData` rewards).
 
 Content uses the real values recovered from the APK's `Data.bundle`
 (`server/game_data.py`): the three playable professions (Batfighter, Boxer,

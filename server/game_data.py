@@ -631,12 +631,64 @@ def level_package_items(pack_id) -> list:
     return out
 
 
-# Currency/consumable item ids the reward tables use: 1001 cash, 1003 diamond.
+# RetrieveData (找回 "make-up" for missed daily rewards). Each row's
+# ShowRewardID/DropID is a DorpKeyDic KEY resolved per player level through
+# AdaptData (e.g. "_show_rhzh" -> ShowRewardData 20001 at level 1).
+_RETRIEVE = None
+
+
+def retrieve_rows() -> list:
+    """All RetrieveData rows (real v1.19 table, 10 data rows)."""
+    global _RETRIEVE
+    if _RETRIEVE is None:
+        _RETRIEVE = [r for r in game_tables().get("RetrieveData", [])
+                     if r.get("ID")]
+        _RETRIEVE.sort(key=lambda r: int(r["ID"]))
+    return _RETRIEVE
+
+
+def retrieve_row(reward_id) -> dict:
+    for r in retrieve_rows():
+        if r.get("ID") == str(reward_id):
+            return r
+    return {}
+
+
+def adapt_show_id(level: int, key: str) -> str:
+    """Resolve a DorpKeyDic key (e.g. '_show_rhzh') for a player level to a
+    concrete ShowRewardData id via the AdaptData table."""
+    if not key:
+        return ""
+    rows = game_tables().get("AdaptData", [])
+    row = next((r for r in rows if r.get("ID") == str(level)), None)
+    if row is None:
+        if not rows:
+            return ""
+        ids = [int(r["ID"]) for r in rows if r.get("ID")]
+        if not ids:
+            return ""
+        row = (max(rows, key=lambda r: int(r["ID"]))
+               if level > max(ids)
+               else min(rows, key=lambda r: int(r["ID"])))
+    return (row.get(key) or "").strip()
+
+
+def retrieve_items(level: int, row: dict) -> list:
+    """[(item_id, count)] for a RetrieveData row at a player level; the
+    ShowRewardID DorpKeyDic key resolves through AdaptData to a concrete
+    ShowRewardData row."""
+    return show_reward_items(adapt_show_id(level, row.get("ShowRewardID") or ""))
+
+
+# Currency/consumable item ids the reward tables use: 1001 cash, 1002 gold
+# (ingot), 1003 diamond.
 def currency_item_currency(item_id: int):
     """Map an ItemData currency id to a server currency constant (or None)."""
     from . import economy  # deferred: economy imports game_data
     if item_id == 1001:
         return economy.CURRENCY_GOLD
+    if item_id == 1002:
+        return economy.CURRENCY_INGOT
     if item_id == 1003:
         return economy.CURRENCY_DIAMOND
     return None

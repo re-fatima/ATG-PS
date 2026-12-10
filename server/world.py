@@ -328,9 +328,10 @@ def _attribute_other_blob(hp: int, exp: int, level: int,
     })
 
 
-def _property_blob(gold: int = 0, diamond: int = 0) -> bytes:
-    return P._enc.encode_object({13: gold, 14: diamond, 15: 0, 16: 0,
-                                 17: 0, 18: 0})
+def _property_blob(gold: int = 0, ingot: int = 0, diamond: int = 0) -> bytes:
+    # property money1=CASH(1001) money2=GOLD(1002) money3=DIAMOND(1003)
+    return P._enc.encode_object({13: gold, 14: ingot, 15: diamond,
+                                 16: 0, 17: 0, 18: 0})
 
 
 def _attribute_overview_blob(level: int, power: int = 32866) -> bytes:
@@ -385,7 +386,7 @@ def encode_character_blob(char_id: int, name: str, level: int,
         0: char_id,
         1: _general_blob(name, profession, line_index, map_id),
         2: _attribute_other_blob(hp, exp, level),
-        5: _property_blob(gold, diamond),
+        5: _property_blob(gold, 0, diamond),
         6: _visual_blob(profession, name),
         7: pos_blob,
         9: bytes.fromhex(_EQUIP_TEMPLATE_HEX),   # equipment (v235 template)

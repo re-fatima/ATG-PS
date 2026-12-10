@@ -8,6 +8,51 @@ listed per commit.
 
 ## Milestone 8 — Client→server reconstruction, systems audit & asset integration
 
+### 2026-12-10 — Daily retrieve (找回) welfare flow + client-side test harness
+
+- **Daily retrieve (找回) flow implemented.** The client opens the panel via
+  `CommercialUIRootLogic` from the `GIFT_RETRIEVE` function unlock and sends
+  the empty `request_retrieve_info(278)`; the server answers with the
+  `ret_request_retrieve_info(658)` push — the `retrieve_info` map the client's
+  `retrieve_info_handler` feeds into `WelfareData.SetRetrieve` /
+  `RetrieveRootLogic.Reset`. Each row's `state` follows the client contract:
+  `1` = below `UnlockLevel` (hidden), `2` = already collected today,
+  `0` = available. Buying (`request_retrieve(279)` `{ID(string),
+  Type(PriceType2=1 normal/ingot or PriceType1=2 perfect/diamond)}`) picks the
+  matching price column (`PriceCost/AddCost/MaxCost` pair), deducts the real
+  currency, resolves the reward through the per-level `AdaptData` key
+  (`GD.retrieve_items` -> `ShowRewardData`), grants it (exp item 2001 becomes
+  character exp; currency items hit balances; everything else lands in the
+  backpack), records a day-scoped attempt ledger, and re-pushes 658 plus the
+  `show_reward_items_tips(638)` reward toast — the push being what closes the
+  client's `WaitResponseUIRootLogic` wait box (there is no RPC reply for 279).
+- **Currency plumbing complete.** `server/economy.py` now mirrors the
+  client's `GameDefine.MONEY_TYPE` enum: cash = ItemData 1001 → `CURRENCY_CASH`
+  (db `gold`), gold/ingot = ItemData 1002 → `CURRENCY_INGOT` (db `gold2`,
+  new column), diamond = ItemData 1003 → `CURRENCY_DIAMOND` (db `diamond`).
+  `_property_blob`/`encode_aoi_update_attribute` emit all three
+  (`{13: cash, 14: ingot, 15: diamond}`), `items` 1002/1003 convert to their
+  balances via `GD.currency_item_currency`, and the fixed money wire is what
+  makes the retrieve (or any money-bearing push) visible to the HUD.
+- **Client-side test harness (ported from re-fatima/ATG-TT).**
+  `tools/sim_client/` runs the ORIGINAL `Assembly-CSharp.dll` under Mono
+  (x86_64) against the live server — the client's own `SocketAPI`/`NetLogic`/
+  `SprotoType` encode/decode path, nothing reimplemented. A data-driven
+  scenario runner tests any feature with a small JSON file:
+  `tools/sim_client/scenarios/retrieve.json` drives the real client through
+  login→create→pick→world-entry→`request_retrieve_info`→perfect claim, and
+  asserts the 658+638 pushes decode through the original client code.
+  `tests/test_sim_client.py` pins golden client-wire frames for
+  `unlock_function_complete(268)`/`move(101)`/`chat(120)`. The harness is
+  skipped automatically when `mono`/the original assemblies are unavailable
+  (they must be extracted from the APK's `assets/bin/Data/Managed`; see
+  `tools/sim_client/README.md`).
+- **Verification** — `tests/test_retrieve.py` (5 tests): info states follow
+  level, normal (ingot) charge+grant, level gate denies, perfect (diamond)
+  charge+grant, state persists across reconnect. Full suite:
+  **129 passed (~43 s)**; coverage audit regenerated (handlers 148 /
+  req specs 105 / resp specs 129).
+
 ### 2026-12-10 — Level-reward welfare flow (LevelRewardData / LevelPackageData)
 
 - **Welfare "earn at level" flow implemented.** The client opens the

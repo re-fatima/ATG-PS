@@ -22,7 +22,7 @@ the picked character survive the game-hop reconnect.
 | name | TEXT UNIQUE | |
 | level / exp / sex / profession | INTEGER | profession: 0 Batfighter, 1 Boxer, 2 Gunner |
 | hp / max_hp | INTEGER | |
-| gold / diamond | INTEGER | currencies (diamond = CURRENCY_DIAMOND) |
+| gold / gold2 / diamond | INTEGER | currencies mirror `MONEY_TYPE`/ItemData 1001/1002/1003: `gold`=cash (`CURRENCY_CASH`), `gold2`=gold/ingot (`CURRENCY_INGOT`), `diamond`=`CURRENCY_DIAMOND` |
 | car_id / using_car | INTEGER | owned/selected car |
 | map_id | TEXT | default `'11'` (main city) |
 | pos_x/y/z/o | INTEGER | last position |

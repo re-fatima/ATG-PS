@@ -38,6 +38,10 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                "InvestData", "RetrieveData", "StrongerData",
                "MonthlyCardData", "SignInMonthData", "SignInWeekData",
                "LadderRewardData", "LadderDailyReward",
+               # level-scaled stats + welfare reward-key table (DorpKeyDic):
+               # the retrieve (找回) ShowRewardID/DropID keys resolve to a
+               # concrete ShowRewardData id only through AdaptData[level].
+               "AdaptData",
                "Localization")
 
 
@@ -60,16 +64,25 @@ def _read_text_assets(path: Path) -> dict:
 
 
 def _parse_table(text: str):
-    """Return (field_names, list_of_row_dicts) for one Data.bundle CSV."""
+    """Return (field_names, list_of_row_dicts) for one Data.bundle CSV.
+
+    Every table ships three leading rows: a Chinese label row
+    (`,ID,名称,...`), a type row (`STRING,INT,...`), and the usable English
+    header row (`*,ID,Type,...`). Some tables put the English header at row
+    0; pick the candidate whose column names are readable ASCII so label-row
+    matches (`ID` 奖励ID etc.) never shadow the real columns.
+    """
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     rows = [ln.split(",") for ln in lines]
-    hdr = None
-    for i, r in enumerate(rows[:8]):
-        if len(r) > 2 and r[1] in ("ID", "PartID", "Lv", "Key"):
-            hdr = i
-            break
-    if hdr is None:
+    candidates = [
+        (sum(ord(c) > 0x7F for c in "".join(r[1:])), i)
+        for i, r in enumerate(rows[:8])
+        if len(r) > 2 and r[1] in ("ID", "PartID", "Lv", "Key")
+    ]
+    if not candidates:
         return [], []
+    # fewest non-ASCII header chars wins; earliest row breaks ties
+    hdr = min(candidates, key=lambda t: (t[0], t[1]))[1]
     names = [n.strip() for n in rows[hdr][1:]]
     data = []
     for r in rows[hdr + 1:]:

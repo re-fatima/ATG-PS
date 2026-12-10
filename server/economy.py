@@ -188,8 +188,14 @@ SHOPS = {
     },
 }
 
-CURRENCY_GOLD = 1
-CURRENCY_DIAMOND = 2
+# Server currency ids (db columns): cash = ItemData 1001, ingot = 1002
+# (the client's MONEY_TYPE.GOLD, property money2), diamond = 1003.
+# They mirror the client's GameDefine.MONEY_TYPE enum (CASH=0, GOLD=1,
+# DIAMOND=2) so PriceType columns map 1:1 to these constants.
+CURRENCY_CASH = 1      # ItemData 1001 (db column: gold)
+CURRENCY_GOLD = 1      # legacy alias for cash (item 1001)
+CURRENCY_INGOT = 3     # ItemData 1002 (db column: gold2)
+CURRENCY_DIAMOND = 2   # ItemData 1003
 
 # guild shop (bought with guild-donated gold via req_buy_guild_goods)
 GUILD_SHOP = [

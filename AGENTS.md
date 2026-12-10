@@ -67,6 +67,37 @@ quickstart, then read this file for the full protocol/RE notes.
 - **Tests**: `tests/test_equip_enhance.py` (4 cases incl. cap + blocked paths),
   `tests/test_equip_inhert.py` updated for the curve; full suite 117 passed.
 
+## Latest changes (2026-12-10, daily retrieve + client-side test harness)
+
+- **Daily retrieve 找回 flow** (tags 278 `request_retrieve_info` / 279
+  `request_retrieve` / 658 `ret_request_retrieve_info`): the server answers the
+  empty 278 with the 658 `retrieve_info` map (state 1 = below `UnlockLevel`
+  hidden, 2 = collected today, 0 = available) and buys on 279 `{ID:string,
+  Type=PriceType2→1 ingot normal | PriceType1→2 diamond perfect}`; prices from
+  the real `RetriveData` columns (`PriceCost/AddCost/MaxCost` pair), rewards
+  via `AdaptData`/`ShowRewardData` per level (`GD.retrieve_items`). Exp item
+  2001 → character exp, currency items → balances, others → backpack; a
+  day-scoped ledger in `db.get/set_retrieve_state` gates one claim/day.
+  The client CLOSES its wait box on the 658 re-push (there is no 279 reply),
+  so `h_request_retrieve` always re-pushes 658 (+ 638 `show_reward_items_tips`
+  on grant). Handlers: `h_request_retrieve_info`/`h_request_retrieve`
+  (handlers.py ~337/343). Tests: `tests/test_retrieve.py` (5).
+- **Three-currency wire**: `economy.CURRENCY_CASH/INGOT/DIAMOND` mirror
+  `GameDefine.MONEY_TYPE` (ItemData 1001/1002/1003 → db `gold`/`gold2`/
+  `diamond`); `_property_blob`/`encode_aoi_update_attribute` emit
+  `{13:cash,14:ingot,15:diamond}`; `GD.currency_item_currency` maps 1002/1003
+  to balances so reward items 1002/1003 land on the HUD.
+- **Client-side sim harness ported from re-fatima/ATG-TT**
+  (`tools/sim_client/`): builds against the ORIGINAL `Assembly-CSharp.dll`
+  (run under Mono on x86_64) and drives the real client's own
+  SocketAPI/NetLogic/SprotoType encode+decode against this server.
+  `run_sim_client.py --scenario file` boots a fresh server and runs a JSON
+  scenario through the original code; `scenarios/retrieve.json` tests the
+  retrieve feature. Build needs `MAN` pointing at the APK's
+  `assets/bin/Data/Managed`; skipped in pytest when `mono`/assemblies absent
+  (`tests/test_sim_client.py`).
+- **Full suite 129 passed (~43 s)** + 5 sim-client tests (skip without mono).
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

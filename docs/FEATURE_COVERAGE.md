@@ -20,6 +20,7 @@ not implemented / no evidence.
 | Level rewards (welfare) | ✔ server | `req_level_reward(296)`/`receive_level_reward(297)` from real `LevelRewardData`; per-character bitset state (line rewards + diamond big reward) persisted in `progress` |
 | Level packs (obsolete table) | ✔ server | `request_level_pack(256)`/`require_level_reward(262)` on real `LevelPackageData` (row marked obsolete in v1.19); claim-at-level + paid tiers recorded but not billed |
 | Daily missions, sign-in | ✔ server | `request_daily_mission`, mission progress persisted |
+| **Daily retrieve (找回)** | ✔ server | `request_retrieve_info(278)` → `ret_request_retrieve_info(658)` state map; `request_retrieve(279)` charges real price columns (normal ingot / perfect diamond) + grants `ShowRewardData` items per `AdaptData` level key; day-scoped ledger; wait box closed by the 658 push (no 279 reply) |
 
 ## World & combat
 

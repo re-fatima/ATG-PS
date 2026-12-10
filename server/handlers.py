@@ -202,7 +202,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_INVEST_PACK: self.h_info_burst,
             P.REQUEST_DAILY_BUY: self.h_info_burst,
             P.REQUEST_DAILY_ACTIVE: self.h_info_burst,
-            P.REQUEST_RETRIEVE_INFO: self.h_info_burst,
+            P.REQUEST_RETRIEVE_INFO: self.h_request_retrieve_info,
+            P.REQUEST_RETRIEVE: self.h_request_retrieve,
             P.REQUEST_LEVEL_PACK: self.h_request_level_pack,
             P.REQ_LEVEL_REWARD: self.h_req_level_reward,
             P.RECEIVE_LEVEL_REWARD: self.h_receive_level_reward,
@@ -279,17 +280,148 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.RET_REQUEST_LEVEL_PACK,
                {0: sproto.encode_object_array(blobs)})
 
+    # ------------------------------------------------------------------
+    # welfare: daily retrieve (找回) — make-up payment for missed rewards
+    # ------------------------------------------------------------------
+    # The v235 RetrieveRootLogic opens on request_retrieve_info(278) and
+    # fills its list from the ret_request_retrieve_info(658) push (a map of
+    # retrieve_info {ID/state/count}, decoded via read_map keyed by each
+    # element's ID). state 0 = buy buttons enabled, 1 = row hidden (below
+    # UnlockLevel / not applicable), 2 = "retrieved today" complete flag.
+    # Buying sends request_retrieve(279) {ID(string), Type(=PriceType1/2 =
+    # MONEY_TYPE 1 gold / 2 diamond)}; the client's wait box is closed by the
+    # FOLLOW-UP 658 push, not by an RPC reply. Reward = the row's ShowRewardID
+    # DorpKeyDic key resolved per level via AdaptData -> ShowRewardData.
+    _RETRIEVE_DAY_FMT = "%Y-%m-%d"
+
+    def _retrieve_ledger(self, char_id: int) -> tuple:
+        """(today, {activity id: attempts}) for the daily retrieve panel.
+
+        The ledger is day-scoped: when the stored day is stale the counts
+        reset, so each day grants one fresh make-up purchase per activity.
+        """
+        from datetime import datetime, timezone
+        db = self.server.db
+        day = datetime.now(timezone.utc).strftime(self._RETRIEVE_DAY_FMT)
+        stored, counts = db.get_retrieve_state(char_id)
+        if stored != day:
+            counts = {}
+            db.set_retrieve_state(char_id, day, counts)
+        return day, counts
+
+    def _retrieve_info_blobs(self, char_id: int) -> list:
+        db = self.server.db
+        row = db.get_character(char_id)
+        level = int(row["level"]) if row else 1
+        _, counts = self._retrieve_ledger(char_id)
+        blobs = []
+        for r in GD.retrieve_rows():
+            rid = str(r.get("ID"))
+            unlock = int((r.get("UnlockLevel") or "").strip() or 0)
+            saved = int(counts.get(rid, 0))
+            if unlock and level < unlock:
+                state = 1                # below the level gate -> hidden
+            elif saved >= 1:
+                state = 2                # already collected today -> complete
+            else:
+                state = 0                # available
+            blobs.append(P._enc.encode_object(
+                {0: rid, 1: state, 2: saved}))
+        return blobs
+
+    def _push_retrieve_info(self, s: Session, char_id: int) -> None:
+        s.push(P.RET_REQUEST_RETRIEVE_INFO,
+               {0: sproto.encode_object_array(self._retrieve_info_blobs(
+                   char_id))})
+
+    async def h_request_retrieve_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is not None:
+            self._push_retrieve_info(s, row["id"])
+        s.respond(msg, {})
+
+    async def h_request_retrieve(self, s: Session, msg) -> None:
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        rid = str(msg.body.get(0) or "")
+        pricetype = int(msg.body.get(1) or 0)
+        day, counts = self._retrieve_ledger(char_id)
+
+        def close_ui() -> None:
+            # Always re-push the panel state so the wait box is closed even
+            # on a malformed/insufficient-funds request.
+            self._push_retrieve_info(s, char_id)
+            s.respond(msg, {})
+
+        if counts.get(rid, 0) >= 1:
+            close_ui()                     # already collected today
+            return
+        r = GD.retrieve_row(rid)
+        if not r:
+            close_ui()                     # unknown activity
+            return
+        unlock = int((r.get("UnlockLevel") or "").strip() or 0)
+        if unlock and int(row["level"]) < unlock:
+            close_ui()                     # level gate not reached
+            return
+        # PriceType1 = perfect (diamond), PriceType2 = normal (ingot); the
+        # client sends the MONEY_TYPE value (1 gold / 2 diamond) as `Type`.
+        # Cost climbs as CountCost + AddCost * count, capped at MaxCost; the
+        # count is 0 before the first daily collection so the base cost has
+        # no additive term yet.
+        saved = int(counts.get(rid, 0))
+        if pricetype == 1:
+            cost = int((r.get("PriceCost2") or "").strip() or 0) \
+                + int((r.get("AddCost2") or "").strip() or 0) * saved
+            cost = min(cost, int((r.get("MaxCost2") or "").strip() or 0))
+            currency = economy.CURRENCY_INGOT
+        else:
+            cost = int((r.get("PriceCost1") or "").strip() or 0) \
+                + int((r.get("AddCost1") or "").strip() or 0) * saved
+            cost = min(cost, int((r.get("MaxCost1") or "").strip() or 0))
+            currency = economy.CURRENCY_DIAMOND
+        if db.get_currency(char_id, currency) < cost:
+            close_ui()                     # not enough currency
+            return
+        db.add_currency(char_id, currency, -cost)
+        items = GD.retrieve_items(int(row["level"]), r)
+        granted = self._grant_reward_items(char_id, items)
+        counts[rid] = counts.get(rid, 0) + 1
+        db.set_retrieve_state(char_id, day, counts)
+        self._sync_backpack(s, char_id)
+        if any(iid == self._EXP_ITEM
+               or GD.currency_item_currency(iid) is not None
+               for iid, _ in items):
+            self._refresh_attr_push(s, char_id)   # exp/money HUD sync
+        if granted:
+            s.push(P.SHOW_REWARD_ITEMS_TIPS,
+                   {0: sproto.encode_object_array(
+                       [P.encode_reward_item(iid, cnt) for iid, cnt in items])})
+        close_ui()
+        log.info("char %d retrieved %s (price %d currency %d, %d items)",
+                 char_id, rid, cost, currency, len(items))
+
+    # ItemData 2001 = 经验 (character EXP): ShowRewardData rows grant it as
+    # character exp, not a backpack stack.
+    _EXP_ITEM = 2001
+
     def _grant_reward_items(self, char_id: int, items: list) -> list:
-        """Grant [(item_id, count)] (currency items -> balances, others ->
-        backpack) and return the granted `item` blobs for a reward toast."""
+        """Grant [(item_id, count)] (currency/exp -> balances/progress, others
+        -> backpack) and return the granted `item` blobs for a reward toast."""
         db = self.server.db
         granted = []
         for item_id, count in items:
-            currency = GD.currency_item_currency(item_id)
-            if currency is not None:
-                db.add_currency(char_id, currency, count)
+            if item_id == self._EXP_ITEM:
+                db.add_exp(char_id, count)
             else:
-                db.add_item(char_id, item_id, count)
+                currency = GD.currency_item_currency(item_id)
+                if currency is not None:
+                    db.add_currency(char_id, currency, count)
+                else:
+                    db.add_item(char_id, item_id, count)
             granted.append(P._enc.encode_object(
                 {0: str(item_id), 1: count}))
         return granted
@@ -357,7 +489,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                            or 0)
             if gettype == 1 and pricenum > 0:
                 currency = {0: economy.CURRENCY_GOLD,
-                            1: economy.CURRENCY_GOLD,
+                            1: economy.CURRENCY_INGOT,
                             2: economy.CURRENCY_DIAMOND}.get(
                                 pricetype, economy.CURRENCY_GOLD)
                 if db.get_currency(char_id, currency) < pricenum:
@@ -795,10 +927,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # sync the character's real hp/max_hp/level right after spawn, plus
         # the weapon item id so the in-world character shows the equipped gun
         gold = self.server.db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
+        diamond = self.server.db.get_currency(
+            wp.char_id, economy.CURRENCY_DIAMOND)
+        ingot = self.server.db.get_currency(wp.char_id, economy.CURRENCY_INGOT)
         weapon_id = next((iid for s, iid, _q in equip if s == 0), None)
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
-            wp.char_id, hp, 0, wp.level, hp, gold, 0, power, weapon_id,
-            W._equip_visual_parts(equip, wp.profession)))
+            wp.char_id, hp, 0, wp.level, hp, gold, diamond, power, weapon_id,
+            W._equip_visual_parts(equip, wp.profession), ingot=ingot))
         # sync_common_data -> PlayerCommonData.SyncCommonData ->
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
@@ -1497,13 +1632,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             db.set_hp(char_id, cur_hp)
         gold = db.get_currency(char_id, economy.CURRENCY_GOLD)
         diamond = db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+        ingot = db.get_currency(char_id, economy.CURRENCY_INGOT)
         weapon_id = next((iid for sl, iid, _q in equip if sl == 0), None)
         wp = getattr(s, "world_player", None)
         if wp is not None:
             wp.weapon_item_id = weapon_id
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
-            weapon_id, W._equip_visual_parts(equip, row["profession"])))
+            weapon_id, W._equip_visual_parts(equip, row["profession"]),
+            ingot=ingot))
         return power, hp
 
     async def h_equip_item(self, s: Session, msg) -> None:
@@ -2302,12 +2439,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             db.add_currency(wp.char_id, economy.CURRENCY_GOLD, gold)
         level, exp_left = db.add_exp(wp.char_id, exp)
         gold_total = db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
+        ingot = db.get_currency(wp.char_id, economy.CURRENCY_INGOT)
         hp, max_hp = db.get_hp(wp.char_id)
         # aoi_update_attribute is the client's real exp/level/hp/money sync
         # (ExpLineRootLogic.UpdateExp); sync_common_data is serverTime state
         # and must NOT carry level/exp.
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
-            wp.char_id, hp, exp_left, level, max_hp, gold_total))
+            wp.char_id, hp, exp_left, level, max_hp, gold_total,
+            ingot=ingot))
         self._sync_backpack(s, wp.char_id)
         log.info("char %d killed npc %d (exp +%d gold +%d)", wp.char_id,
                  npc_id, exp, gold)

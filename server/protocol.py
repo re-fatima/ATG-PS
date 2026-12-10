@@ -315,6 +315,7 @@ RET_REQUEST_DAILY_BUY = 646
 REQUEST_DAILY_ACTIVE = 261
 RET_REQUEST_DAILY_ACTIVE = 649
 REQUEST_RETRIEVE_INFO = 278
+REQUEST_RETRIEVE = 279
 RET_REQUEST_RETRIEVE_INFO = 658
 REQUEST_LEVEL_PACK = 256
 REQUIRE_LEVEL_REWARD = 262
@@ -568,6 +569,7 @@ TAG_NAMES = {
     REQUEST_DAILY_ACTIVE: "request_daily_active",
     RET_REQUEST_DAILY_ACTIVE: "ret_request_daily_active",
     REQUEST_RETRIEVE_INFO: "request_retrieve_info",
+    REQUEST_RETRIEVE: "request_retrieve",
     RET_REQUEST_RETRIEVE_INFO: "ret_request_retrieve_info",
     REQUEST_LEVEL_PACK: "request_level_pack",
     REQUIRE_LEVEL_REWARD: "require_level_reward",
@@ -809,6 +811,7 @@ REQUEST_SPECS = {
     START_DOWNLOAD: {},
     DOWNLOAD_FINISH: {},
     # welfare / level rewards
+    REQUEST_RETRIEVE: {0: "s", 1: "i"},   # retrieve activity ID + PriceType
     REQUEST_LEVEL_PACK: {},
     REQUIRE_LEVEL_REWARD: {0: "s"},   # level-pack reward ID
     REQ_LEVEL_REWARD: {},
@@ -1326,7 +1329,8 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
                                 level: int, max_hp: int, gold: int = 0,
                                 diamond: int = 0, comb_value: int = 0,
                                 weapon_item_id: str = None,
-                                visual_parts: dict = None) -> bytes:
+                                visual_parts: dict = None,
+                                ingot: int = 0) -> bytes:
     """SprotoType.aoi_update_attribute.request {character(0)} where character
     is a character_aoi_attribute blob: id(0) attribute_other(1) attribute(2)
     attribute_all(3) visual(4) property(5). aoi_update_attribute_handler on
@@ -1352,7 +1356,8 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         0: char_id,
         1: attr_other,
         2: attribute,
-        5: _enc.encode_object({13: gold, 14: diamond}),  # property money1/2
+        # property money1=CASH(1001) money2=GOLD(1002) money3=DIAMOND(1003)
+        5: _enc.encode_object({13: gold, 14: ingot, 15: diamond}),
     }
     if visual_parts or weapon_item_id:
         # visual: name(0) ModeId(1) HeadId(2) BodyId(3) LegId(4)

@@ -36,10 +36,11 @@ CREATE TABLE IF NOT EXISTS characters (
     exp         INTEGER NOT NULL DEFAULT 0,
     hp          INTEGER NOT NULL DEFAULT 100,
     max_hp      INTEGER NOT NULL DEFAULT 100,
-    gold        INTEGER NOT NULL DEFAULT 5000,
+    gold        INTEGER NOT NULL DEFAULT 5000,   -- cash (ItemData 1001)
+    gold2       INTEGER NOT NULL DEFAULT 0,       -- ingot (ItemData 1002)
     car_id      INTEGER,
     using_car   INTEGER NOT NULL DEFAULT 0,
-    diamond     INTEGER NOT NULL DEFAULT 20,
+    diamond     INTEGER NOT NULL DEFAULT 20,      -- diamond (ItemData 1003)
     -- map 1 is the client's LoadingScene placeholder; the real main city is 11
     map_id      TEXT NOT NULL DEFAULT '11',
     pos_x       INTEGER NOT NULL DEFAULT 0,
@@ -229,6 +230,9 @@ class Database:
         if "diamond" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN diamond INTEGER NOT NULL DEFAULT 20")
+        if "gold2" not in cols:
+            self._conn.execute(
+                "ALTER TABLE characters ADD COLUMN gold2 INTEGER NOT NULL DEFAULT 0")
         if "profession" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN profession INTEGER"
@@ -365,8 +369,10 @@ class Database:
         self._conn.commit()
 
     # -- currency -------------------------------------------------------
+    _CURRENCY_COL = {1: "gold", 2: "diamond", 3: "gold2"}
+
     def get_currency(self, char_id: int, currency: int) -> int:
-        col = "gold" if currency == 1 else "diamond"
+        col = self._CURRENCY_COL.get(currency, "gold")
         row = self._conn.execute(
             "SELECT %s AS v FROM characters WHERE id = ?" % col, (char_id,)
         ).fetchone()
@@ -374,7 +380,7 @@ class Database:
 
     def add_currency(self, char_id: int, currency: int, amount: int) -> int:
         """Add (or spend, negative amount) currency; returns the new balance."""
-        col = "gold" if currency == 1 else "diamond"
+        col = self._CURRENCY_COL.get(currency, "gold")
         bal = self.get_currency(char_id, currency)
         new_bal = max(0, bal + amount)
         self._conn.execute(
@@ -728,6 +734,22 @@ class Database:
         packs = dict(data.get("level_pack") or {})
         packs[str(pack_id)] = int(state)
         data["level_pack"] = packs
+        self.set_char_data(char_id, data)
+
+    def get_retrieve_state(self, char_id: int) -> tuple:
+        """Return (day, {activity id: count}) for the make-up (找回) panel.
+
+        Day-scoped: a stored day that is not today falls back to an empty
+        count ledger (fresh daily retrieve allowance).
+        """
+        data = self.get_char_data(char_id)
+        st = data.get("retrieve") or {}
+        return str(st.get("day") or ""), dict(st.get("counts") or {})
+
+    def set_retrieve_state(self, char_id: int, day: str,
+                           counts: dict) -> None:
+        data = self.get_char_data(char_id)
+        data["retrieve"] = {"day": day, "counts": counts}
         self.set_char_data(char_id, data)
 
     REFINE_PARTS = (1, 2, 3, 4)  # REFINE_PART: NECK/RING1/RING2/BELT
