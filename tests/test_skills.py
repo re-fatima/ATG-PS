@@ -73,6 +73,25 @@ def test_build_skill_positions_matches_dev_template():
     assert pos3[30001][0] == 10
 
 
+def test_skill_positions_never_index_book_negative():
+    """The client's Chara/Skills ResetBtn reads SkillBtnLogicList[Index2 - 5]
+    for every skill with index > 3 (no bounds check), so a position with
+    index > 3 must ALWAYS carry Index2 >= 5 or the tab throws and freezes.
+    Legacy saves had pos=10 on every skill (incl. the innate combos)."""
+    for pos in (
+            GD.build_skill_positions([201, 202, 203, 204, 20001],
+                                     persisted_pos={s: 10 for s in
+                                                    (201, 202, 203, 204,
+                                                     20001)}),
+            GD.build_skill_positions([301, 302, 303, 304, 30001],
+                                     persisted_pos={30001: 10}),
+            GD.build_skill_positions([301, 302, 303, 304, 30001, 30002,
+                                      30003, 30004, 30005, 30006, 30007,
+                                      30008])):
+        for index, index2 in pos.values():
+            assert index2 >= 5 or index <= 3, (index, index2)
+
+
 @pytest.mark.asyncio
 async def test_change_skill_position_persists(server):
     srv, gate_port, game_port = server

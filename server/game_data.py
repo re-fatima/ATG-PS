@@ -660,6 +660,12 @@ def build_skill_positions(skill_ids, persisted_pos=None) -> dict:
     """
     out = {}
     book_row = 5
+    # The client's SkillInfoRootLogic.ResetBtn does
+    # SkillBtnLogicList[CharacterSkillData[i].Index2 - 5] for every skill
+    # with Index > 3, with no bounds check, and the book grid holds a fixed
+    # number of rows. So Index2 MUST stay within [5, 5 + book_size), or the
+    # Chara/Skills tab throws IndexOutOfRange and freezes input.
+    _BOOK_ROWS = 6
     for raw in skill_ids:
         sid = int(raw)
         if sid in _DODGE_SKILLS:
@@ -667,9 +673,11 @@ def build_skill_positions(skill_ids, persisted_pos=None) -> dict:
         elif sid in _COMBO_SKILLS:
             out[sid] = (0, 0)
         else:
-            # weapon signature skill: default bar slot 1, book row 0
-            out[sid] = (4, book_row)
-            book_row += 1
+            # weapon signature skill: bar slot 1, book row (book_row - 5).
+            # Beyond the book grid, drop to (0, 0) instead of overflowing.
+            out[sid] = (4, book_row) if book_row < 5 + _BOOK_ROWS else (0, 0)
+            if book_row < 5 + _BOOK_ROWS:
+                book_row += 1
     if persisted_pos:
         for sid, pos in persisted_pos.items():
             s = int(sid)
@@ -678,8 +686,20 @@ def build_skill_positions(skill_ids, persisted_pos=None) -> dict:
             p = int(pos)
             if p in (4, 5, 6, 7, 8, 9):
                 out[s] = (p, out[s][1])     # dragged onto a bar slot
-            elif p == 10:
-                out[s] = (10, out[s][1])    # removed from the bar (client's sentinel)
+            elif p == 10 and out[s][0] != 0:
+                # pos 10 = "moved off the bar into the skill book". indexPos
+                # goes to 10 (off the bar) and the book grid is indexed by
+                # (Index2 - 5), so Index2 MUST be a valid book row. Legacy
+                # saves carried pos=10 on every skill including the combos;
+                # combos keep index 0 (innate, never on bar/book). The DB
+                # migration rewrites 10 -> -1; this guards leftover rows.
+                if out[s][1] < 5:
+                    out[s] = (10, book_row) if book_row < 5 + _BOOK_ROWS \
+                        else (10, 5)
+                    if book_row < 5 + _BOOK_ROWS:
+                        book_row += 1
+                else:
+                    out[s] = (10, out[s][1])
     return out
 
 # --- guild battle (real GuildBattleData row 1501) ----------------------------

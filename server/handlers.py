@@ -1291,7 +1291,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     def _sync_badges(self, s: Session, char_id: int) -> None:
         badges = [item for item in self.server.db.list_items(char_id)
                   if economy.ITEMS.get(item["item_id"], {}).get("type") == "badge"]
-        blobs = [P.encode_item_stack(r["item_id"], r["count"]) for r in badges]
+        blobs = [P.encode_item_stack(r["item_id"], r["count"], r["id"])
+                 for r in badges]
         s.push(P.SYNC_BADGEPACK_ITEM, {0: sproto.encode_object_array(blobs)})
 
     def _sync_fashion(self, s: Session, char_id: int) -> None:
