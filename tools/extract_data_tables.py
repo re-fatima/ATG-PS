@@ -43,6 +43,11 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                "DailyBuyData", "DailyActiveData", "DailyActiveRewardData",
                "DanceData", "CityDanceData", "SocialDanceData",
                "GuildBossData", "DominData", "TimerActivityData",
+               # guild / guild-city tables (request_guild_map_info 319/689,
+               # request_guild_boss 195/599, request_domin_info 310/684,
+               # guild battle / donate / level / skill / star)
+               "GuildCaptureData", "GuildBattleData", "GuildLevelData",
+               "GuildDonateData", "GuildSkillData", "GuildStarData",
                # level-scaled stats + welfare reward-key table (DorpKeyDic):
                # the retrieve (找回) ShowRewardID/DropID keys resolve to a
                # concrete ShowRewardData id only through AdaptData[level].

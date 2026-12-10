@@ -70,6 +70,11 @@ not implemented / no evidence.
 | Friends / mail | ✔ server | persisted |
 | Guilds | ✔ server | create/join/leave/donate/log in `handlers.py` |
 | Guild battle | ✔ server | `handlers_guild_battle.py` + `guild_battle*` tables |
+| Guild city map | ✔ server | `request_guild_map_info(319)→689` + `GuildCaptureData`; node ownership in `guild_capture` table |
+| City domination | ✔ server | `request_domin_info(310)→684` + `DominData`; ownership in `dominium` table |
+| Guild activity panel | ✔ server | `request_guild_boss(195)→599` (boss rows + level + city map) |
+| City damage ranking | ✔ server | `request_guild_map_domine_top(318)→688` (empty until a capture fight) |
+| City reward claim | ✔ server | `request_guild_map_reward(320)→690` (grants `ShowRewardData` to the claimer) |
 | Facebook link/unlink | partial | No-op ack (state 0) so the linking UI closes; no FB graph integration on a revival server |
 
 ## Explicitly unsupported registry

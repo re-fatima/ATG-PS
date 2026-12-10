@@ -33,6 +33,7 @@ from .session import Session
 
 log = logging.getLogger("atg.handlers.guildbattle")
 
+GD = game_data
 GB = game_data.GUILD_BATTLE
 
 
@@ -234,3 +235,166 @@ class GuildBattleHandlersMixin:
                 other.conn.push(P.GUILD_BATTLE_START, {0: rnd})
         log.info("char %s entered guild battle round %d (guild %s)",
                  row["name"], rnd, g["name"])
+
+    # ------------------------------------------------------------------
+    # guild city map (request_guild_map_info 319 -> ret 689)
+    # ------------------------------------------------------------------
+    # NewMapUIRootLogic opens the WorldMapRoot, opens wait box 319 and sends
+    # request_guild_map_info; the wait box closes on the 689 push. The push
+    # carries one guild_map_info {id, guildId, guildName, guildIcon,
+    # requireState, state} per GuildCaptureData node (read_map keyed by id).
+    # GuildCityItemLogic renders: state==1 captured (enter button),
+    # guildId==my guild && requireState 1/2 = reward claimable/claimed.
+    def _guild_map_blobs(self, s: Session) -> list:
+        db = self.server.db
+        now_owned = {}
+        for cap in db.list_guild_capture():
+            now_owned[cap["map_id"]] = cap
+        blobs = []
+        for row in GD.guild_capture_rows():
+            mid = str(row.get("ID") or "")
+            cap = now_owned.get(mid)
+            blobs.append(P._enc.encode_object({
+                0: mid,
+                1: cap["guild_id"] if cap else 0,
+                2: cap["guild_name"] if cap else "",
+                3: cap["guild_icon"] if cap else 0,
+                4: cap["require_state"] if cap else 0,
+                5: 2 if (cap and cap["guild_id"]) else 0,
+            }))
+        return blobs
+
+    async def h_request_guild_map_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        s.push(P.RET_REQUEST_GUILD_MAP_INFO, {
+            0: sproto.encode_object_array(self._guild_map_blobs(s))})
+        s.respond(msg, {})
+
+    # guild city reward claim (request_guild_map_reward 320 -> ret 690)
+    # GuildCityItemLogic.OnClickBtn sends the request when its own guild
+    # captured the node and requireState==1; the server grants the node's
+    # ShowRewardID (ShowRewardData) to the claiming character and flips the
+    # node to requireState 2. GuildCityRootLogic.UpdateCityItemInfo applies
+    # {id, state} back to the matching list row.
+    async def h_request_guild_map_reward(self, s: Session, msg) -> None:
+        db = self.server.db
+        row, g = self._require_guild(s)
+        mid = str(msg.body.get(0) or "")
+        if row is None or g is None or not mid:
+            s.respond(msg, {})
+            return
+        cap = db.guild_capture(mid)
+        if cap is None or cap["guild_id"] != g["id"]:
+            s.respond(msg, {})            # not your guild's node -> no-op
+            return
+        if cap["require_state"] != 1:
+            s.respond(msg, {})
+            return
+        cdata = GD.guild_capture_by_id(mid)
+        reward_id = cdata.get("ShowRewardID") or ""
+        items = GD.show_reward_items(reward_id)
+        self._grant_reward_items(row["id"], items)
+        self._sync_backpack(s, row["id"])
+        if items:
+            s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(items))
+        db.set_guild_capture(mid, g["id"], cap["guild_name"],
+                             cap["guild_icon"], require_state=2)
+        s.push(P.RET_GUILD_MAP_REWARD, {0: mid, 1: 2})
+        log.info("guild %s claimed reward for node %s", g["name"], mid)
+        s.respond(msg, {})
+
+    # guild city damage ranking (request_guild_map_domine_top 318 -> ret 688)
+    # FunctionBtnRootLogic opens CityDamageRoot with the current map's node id
+    # and the 688 push closes its wait box. Both lists come back empty until
+    # a city-capture fight runs; my_rank/-damage -1/0 (the client only shows
+    # the tabs when Has* is set).
+    async def h_request_guild_map_domine_top(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        s.push(P.RET_GUILD_MAP_DOMINE_TOP, {
+            0: b"", 1: b"", 2: -1, 3: 0, 4: -1, 5: 0})
+        s.respond(msg, {})
+
+    # ------------------------------------------------------------------
+    # city domination (request_domin_info 310 -> ret 684)
+    # ------------------------------------------------------------------
+    # NewActivityUIRootLogic opens DominPageRoot + wait box 310 and sends
+    # request_domin_info; ret_domin_info(684) carries domin_infos (map keyed
+    # by building id) plus the dominating characters (map keyed by id).
+    # DominInfoRootLogic renders each row with state 0 = unowned (attack
+    # button), state 1 = owned (collect/grab routes).
+    def _domin_blobs(self) -> list:
+        db = self.server.db
+        states = {d["id"]: d for d in db.list_dominium()}
+        blobs = []
+        for row in GD.domin_rows():
+            did = int(row.get("ID") or 0)
+            d = states.get(did)
+            owned = bool(d and d["state"])
+            blobs.append(P._enc.encode_object({
+                0: str(did),
+                1: int(row.get("Total1") or 0),
+                2: d["donmin_time"] if owned else 0,
+                3: d["end_time"] if owned else 0,
+                4: d["res_time1"] if owned else 0,
+                5: d["res_count1"] if owned else 0,
+                6: d["res_time2"] if owned else 0,
+                7: d["res_count2"] if owned else 0,
+                8: 1 if owned else 0,
+                9: d["server_id"] if owned else 0,
+                10: 0,
+                11: d["res_end_time1"] if owned else 0,
+                12: d["res_end_time2"] if owned else 0,
+            }))
+        return blobs
+
+    async def h_request_domin_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        s.push(P.RET_DOMIN_INFO, {
+            0: sproto.encode_object_array(self._domin_blobs()),
+            1: b""})
+        s.respond(msg, {})
+
+    # ------------------------------------------------------------------
+    # guild activity panel (request_guild_boss 195 -> ret 599)
+    # ------------------------------------------------------------------
+    # GuildActivityRootLogic.RefershBossInfo renders: the guild-boss row(s)
+    # (guild_boss map; state 1 marks the currently-open boss, all 0 when no
+    # boss is running), the optional guild battle / guild dance / guild city
+    # lines (each only when its field is present), and `level` (the player's
+    # guild level; the client forces it to 0 without a guild).
+    def _guild_boss_blobs(self) -> list:
+        blobs = []
+        for row in GD.guild_boss_rows():
+            bid = str(row.get("ID") or "")
+            start = int(row.get("StartTime") or 0)
+            dur = int(row.get("DurationTime") or 0)
+            now = int(time.time())
+            secs = now % 86400
+            open_state = 1 if start <= secs < start + dur else 0
+            blobs.append(P._enc.encode_object({
+                0: bid, 1: open_state, 2: 0, 3: 0, 4: b""}))
+        return blobs
+
+    async def h_request_guild_boss(self, s: Session, msg) -> None:
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        # guild_battle_info (field 1) is omitted until a guild enters a
+        # weekly battle round; the client only adds that line when present.
+        s.push(P.RET_REQUEST_GUILD_BOSS, {
+            0: sproto.encode_object_array(self._guild_boss_blobs()),
+            2: int(g["level"]) if g else 0,
+            4: sproto.encode_object_array(self._guild_map_blobs(s)),
+        })
+        s.respond(msg, {})

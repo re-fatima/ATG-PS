@@ -341,6 +341,10 @@ REQUEST_DANCE_STATE_INFO = 313
 SYNC_DANCE_STATE_INFO = 686
 REQUEST_GUILD_MAP_INFO = 319
 RET_REQUEST_GUILD_MAP_INFO = 689
+REQUEST_GUILD_MAP_DOMINE_TOP = 318
+RET_GUILD_MAP_DOMINE_TOP = 688
+REQUEST_GUILD_MAP_REWARD = 320
+RET_GUILD_MAP_REWARD = 690
 
 TAG_NAMES = {
     VISITOR: "visitor",
@@ -604,6 +608,10 @@ TAG_NAMES = {
     SYNC_DANCE_STATE_INFO: "sync_dance_state_info",
     REQUEST_GUILD_MAP_INFO: "request_guild_map_info",
     RET_REQUEST_GUILD_MAP_INFO: "ret_request_guild_map_info",
+    REQUEST_GUILD_MAP_DOMINE_TOP: "request_guild_map_domine_top",
+    RET_GUILD_MAP_DOMINE_TOP: "ret_guild_map_domine_top",
+    REQUEST_GUILD_MAP_REWARD: "request_guild_map_reward",
+    RET_GUILD_MAP_REWARD: "ret_guild_map_reward",
 }
 
 
@@ -701,6 +709,14 @@ REQUEST_SPECS = {
     VISITOR: {},
     VERFIY: {0: "s", 1: "s", 2: "s"},
     SET_GUILD_BATTLE_MEMBER: {0: "ia"},   # list of member characterIds
+    # guild city map / domine / map-reward requests (all fire-and-forget;
+    # the UI wait box closes on the ret_* push).
+    REQUEST_GUILD_MAP_INFO: {},
+    REQUEST_GUILD_MAP_REWARD: {0: "s"},        # GuildCaptureData id
+    REQUEST_GUILD_MAP_DOMINE_TOP: {0: "s"},    # GuildCaptureData id
+    REQUEST_GUILD_BOSS: {},
+    REQUEST_DOMIN_INFO: {},
+    REQUEST_DANCE_STATE_INFO: {},
     # facebook_link: {facebook_id(0) s, facebook_token(1) s, id(2) s account,
     #                 key(3) s, confirm(4) i, bindType(5) i}
     FACEBOOK_LINK: {0: "s", 1: "s", 2: "s", 3: "s", 4: "i", 5: "i"},
@@ -975,7 +991,7 @@ RESPONSE_SPECS = {
     # SprotoType decode switch order (see handlers.h_info_burst)
     RET_REQUEST_ACTIVITY_INFO: {0: "oa"},
     RET_REQUEST_DANCE_INFO: {0: "s", 1: "oa", 2: "i"},
-    RET_REQUEST_GUILD_BOSS: {0: "i", 1: "i"},
+    RET_REQUEST_GUILD_BOSS: {0: "oa", 2: "i", 4: "oa"},
     RET_REQUEST_30_DAY_INFO: {0: "i", 1: "i", 2: "i", 3: "b", 4: "b", 5: "i",
                               6: "s"},
     RET_REQUEST_SIGN_WEEK_INFO: {0: "i", 1: "b", 2: "b"},
@@ -989,11 +1005,14 @@ RESPONSE_SPECS = {
     GET_LEVEL_REWARD: {0: "oa", 1: "oa"},
     RET_REQUIRE_VIP_INFO: {0: "o"},
     RET_REQUIRE_VIP_REWARD: {0: "o"},
-    RET_DOMIN_INFO: {0: "i"},
+    RET_DOMIN_INFO: {0: "oa", 1: "oa"},
     SYNC_DANCE_STATE_INFO: {0: "i", 1: "i", 2: "oa"},
     START_PARTICIPATE_DANCE: {0: "s", 1: "oa"},
     USE_DANCE: {0: "i"},
     RET_REQUEST_GUILD_MAP_INFO: {0: "oa"},
+    RET_GUILD_MAP_DOMINE_TOP: {0: "oa", 1: "oa", 2: "i", 3: "i", 4: "i",
+                              5: "i"},
+    RET_GUILD_MAP_REWARD: {0: "s", 1: "i"},
 }
 
 
@@ -1066,6 +1085,8 @@ RESPONSE_ALIASES = {
     REQUEST_DOMIN_INFO: RET_DOMIN_INFO,
     REQUEST_DANCE_STATE_INFO: SYNC_DANCE_STATE_INFO,
     REQUEST_GUILD_MAP_INFO: RET_REQUEST_GUILD_MAP_INFO,
+    REQUEST_GUILD_MAP_DOMINE_TOP: RET_GUILD_MAP_DOMINE_TOP,
+    REQUEST_GUILD_MAP_REWARD: RET_GUILD_MAP_REWARD,
 }
 
 

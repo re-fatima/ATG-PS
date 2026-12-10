@@ -12,6 +12,7 @@
 | 6 — Integration testing & bug fixes | ✔ done | Full sessions verified live; regression suite green |
 | 7 — Repository completion & docs | ✔ done | README rewrite, cleanup, changelog (`CHANGELOG.md`) |
 | 8 — Reconstruction, systems audit & asset integration | ✔ done | This milestone: real ItemData/BadgeData/RefineData integration, equip_appraise/refine/inhert, badge_merge, facebook/skill acks, audit docs |
+| 9 — Guild activity panes | ✔ done | Guild city map (`319→689`), city domination (`310→684`), guild activity panel (`195→599`), city damage ranking (`318→688`), city reward claim (`320→690`); verified against the original client via the Mono sim |
 
 ## What Milestone 8 added
 
@@ -34,6 +35,34 @@
 - **Audit documentation**: `ASSEMBLY_AUDIT.md`, `CLIENT_SERVER_MAPPING.md`,
   `FEATURE_COVERAGE.md`, `ASSET_INTEGRATION.md`, `DATABASE_SCHEMA.md`, this
   file.
+
+## What Milestone 9 added
+
+- **Guild activity panes wired** (previously all `h_info_burst` stubs that
+  left the client's wait boxes open):
+  - `request_guild_map_info(319) → ret(689)`: one `guild_map_info`
+    {id/guildId/guildName/guildIcon/requireState/state} per
+    `GuildCaptureData` node (real v1.19 rows 101-105). Node ownership is
+    persisted in the new `guild_capture` table; a fresh DB reports every
+    node unowned.
+  - `request_domin_info(310) → ret(684)`: one `domin_info` per `DominData`
+    building (rows 1-6), all `state 0` on a fresh DB; ownership persists in
+    the new `dominium` table.
+  - `request_guild_boss(195) → ret(599)`: the `guild_boss` map (all 7
+    `GuildBossData` rows, `state 1` while the row's daily window is open),
+    the player's guild `level` and the guild city map. `guild_battle_info`
+    is omitted until a guild enters the weekly war, so the client only adds
+    that line when it is meaningful.
+  - `request_guild_map_domine_top(318) → ret(688)`: the CityDamageRoot
+    ranking (tabs empty until a capture fight produces damage entries).
+  - `request_guild_map_reward(320) → ret(690)`: grants the node's
+    `ShowRewardID` (ShowRewardData) to a guild member whose guild captured
+    the node and flips `requireState 1 → 2`.
+  - New DB tables `guild_capture` + `dominium` (global state), new
+    `game_data` table accessors, protocol specs + tag names for 318/320/
+    688/690, tests in `tests/test_guild_city.py`, and the
+    `tools/sim_client/scenarios/guild.json` Mono scenario that drives the
+    ORIGINAL `Assembly-CSharp.dll` through all five panes (39 PASS, 0 FAIL).
 
 ## Current coverage numbers
 

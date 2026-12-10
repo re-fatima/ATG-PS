@@ -6,6 +6,35 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## Milestone 9 — Guild activity panes (city map, domination, boss, damage, reward)
+
+### 2026-12-10 — Guild activity panes wired from `h_info_burst` stubs, verified via the original client
+
+- **`request_guild_map_info(319) → ret(689)`**: one `guild_map_info`
+  {id/guildId/guildName/guildIcon/requireState/state} per real
+  `GuildCaptureData` row (IDs 101-105). Node ownership now persists in the
+  new `guild_capture` table; a fresh DB reports every node unowned so the
+  client's WorldMapRoot renders five unconquered cities.
+- **`request_domin_info(310) → ret(684)`**: one `domin_info` per real
+  `DominData` building (rows 1-6), all `state 0` on a fresh DB; ownership
+  persists in the new `dominium` table (state, guild, resource timers).
+- **`request_guild_boss(195) → ret(599)`**: the `guild_boss` map (all 7
+  `GuildBossData` rows; `state 1` while the row's daily window is open), the
+  player's guild `level` (0 without a guild) and the guild city map.
+  `guild_battle_info` is omitted until a guild enters the weekly war so the
+  client only adds that line when it is meaningful.
+- **`request_guild_map_domine_top(318) → ret(688)`**: CityDamageRoot
+  ranking; lists empty + ranks -1 until a capture fight produces damage.
+- **`request_guild_map_reward(320) → ret(690)`**: grants the node's
+  `ShowRewardID` (ShowRewardData) to a guild member whose guild captured the
+  node and flips `requireState 1 → 2`, with a reward toast + backpack sync.
+- New protocol constants/specs/tag names for 318/320/688/690; `game_data`
+  guild-table accessors; DB migration tables `guild_capture` + `dominium`.
+- Tests `tests/test_guild_city.py` + Mono scenario
+  `tools/sim_client/scenarios/guild.json` driven through the ORIGINAL
+  `Assembly-CSharp.dll`: **39 PASS, 0 FAIL** (all five panes decode and
+  populate on the real client).
+
 ## Milestone 8 — Client→server reconstruction, systems audit & asset integration
 
 ### 2026-12-10 — Daily retrieve (找回) welfare flow + client-side test harness

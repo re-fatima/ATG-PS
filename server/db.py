@@ -212,6 +212,34 @@ CREATE TABLE IF NOT EXISTS guild_battle_guess (
     settled     INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (char_id, week)
 );
+
+-- guild city capture state (request_guild_map_info 319/689): one row per
+-- GuildCaptureData node; empty until a guild captures the node.
+CREATE TABLE IF NOT EXISTS guild_capture (
+    map_id        TEXT PRIMARY KEY,
+    guild_id      INTEGER NOT NULL DEFAULT 0,
+    guild_name    TEXT NOT NULL DEFAULT '',
+    guild_icon    INTEGER NOT NULL DEFAULT 0,
+    require_state INTEGER NOT NULL DEFAULT 0   -- 0 none/1 claimable/2 claimed
+);
+
+-- city domination (request_domin_info 310/684): one row per DominData
+-- building; `state` 0 = unowned, 1 = owned by `guild_id`.
+CREATE TABLE IF NOT EXISTS dominium (
+    id             INTEGER PRIMARY KEY,
+    state          INTEGER NOT NULL DEFAULT 0,
+    guild_id       INTEGER NOT NULL DEFAULT 0,
+    guild_name     TEXT NOT NULL DEFAULT '',
+    server_id      INTEGER NOT NULL DEFAULT 0,
+    donmin_time    INTEGER NOT NULL DEFAULT 0,
+    end_time       INTEGER NOT NULL DEFAULT 0,
+    res_time1      INTEGER NOT NULL DEFAULT 0,
+    res_count1     INTEGER NOT NULL DEFAULT 0,
+    res_time2      INTEGER NOT NULL DEFAULT 0,
+    res_count2     INTEGER NOT NULL DEFAULT 0,
+    res_end_time1  INTEGER NOT NULL DEFAULT 0,
+    res_end_time2  INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -892,6 +920,51 @@ class Database:
     def set_guild_notice(self, guild_id: int, notice: str) -> None:
         self._conn.execute(
             "UPDATE guilds SET notice = ? WHERE id = ?", (notice, guild_id))
+        self._conn.commit()
+
+    # -- guild city capture + city domination (global map state) -------------
+    def guild_capture(self, map_id: str):
+        """GuildCaptureData node state, or None when never captured."""
+        return self._conn.execute(
+            "SELECT * FROM guild_capture WHERE map_id = ?", (map_id,)
+        ).fetchone()
+
+    def list_guild_capture(self):
+        return self._conn.execute(
+            "SELECT * FROM guild_capture ORDER BY map_id").fetchall()
+
+    def set_guild_capture(self, map_id: str, guild_id: int,
+                          guild_name: str = "", guild_icon: int = 0,
+                          require_state: int = 0) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO guild_capture"
+            " (map_id, guild_id, guild_name, guild_icon, require_state)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (map_id, guild_id, guild_name, guild_icon, require_state))
+        self._conn.commit()
+
+    def dominium(self, dom_id: int):
+        return self._conn.execute(
+            "SELECT * FROM dominium WHERE id = ?", (dom_id,)).fetchone()
+
+    def list_dominium(self):
+        return self._conn.execute(
+            "SELECT * FROM dominium ORDER BY id").fetchall()
+
+    def set_dominium(self, dom_id: int, state: int = 0, guild_id: int = 0,
+                     guild_name: str = "", server_id: int = 0,
+                     donmin_time: int = 0, end_time: int = 0,
+                     res_count1: int = 0, res_count2: int = 0) -> None:
+        now = int(time.time())
+        self._conn.execute(
+            "INSERT OR REPLACE INTO dominium"
+            " (id, state, guild_id, guild_name, server_id, donmin_time,"
+            "  end_time, res_time1, res_count1, res_time2, res_count2,"
+            "  res_end_time1, res_end_time2)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (dom_id, state, guild_id, guild_name, server_id, donmin_time,
+             end_time, now, res_count1, now, res_count2,
+             now if state else 0, now if state else 0))
         self._conn.commit()
 
     def add_guild_log(self, guild_id: int, entry: str) -> None:

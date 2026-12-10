@@ -34,9 +34,16 @@ function unlocks, renames), the open-world wild boss raid (shared boss HP
 pool, boss info + entry sync), the survive mode (escalating NPC waves,
 wave-scaled rewards, best-wave leaderboard), the weekly guild battle
 (tags 285–295 / 662–677 with the real schedule from the client's
-`GuildBattleData`), and the daily retrieve 找回 welfare flow (`request_
+`GuildBattleData`), the daily retrieve 找回 welfare flow (`request_
 retrieve_info(278)`/`request_retrieve(279)` with real `RetriveData` prices +
-per-level `AdaptData`→`ShowRewardData` rewards).
+per-level `AdaptData`→`ShowRewardData` rewards), and the guild activity
+panes — the guild city map (`request_guild_map_info(319)`→689 with real
+`GuildCaptureData` nodes 101-105), city domination (`request_domin_info(310)`
+→684 with real `DominData` buildings), the guild activity tab
+(`request_guild_boss(195)`→599), the city damage ranking
+(`request_guild_map_domine_top(318)`→688) and the city reward claim
+(`request_guild_map_reward(320)`→690). Guild-city node ownership and city
+domination persist in the `guild_capture` + `dominium` tables.
 
 Content uses the real values recovered from the APK's `Data.bundle`
 (`server/game_data.py`): the three playable professions (Batfighter, Boxer,
@@ -204,7 +211,8 @@ Persistence is a single SQLite file (`atg_server.db` by default) managed by
   state appraise, refine and equip-inherit read and write.
 - `missions`, `equip_slots`, `storagepack`, `skills` — per-character progress.
 - `guilds`, `guild_members`, `guild_requests`, `guild_log`,
-  `guild_battle`, `guild_battle_members`, `guild_battle_guess` — guild + war.
+  `guild_battle`, `guild_battle_members`, `guild_battle_guess` — guild + war;
+  `guild_capture`, `dominium` — guild-city node ownership + city domination.
 - `friends`, `mails`, `progress` (tutorial/function-unlock tags), `pvp_history`.
 
 Use `tools/reset_db.py` or `ATG_FRESH_DB=1` for a clean slate.
@@ -215,7 +223,7 @@ Use `tools/reset_db.py` or `ATG_FRESH_DB=1` for a clean slate.
 
 ```bash
 pip install pytest pytest-asyncio
-python3 -m pytest tests/           # full suite (95 tests, ~27 s)
+python3 -m pytest tests/           # full suite (144 tests, ~73 s)
 ```
 
 Every handler ships with unit/integration tests that drive a real server over
@@ -224,9 +232,16 @@ a socket (no mocks). Key suites:
 - `test_sproto.py` — binary codec round-trips.
 - `test_equipment_math.py` — pins reconstructed equipment math vs real tables.
 - `test_e2e.py` — full login/character/world flows, movement broadcast.
-- `test_game_systems.py`, `test_guild_battle.py`, `test_world_entry.py`,
-  `test_economy.py`, `test_pvp_dungeons.py`, `test_wild_survive.py` —
-  per-system flows using distinct accounts where multiple players are needed.
+- `test_game_systems.py`, `test_guild_battle.py`, `test_guild_city.py`,
+  `test_world_entry.py`, `test_economy.py`, `test_pvp_dungeons.py`,
+  `test_wild_survive.py` — per-system flows using distinct accounts where
+  multiple players are needed.
+
+The Mono sim harness (`tools/sim_client/`) drives the **original**
+`Assembly-CSharp.dll` through the real client networking/sproto code; e.g.
+`python3 tools/sim_client/run_sim_client.py --scenario \
+tools/sim_client/scenarios/guild.json` verifies all five guild activity
+panes on the real client (39 PASS, 0 FAIL).
 
 ---
 

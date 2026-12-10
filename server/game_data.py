@@ -826,6 +826,82 @@ def city_dance_rows() -> list:
     return _welfare_tables()["city_dance"]
 
 
+# Guild / guild-city content tables (real v1.19 Data.bundle CSVs).
+_GUILD = None
+
+
+def _guild_tables() -> dict:
+    """Cache the guild / guild-city table rows (GuildCityRootLogic etc.)."""
+    global _GUILD
+    if _GUILD is None:
+        d = game_tables()
+        _GUILD = {
+            "guild_capture": [r for r in d.get("GuildCaptureData", [])
+                              if r.get("ID")],
+            "guild_boss": [r for r in d.get("GuildBossData", [])
+                           if r.get("ID")],
+            "domine": [r for r in d.get("DominData", []) if r.get("ID")],
+            "guild_level": [r for r in d.get("GuildLevelData", [])
+                            if r.get("Lv")],
+            "guild_battle": [r for r in d.get("GuildBattleData", [])
+                             if r.get("ID")],
+        }
+        for key in ("guild_capture", "guild_boss", "domine"):
+            _GUILD[key].sort(key=lambda r: int(r["ID"]))
+        _GUILD["guild_level"].sort(key=lambda r: int(r["Lv"]))
+    return _GUILD
+
+
+def guild_capture_rows() -> list:
+    return _guild_tables()["guild_capture"]
+
+
+def guild_capture_by_id(map_id) -> dict:
+    for r in guild_capture_rows():
+        if r.get("ID") == str(map_id):
+            return r
+    return {}
+
+
+def guild_boss_rows() -> list:
+    return _guild_tables()["guild_boss"]
+
+
+def guild_boss_by_id(boss_id) -> dict:
+    for r in guild_boss_rows():
+        if r.get("ID") == str(boss_id):
+            return r
+    return {}
+
+
+def domin_rows() -> list:
+    return _guild_tables()["domine"]
+
+
+def domin_by_id(dom_id) -> dict:
+    for r in domin_rows():
+        if r.get("ID") == str(dom_id):
+            return r
+    return {}
+
+
+def guild_level_rows() -> list:
+    return _guild_tables()["guild_level"]
+
+
+def guild_level_row(level: int) -> dict:
+    """GuildLevelData row at or below `level` (exp thresholds)."""
+    best = {}
+    for r in guild_level_rows():
+        if int(r.get("Lv") or 0) <= level:
+            best = r
+    return best
+
+
+def guild_battle_rows() -> list:
+    return _guild_tables()["guild_battle"]
+
+
 def currency_item_currency(item_id: int):
     """Map an ItemData currency id to a server currency constant (or None)."""
     from . import economy  # deferred: economy imports game_data

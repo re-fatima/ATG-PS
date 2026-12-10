@@ -191,6 +191,23 @@ quickstart, then read this file for the full protocol/RE notes.
   total-prefixed; `use_dance` reply is fire-and-forget ({0:2} when broke) —
   the client has no response class for 229/228.
 
+## Latest changes (2026-12-10, guild activity panes)
+
+- **Guild activity panes wired** (were `h_info_burst` stubs that left the
+  client wait boxes open). `request_guild_map_info(319)→689` pushes one
+  `guild_map_info` per real `GuildCaptureData` row (IDs 101-105);
+  `request_domin_info(310)→684` pushes one `domin_info` per `DominData`
+  building (rows 1-6); `request_guild_boss(195)→599` pushes the `guild_boss`
+  map (7 `GuildBossData` rows, `state 1` while a row's daily window is open),
+  the guild `level` and the city map; `request_guild_map_domine_top(318)→688`
+  (CityDamageRoot lists, empty until a capture fight); `request_guild_map_
+  reward(320)→690` grants the node's ShowRewardData and flips requireState.
+  Node/buildings ownership persists in new `guild_capture` + `dominium`
+  tables (handlers_guild_battle.py, db.py). `guild_battle_info` (599 field 1)
+  is omitted until a guild enters the weekly war. Verified via the Mono sim
+  (`tools/sim_client/scenarios/guild.json`) through the ORIGINAL
+  Assembly-CSharp.dll: **39 PASS, 0 FAIL**; regression suite 144 passed.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235
