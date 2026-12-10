@@ -48,8 +48,14 @@ listed per commit.
   `guild_members` row (which has `char_id`, not `id`), so every online-member
   broadcast after donate/star-unlock logged `IndexError`. It now accepts
   either row shape.
-- Tests: `tests/test_guild_economy.py` +2 (`test_guild_skill_list_and_level`,
-  `test_guild_star_chart_and_upgrade`); full suite 153 passed.
+- **`guild_invite(247)` → `guild_invite_accept(639)` PUSH.** Any guild
+  member can invite a guildless online player; the target receives
+  `{name, guildId, guildName}` and accepts by sending `guild_join`. An
+  already-guilded or unknown target is answered with a state ack (no invite
+  push).
+- Tests: `tests/test_guild_economy.py` +3 (`test_guild_skill_list_and_level`,
+  `test_guild_star_chart_and_upgrade`, `test_guild_invite`); full suite 154
+  passed.
 
 ## Milestone 11 — Guild economy (shop, donate, contribution, logs)
 

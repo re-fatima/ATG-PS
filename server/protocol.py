@@ -144,8 +144,10 @@ GUILD_DONATE = 175
 SEARCH_GUILD = 176
 GUILD_SKILL_LEVEL = 151
 REQ_GUILD_SKILL = 212
+GUILD_INVITE = 247
 REQ_GUILD_STAR = 293
 UPDATE_GUILD_STAR = 294
+GUILD_INVITE_ACCEPT = 639
 RET_GUILD_CREATE = 567
 RET_GUILD_JOIN = 566
 RET_GUILD_LEAVE = 565
@@ -462,6 +464,8 @@ TAG_NAMES = {
     GUILD_LOG: "guild_log",
     GUILD_DONATE: "guild_donate",
     SEARCH_GUILD: "search_guild",
+    GUILD_INVITE: "guild_invite",
+    GUILD_INVITE_ACCEPT: "guild_invite_accept",
     RET_GUILD_CREATE: "ret_guild_create",
     RET_GUILD_JOIN: "ret_guild_join",
     RET_GUILD_LEAVE: "ret_guild_leave",
@@ -830,6 +834,7 @@ REQUEST_SPECS = {
     GUILD_DONATE: {0: "s"},                        # GuildDonateData.ID (string)
     GUILD_SKILL_LEVEL: {0: "i"},                   # guildSkillType
     REQ_GUILD_SKILL: {},
+    GUILD_INVITE: {0: "i"},                        # target characterId
     REQ_GUILD_STAR: {},
     UPDATE_GUILD_STAR: {0: "s"},                   # GuildStarData.ID (string)
     SEARCH_GUILD: {0: "s", 1: "i", 2: "i"},        # name, guildId, rank
@@ -977,6 +982,7 @@ RESPONSE_SPECS = {
     RET_GUILD_LOG: {0: "sa"},
     RET_GUILD_DONATE: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i"},
     RET_SEARCH_GUILD: {0: "o", 1: "i"},
+    GUILD_INVITE_ACCEPT: {0: "s", 1: "i", 2: "s"},  # inviter name, guildId, guildName
     RET_REQ_GUILD_SKILL: {0: "oa"},
     RET_GUILD_SKILL_LEVEL: {0: "i", 1: "i", 2: "i", 3: "i"},
     RET_GUILD_STAR: {0: "oa"},

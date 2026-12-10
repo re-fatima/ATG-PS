@@ -121,6 +121,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.GUILD_DONATE: self.h_guild_donate,
             P.GUILD_SKILL_LEVEL: self.h_guild_skill_level,
             P.REQ_GUILD_SKILL: self.h_req_guild_skill,
+            P.GUILD_INVITE: self.h_guild_invite,
             P.REQ_GUILD_STAR: self.h_req_guild_star,
             P.UPDATE_GUILD_STAR: self.h_update_guild_star,
             P.SEARCH_GUILD: self.h_search_guild,
@@ -3187,6 +3188,30 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                  for r in GD.guild_star_rows()]
         s.push(P.RET_UPDATE_GUILD_STAR,
                {0: sproto.encode_object_array(blobs)})
+
+    async def h_guild_invite(self, s: Session, msg) -> None:
+        """guild_invite {id}: any guild member invites an online player to
+        join. The server pushes guild_invite_accept(639) {name, guildId,
+        guildName} to the target, who accepts by sending guild_join."""
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None or g is None:
+            s.respond(msg, {0: 1})
+            return
+        target_id = self._int(msg.body.get(0))
+        target = db.get_character(target_id) if target_id else None
+        if target is None:
+            s.respond(msg, {0: 2})
+            return
+        if db.get_guild_by_member(target["id"]) is not None:
+            s.respond(msg, {0: 3})
+            return
+        g_row = db.get_guild(g["id"])
+        s.respond(msg, {0: 0})
+        other = self.server.world.get_player_anywhere(target["id"])
+        if other is not None:
+            other.conn.push(P.GUILD_INVITE_ACCEPT, {
+                0: row["name"], 1: g_row["id"], 2: g_row["name"]})
 
     async def h_search_guild(self, s: Session, msg) -> None:
         db = self.server.db

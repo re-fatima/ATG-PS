@@ -334,3 +334,34 @@ async def test_guild_member_info_and_logs(server):
 
     await leader.close()
     await member.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_invite(server):
+    """guild_invite (247) pushes guild_invite_accept (639) to an online
+    guildless target; already-guilded targets are rejected."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Inv")
+
+    # a member already in a guild cannot be invited
+    resp = await leader.rpc(P.GUILD_INVITE, {0: member_id})
+    assert resp.body[0] == 3
+
+    # a guildless online player gets the push (name/guildId/guildName)
+    outsider, outsider_id = await login_and_pick(
+        game_port, "Outsider", account=fresh_account(srv))
+    resp = await leader.rpc(P.GUILD_INVITE, {0: outsider_id})
+    assert resp.body[0] == 0
+    inv = await outsider.next_push(P.GUILD_INVITE_ACCEPT)
+    assert inv is not None
+    assert inv.body[1] == guild_id
+    assert inv.body[2] == "Inv"
+
+    # an unknown target is rejected
+    resp = await leader.rpc(P.GUILD_INVITE, {0: 999999})
+    assert resp.body[0] == 2
+
+    await leader.close()
+    await member.close()
+    await outsider.close()

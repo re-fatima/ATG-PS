@@ -39,8 +39,13 @@ quickstart, then read this file for the full protocol/RE notes.
   when passed a `guild_members` row (has `char_id`, not `id`) — this happens
   every time the guild-info broadcast to other online members fires (donate,
   star unlock). It now accepts either row shape.
-- Tests: `tests/test_guild_economy.py` +2 (skill list/level + star chart/
-  upgrade); full suite 153 passed (~83 s).
+- **`guild_invite(247)` implemented** — the "invite" option on another
+  player's popup menu now works: any guild member can invite a guildless
+  online player; the server pushes `guild_invite_accept(639)` `{name,
+  guildId, guildName}` to the target, who accepts via the normal
+  `guild_join`. Already-guilded / unknown targets get a state ack.
+- Tests: `tests/test_guild_economy.py` +3 (skill list/level, star chart/
+  upgrade, invite); full suite 154 passed (~83 s).
 
 ## Milestone 11 (2026-12-10) — guild economy done: shop, donate, contribution, logs
 
