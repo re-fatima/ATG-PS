@@ -16,6 +16,8 @@ import secrets
 import sqlite3
 import time
 
+from . import config
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -233,18 +235,25 @@ class Database:
         return cur.lastrowid, key
 
     def get_or_create_account(self):
-        """Return a stable visitor account (id, key), minting one only when the
-        DB has none. The v235 client re-sends `visitor` on some relaunches; if
-        we minted a fresh account each time the player would land on an empty
-        account and be forced to re-create a character with re-rolled gear.
-        Reuse the account that holds the most characters (the "main" save)."""
-        row = self._conn.execute(
-            "SELECT a.id AS id, a.account_key AS account_key FROM accounts a"
-            " LEFT JOIN characters c ON c.account_id = a.id"
-            " GROUP BY a.id ORDER BY COUNT(c.id) DESC, a.id ASC LIMIT 1",
-        ).fetchone()
-        if row is not None:
-            return row["id"], row["account_key"]
+        """Visitor registration: return a FRESH account (id, key) per call.
+
+        The client only sends `visitor` when it has no saved account
+        (LoginRootLogic.ConnectSuccess -> VisitorRequest when
+        PlayerData.GetPlayerAccountId() is empty), then stores the returned
+        id/key and logs in with `verfiy` on every later launch. So minting a
+        new account here is correct: every device/install gets its own
+        isolated save, and existing saves keep working via `verfiy`.
+
+        Set config.STABLE_VISITOR to opt back into the legacy heuristic that
+        reused the account holding the most characters."""
+        if config.STABLE_VISITOR:
+            row = self._conn.execute(
+                "SELECT a.id AS id, a.account_key AS account_key FROM accounts a"
+                " LEFT JOIN characters c ON c.account_id = a.id"
+                " GROUP BY a.id ORDER BY COUNT(c.id) DESC, a.id ASC LIMIT 1",
+            ).fetchone()
+            if row is not None:
+                return row["id"], row["account_key"]
         return self.create_account()
 
     def verify_account(self, account_id: int, key: str):

@@ -33,6 +33,14 @@ UNITY_VERSION = "Unity4.7"
 SERVER_ID = 1
 SERVER_NAME = os.environ.get("ATG_SERVER_NAME", "Revival-1")
 
+# visitor registration isolation. The client only sends `visitor` when it has
+# no saved account; the correct behavior is to mint a FRESH account per
+# `visitor` (each device/install gets its own isolated save). Set
+# ATG_STABLE_VISITOR=1 to opt into the legacy heuristic that reuses the
+# account holding the most characters (recovery convenience for a client that
+# lost its save).
+STABLE_VISITOR = os.environ.get("ATG_STABLE_VISITOR", "0") != "0"
+
 # IP advertised to clients for the game-server hop. The client uses whatever
 # IP/hostname the APK points at for login by default; override for hosting
 # behind a different public address.
