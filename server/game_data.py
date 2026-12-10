@@ -555,6 +555,93 @@ def real_item_name(item_id) -> str:
     return localize(r.get("Name", ""))
 
 
+# --- LevelRewardData / ShowRewardData (real v1.19 rows) ----------------------
+# LevelRewardData is the active welfare earn-at-level panel (LevelRewardRoot
+# + LevelAnnounce); extracted with clean per-index columns by
+# tools/extract_data_tables.py (_build_level_reward).
+_LEVEL_REWARD = None
+_SHOW_REWARD = None
+
+
+def level_reward_rows() -> list:
+    """All LevelRewardData rows: ID, TargetLevel(1..3), RewardItem/Num,
+    XD/QJ/NQS ShowReward per index, Get/PriceType/PriceNum, StartLv/EndLv."""
+    global _LEVEL_REWARD
+    if _LEVEL_REWARD is None:
+        _LEVEL_REWARD = [r for r in game_tables().get("LevelRewardData", [])
+                         if r.get("ID")]
+    return _LEVEL_REWARD
+
+
+def level_reward_row(reward_id) -> dict:
+    for r in level_reward_rows():
+        if r.get("ID") == str(reward_id):
+            return r
+    return {}
+
+
+def show_reward_items(show_id) -> list:
+    """A ShowRewardData row -> [(item_id, count)] in Item1..8 column order."""
+    global _SHOW_REWARD
+    if _SHOW_REWARD is None:
+        _SHOW_REWARD = {}
+        for r in game_tables().get("ShowRewardData", []):
+            if not r.get("ID"):
+                continue
+            items = []
+            for k in range(1, 9):
+                iid = (r.get("Item%d" % k) or "").strip()
+                cnt = (r.get("ItemCount%d" % k) or "").strip()
+                if iid.isdigit() and cnt.isdigit():
+                    items.append((int(iid), int(cnt)))
+            _SHOW_REWARD[r["ID"]] = items
+    return _SHOW_REWARD.get(str(show_id), [])
+
+
+# LevelPackageData: the v1.19 bundle marks this table "废弃了的数据表"
+# (obsolete), but the client still reads request_level_pack(256) /
+# require_level_reward(262) state off it.
+_LEVEL_PACKAGE = None
+
+
+def level_package_rows() -> list:
+    global _LEVEL_PACKAGE
+    if _LEVEL_PACKAGE is None:
+        _LEVEL_PACKAGE = [r for r in game_tables().get("LevelPackageData", [])
+                          if r.get("ID")]
+    return _LEVEL_PACKAGE
+
+
+def level_package_row(pack_id) -> dict:
+    for r in level_package_rows():
+        if r.get("ID") == str(pack_id):
+            return r
+    return {}
+
+
+def level_package_items(pack_id) -> list:
+    """[(item_id, count)] in ItemID1..5 order for a LevelPackageData row."""
+    row = level_package_row(pack_id)
+    out = []
+    for k in range(1, 6):
+        iid = (row.get("ItemID%d" % k) or "").strip()
+        cnt = (row.get("ItemCount%d" % k) or "").strip()
+        if iid.isdigit() and cnt.isdigit():
+            out.append((int(iid), int(cnt)))
+    return out
+
+
+# Currency/consumable item ids the reward tables use: 1001 cash, 1003 diamond.
+def currency_item_currency(item_id: int):
+    """Map an ItemData currency id to a server currency constant (or None)."""
+    from . import economy  # deferred: economy imports game_data
+    if item_id == 1001:
+        return economy.CURRENCY_GOLD
+    if item_id == 1003:
+        return economy.CURRENCY_DIAMOND
+    return None
+
+
 _REFINE_BY_KEY = None
 
 

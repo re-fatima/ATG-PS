@@ -316,8 +316,13 @@ REQUEST_DAILY_ACTIVE = 261
 RET_REQUEST_DAILY_ACTIVE = 649
 REQUEST_RETRIEVE_INFO = 278
 RET_REQUEST_RETRIEVE_INFO = 658
+REQUEST_LEVEL_PACK = 256
+REQUIRE_LEVEL_REWARD = 262
 REQ_LEVEL_REWARD = 296
+RECEIVE_LEVEL_REWARD = 297
+RET_REQUEST_LEVEL_PACK = 644
 RET_LEVEL_REWARD = 674
+GET_LEVEL_REWARD = 675
 REQUIRE_VIP_INFO = 299
 RET_REQUIRE_VIP_INFO = 678
 REQUEST_DOMIN_INFO = 310
@@ -564,8 +569,13 @@ TAG_NAMES = {
     RET_REQUEST_DAILY_ACTIVE: "ret_request_daily_active",
     REQUEST_RETRIEVE_INFO: "request_retrieve_info",
     RET_REQUEST_RETRIEVE_INFO: "ret_request_retrieve_info",
+    REQUEST_LEVEL_PACK: "request_level_pack",
+    REQUIRE_LEVEL_REWARD: "require_level_reward",
     REQ_LEVEL_REWARD: "req_level_reward",
+    RECEIVE_LEVEL_REWARD: "receive_level_reward",
+    RET_REQUEST_LEVEL_PACK: "ret_request_level_pack",
     RET_LEVEL_REWARD: "ret_level_reward",
+    GET_LEVEL_REWARD: "get_level_reward",
     REQUIRE_VIP_INFO: "require_vip_info",
     RET_REQUIRE_VIP_INFO: "ret_require_vip_info",
     REQUEST_DOMIN_INFO: "request_domin_info",
@@ -798,6 +808,11 @@ REQUEST_SPECS = {
     IMPACT_NPC: {0: "i"},
     START_DOWNLOAD: {},
     DOWNLOAD_FINISH: {},
+    # welfare / level rewards
+    REQUEST_LEVEL_PACK: {},
+    REQUIRE_LEVEL_REWARD: {0: "s"},   # level-pack reward ID
+    REQ_LEVEL_REWARD: {},
+    RECEIVE_LEVEL_REWARD: {0: "s", 1: "i"},  # reward ID + index 0..3
 }
 
 # Server->client response field specs (used by tests / client-side parsing).
@@ -939,7 +954,9 @@ RESPONSE_SPECS = {
     RET_REQUEST_DAILY_BUY: {0: "oa"},
     RET_REQUEST_DAILY_ACTIVE: {0: "oa"},
     RET_REQUEST_RETRIEVE_INFO: {0: "oa"},
+    RET_REQUEST_LEVEL_PACK: {0: "oa"},
     RET_LEVEL_REWARD: {0: "oa"},
+    GET_LEVEL_REWARD: {0: "oa", 1: "oa"},
     RET_REQUIRE_VIP_INFO: {0: "i", 1: "i"},
     RET_DOMIN_INFO: {0: "i"},
     SYNC_DANCE_STATE_INFO: {0: "oa"},

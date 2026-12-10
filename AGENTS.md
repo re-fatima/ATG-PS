@@ -11,6 +11,37 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-10, level-reward welfare flow)
+
+- **Welfare "earn at level" implemented end-to-end.** The panel is driven by
+  the `ret_level_reward(674)` push: an array of `level_reward` blobs
+  `{ID(string), state(int)}` (wire = `0:oa`). Bits 0..2 = the three line
+  rewards (TargetLevel1..3), bit 3 = the big reward.
+  `h_receive_level_reward(297)` grants from the REAL `LevelRewardData` /
+  `ShowRewardData` rows: per-line reward 700001/2/3 maps to XD/QJ/NQS ShowReward
+  (e.g. XD line0 = 1001 cash x20000 + 3001 mat x20 + 10003 chest x1); a paid
+  line (GetType3, PriceType3=2) deducts diamonds; the big reward requires
+  `state&7==7` + level>=TargetLevel and grants `RewardItem`(1003 diamonds) x
+  `RewardNum`. It then re-pushes `get_level_reward(675)`
+  (`{0: state map, 1: granted items}`). **The client has NO rpc response
+  handler for 297** — the server intentionally sends none; the 675 push closes
+  the wait box (`get_level_reward_handler.CloseBox()` +
+  `welfareData.SyncLevelReward` + `AddRewards`). State persists per character
+  in `progress.level_reward_<id>`.
+- **Obsolete `LevelPackageData` still honored.** v1.19 marks it 废弃了的数据表 but
+  the client still reads it: `request_level_pack(256)` →
+  `ret_request_level_pack(644)` (`level_pack` `{ID, state}` 0 locked / 1 at
+  target / 2 claimed, persisted in `progress`); `require_level_reward(262)`
+  claims it. Paid tiers recorded but not billed (obsolete table).
+- Protocol additions: `REQUEST_LEVEL_PACK=256`, `REQUIRE_LEVEL_REWARD=262`,
+  `REQ_LEVEL_REWARD=296`, `RECEIVE_LEVEL_REWARD=297`,
+  `RET_REQUEST_LEVEL_PACK=644`, `RET_LEVEL_REWARD=674`, plus `get_level_reward`
+  (675) as a server-initiative push reply shape `{0:oa,1:oa}`.
+- **Extraction**: `_build_level_package()` emits the 7 real LevelPackageData
+  rows into game_tables.json (ItemID1 = LvTarget reward e.g. 1003 x100,
+  PriceType3/PriceNum3 paid line).
+- Tests: `tests/test_level_reward.py` (7 tests); full suite **124 passed**.
+
 ## Latest changes (2026-12-10, equip enhance/inherit EXP curve)
 
 - **`equip_enhance(167)` implemented.** The reachable upgrade (强化, EnhanceUIRootLogic) flow:

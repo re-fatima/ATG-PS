@@ -702,6 +702,34 @@ class Database:
         )
         self._conn.commit()
 
+    # -- welfare state (level rewards / level packs) ----------------------
+    def _welfare_rewards(self, char_id: int, key: str) -> dict:
+        return dict(self.get_char_data(char_id).get(key) or {})
+
+    def get_level_rewards(self, char_id: int) -> dict:
+        """{reward ID: claimed-state bitset} for the earn-at-level panel."""
+        return self._welfare_rewards(char_id, "level_reward")
+
+    def set_level_reward_state(self, char_id: int, reward_id: str,
+                               state: int) -> None:
+        data = self.get_char_data(char_id)
+        rewards = dict(data.get("level_reward") or {})
+        rewards[str(reward_id)] = int(state)
+        data["level_reward"] = rewards
+        self.set_char_data(char_id, data)
+
+    def get_level_packs(self, char_id: int) -> dict:
+        """{pack ID: state (0 locked / 1 claimable / 2 claimed)}."""
+        return self._welfare_rewards(char_id, "level_pack")
+
+    def set_level_pack_state(self, char_id: int, pack_id: str,
+                             state: int) -> None:
+        data = self.get_char_data(char_id)
+        packs = dict(data.get("level_pack") or {})
+        packs[str(pack_id)] = int(state)
+        data["level_pack"] = packs
+        self.set_char_data(char_id, data)
+
     REFINE_PARTS = (1, 2, 3, 4)  # REFINE_PART: NECK/RING1/RING2/BELT
 
     def get_refine_levels(self, char_id: int) -> dict:

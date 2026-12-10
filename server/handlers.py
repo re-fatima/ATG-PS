@@ -203,7 +203,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_DAILY_BUY: self.h_info_burst,
             P.REQUEST_DAILY_ACTIVE: self.h_info_burst,
             P.REQUEST_RETRIEVE_INFO: self.h_info_burst,
-            P.REQ_LEVEL_REWARD: self.h_info_burst,
+            P.REQUEST_LEVEL_PACK: self.h_request_level_pack,
+            P.REQ_LEVEL_REWARD: self.h_req_level_reward,
+            P.RECEIVE_LEVEL_REWARD: self.h_receive_level_reward,
+            P.REQUIRE_LEVEL_REWARD: self.h_require_level_reward,
             P.REQUIRE_VIP_INFO: self.h_info_burst,
             P.REQUEST_DOMIN_INFO: self.h_info_burst,
             P.REQUEST_DANCE_STATE_INFO: self.h_info_burst,
@@ -229,6 +232,175 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     async def h_info_burst(self, s: Session, msg) -> None:
         s.respond(msg, {})
+
+    # ------------------------------------------------------------------
+    # welfare: level rewards (earn-at-level panel) + level packs
+    # ------------------------------------------------------------------
+    # The v235 client's LevelRewardRootLogic / LevelAnnounceRootLogic pull
+    # the earn-at-level panel from the ret_level_reward(674) push (a map of
+    # level_reward {ID, claimed-state bitset}; bits 0..2 = line rewards 1..3,
+    # bit 3 = the big reward). Claims arrive as receive_level_reward(297)
+    # {ID, index 0..3}; the server grants and re-pushes get_level_reward(675)
+    # with the updated map + the granted items.
+    def _level_reward_blobs(self, char_id: int) -> list:
+        states = self.server.db.get_level_rewards(char_id)
+        blobs = []
+        for r in GD.level_reward_rows():
+            rid = str(r.get("ID"))
+            state = int(states.get(rid, 0) or 0)
+            blobs.append(P._enc.encode_object({0: rid, 1: state}))
+        return blobs
+
+    def _push_level_rewards(self, s: Session, char_id: int) -> None:
+        s.push(P.RET_LEVEL_REWARD,
+               {0: sproto.encode_object_array(self._level_reward_blobs(
+                   char_id))})
+
+    def _level_pack_blobs(self, char_id: int) -> list:
+        db = self.server.db
+        row = db.get_character(char_id)
+        player_level = int(row["level"]) if row else 0
+        states = db.get_level_packs(char_id)
+        blobs = []
+        for r in GD.level_package_rows():
+            pid = str(r.get("ID"))
+            state = int(states.get(pid, 0) or 0)
+            lv = int((r.get("LvTarget") or "").strip() or 0)
+            # 0 locked below the target level, 1 claimable, 2 claimed
+            if state == 0 and player_level >= lv:
+                state = 1
+            if state != int(states.get(pid, 0) or 0):
+                db.set_level_pack_state(char_id, pid, state)   # persist
+            blobs.append(P._enc.encode_object({0: pid, 1: state}))
+        return blobs
+
+    def _push_level_packs(self, s: Session, char_id: int) -> None:
+        blobs = self._level_pack_blobs(char_id)
+        s.push(P.RET_REQUEST_LEVEL_PACK,
+               {0: sproto.encode_object_array(blobs)})
+
+    def _grant_reward_items(self, char_id: int, items: list) -> list:
+        """Grant [(item_id, count)] (currency items -> balances, others ->
+        backpack) and return the granted `item` blobs for a reward toast."""
+        db = self.server.db
+        granted = []
+        for item_id, count in items:
+            currency = GD.currency_item_currency(item_id)
+            if currency is not None:
+                db.add_currency(char_id, currency, count)
+            else:
+                db.add_item(char_id, item_id, count)
+            granted.append(P._enc.encode_object(
+                {0: str(item_id), 1: count}))
+        return granted
+
+    async def h_req_level_reward(self, s: Session, msg) -> None:
+        # Client fires this empty request when entering a scene / opening the
+        # welfare UI; the actual data rides the ret_level_reward push.
+        row = self._require_char(s)
+        if row is not None:
+            self._push_level_rewards(s, row["id"])
+        s.respond(msg, {})
+
+    async def h_request_level_pack(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is not None:
+            self._push_level_packs(s, row["id"])
+        s.respond(msg, {})
+
+    async def h_receive_level_reward(self, s: Session, msg) -> None:
+        """receive_level_reward (297): {ID, index} — claim level-reward line
+        (0..2) or the big reward (3) from the earn-at-level panel."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        reward_id = sproto.as_str(msg.body.get(0))
+        index = self._int(msg.body.get(1), -1)
+        r = GD.level_reward_row(reward_id)
+        if not r:
+            log.warning("%s level reward %r unknown", row["name"], reward_id)
+            return
+        if index not in (0, 1, 2, 3):
+            return
+        states = db.get_level_rewards(char_id)
+        state = int(states.get(str(reward_id), 0) or 0)
+        bit = 1 << index
+        prof = int(row["profession"])
+        show_key = {0: "XDShowReward", 1: "QJShowReward",
+                    2: "NQSShowReward"}.get(prof, "NQSShowReward")
+        if index == 3:
+            target = int((r.get("TargetLevel") or "").strip() or 0)
+            reward_item = (r.get("RewardItem") or "").strip()
+            num = int((r.get("RewardNum") or "").strip() or 0)
+            items = [(int(reward_item), num)] if reward_item.isdigit() else []
+        else:
+            target = int((r.get("TargetLevel%d" % (index + 1)) or "").strip()
+                         or 0)
+            items = GD.show_reward_items(
+                r.get("%s%d" % (show_key, index + 1), ""))
+        if state & bit:
+            return                               # already claimed
+        if int(row["level"]) < target:
+            return                               # level gate not reached
+        if index == 3 and state & 0x7 != 0x7:
+            return                               # all 3 lines must be claimed
+        # line rewards can cost a price (GetType==1: PriceType/PriceNum);
+        # the big reward is free once all lines are claimed.
+        if index != 3:
+            gettype = int((r.get("GetType%d" % (index + 1)) or "").strip()
+                          or 0)
+            pricetype = int((r.get("PriceType%d" % (index + 1)) or "")
+                            .strip() or 0)
+            pricenum = int((r.get("PriceNum%d" % (index + 1)) or "").strip()
+                           or 0)
+            if gettype == 1 and pricenum > 0:
+                currency = {0: economy.CURRENCY_GOLD,
+                            1: economy.CURRENCY_GOLD,
+                            2: economy.CURRENCY_DIAMOND}.get(
+                                pricetype, economy.CURRENCY_GOLD)
+                if db.get_currency(char_id, currency) < pricenum:
+                    return                        # not enough currency
+                db.add_currency(char_id, currency, -pricenum)
+        granted = self._grant_reward_items(char_id, items)
+        db.set_level_reward_state(char_id, str(reward_id), state | bit)
+        self._sync_backpack(s, char_id)
+        self._push_level_rewards(s, char_id)
+        s.push(P.GET_LEVEL_REWARD, {
+            0: sproto.encode_object_array(self._level_reward_blobs(char_id)),
+            1: sproto.encode_object_array(granted),
+        })
+        self._refresh_attr_push(s, char_id)
+        log.info("%s claimed level reward %s#%s (state %d -> %d, %d items)",
+                 row["name"], reward_id, index, state, state | bit,
+                 len(granted))
+
+    async def h_require_level_reward(self, s: Session, msg) -> None:
+        """require_level_reward (262): {ID} — claim a LevelPackageData pack
+        (state 1 -> granted -> state 2). The bundle marks LevelPackageData
+        obsolete, but keep the client's flow alive with the real row."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        pack_id = sproto.as_str(msg.body.get(0))
+        if not GD.level_package_row(pack_id):
+            log.warning("%s level pack %r unknown", row["name"], pack_id)
+            return
+        states = db.get_level_packs(char_id)
+        state = int(states.get(str(pack_id), 0) or 0)
+        if state != 1:
+            return                               # locked or already claimed
+        items = GD.level_package_items(pack_id)
+        self._grant_reward_items(char_id, items)
+        db.set_level_pack_state(char_id, str(pack_id), 2)
+        self._sync_backpack(s, char_id)
+        self._push_level_packs(s, char_id)
+        self._refresh_attr_push(s, char_id)
+        log.info("%s claimed level pack %s (%d items)", row["name"],
+                 pack_id, len(items))
 
     async def h_facebook_link(self, s: Session, msg) -> None:
         """facebook_link (5): bind a Facebook identity to the guest account.

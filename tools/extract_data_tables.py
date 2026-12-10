@@ -34,6 +34,7 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                "FunctionData", "MapInfoData", "CreateRoleData",
                # Milestone 8: progression / reward tables the server now uses
                "RefineData", "ShowRewardData", "LevelRewardData",
+               "LevelPackageData",
                "InvestData", "RetrieveData", "StrongerData",
                "MonthlyCardData", "SignInMonthData", "SignInWeekData",
                "LadderRewardData", "LadderDailyReward",
@@ -191,11 +192,59 @@ def _build_localization(tables: dict) -> dict:
     return out
 
 
+def _build_named_rows(tables: dict, name: str, header_idx: int = 2) -> list:
+    """Parse a table whose usable English header is at `header_idx`.
+
+    Some bundle tables carry their column names further down (the first rows
+    hold a Chinese label header plus the type row); `_parse_table` guesses
+    wrong for those. Returns list of row dicts keyed by the English names.
+    """
+    raw = tables.get(name, "")
+    if not raw:
+        return []
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    rows = [ln.split(",") for ln in lines]
+    if len(rows) <= header_idx:
+        return []
+    names = [n.strip() for n in rows[header_idx][1:]]
+    out = []
+    for r in rows[header_idx + 1:]:
+        if not r or all(c == "" for c in r):
+            continue
+        vals = r[1:]
+        if len(vals) < len(names):
+            vals = vals + [""] * (len(names) - len(vals))
+        d = {n: (vals[i] or "").strip() for i, n in enumerate(names) if n}
+        if d.get("ID"):
+            out.append(d)
+    return out
+
+
+def _build_level_package(tables: dict) -> list:
+    """LevelPackageData (v1.19 marks it 废弃了的数据表 = obsolete, but the
+    client still reads `request_level_pack(256)` / `require_level_reward(262)`
+    state off it). Header is at line index 2."""
+    return _build_named_rows(tables, "LevelPackageData", header_idx=2)
+
+
+def _build_level_reward(tables: dict) -> list:
+    """LevelRewardData groups the same Chinese column names three times (one
+    per reward index), so the generic `_parse_table` collapses them. Parse
+    with the English-name row (index 2) as the header instead."""
+    return _build_named_rows(tables, "LevelRewardData", header_idx=2)
+
+
 def _build_game_tables(tables: dict) -> dict:
     out = {}
     for name in GAME_TABLES:
         if name == "Localization":
             out["Localization"] = _build_localization(tables)
+            continue
+        if name == "LevelRewardData":
+            out[name] = _build_level_reward(tables)
+            continue
+        if name == "LevelPackageData":
+            out[name] = _build_level_package(tables)
             continue
         if name not in tables:
             continue

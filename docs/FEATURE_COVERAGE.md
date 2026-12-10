@@ -16,7 +16,9 @@ not implemented / no evidence.
 | Visitor registration | ✔ server | Fresh account per first-visit (one install = one save); `config.STABLE_VISITOR` opt-out |
 | Login / game-server handoff | ✔ server | `verfiy` returns `dataVersionCode=235`; gate→game hop via `update_game_server(7)` |
 | Character create/list/pick | ✔ server | Real `BaseLvData` per profession; picked char persists across the hop reconnect (`characters.current`) |
-| Level/exp | partial | Level-ups from missions/exp; no full upgrade-exp curve |
+| Level/exp | partial | Level-ups from missions/exp via `db.add_exp` (1000×level); no full upgrade-exp curve |
+| Level rewards (welfare) | ✔ server | `req_level_reward(296)`/`receive_level_reward(297)` from real `LevelRewardData`; per-character bitset state (line rewards + diamond big reward) persisted in `progress` |
+| Level packs (obsolete table) | ✔ server | `request_level_pack(256)`/`require_level_reward(262)` on real `LevelPackageData` (row marked obsolete in v1.19); claim-at-level + paid tiers recorded but not billed |
 | Daily missions, sign-in | ✔ server | `request_daily_mission`, mission progress persisted |
 
 ## World & combat

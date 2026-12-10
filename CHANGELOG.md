@@ -8,6 +8,40 @@ listed per commit.
 
 ## Milestone 8 — Client→server reconstruction, systems audit & asset integration
 
+### 2026-12-10 — Level-reward welfare flow (LevelRewardData / LevelPackageData)
+
+- **Welfare "earn at level" flow implemented.** The client opens the
+  `LevelRewardRootLogic` panel from the live `ret_level_reward(674)` push —
+  a map of `level_reward` blobs `{ID(string), state}` whose bits 0..2 are the
+  three line rewards (`TargetLevel1..3`) and bit 3 the big reward
+  (`RewardItem`/`RewardNum`; real row 1 = ItemData 1003 diamonds ×100).
+  `h_request_level_reward(296)` serves all real `LevelRewardData` rows with
+  the per-character persisted bitset; `h_receive_level_reward(297)` grants
+  the line/show rewards from the APK tables, deducts paid-line prices
+  (`PriceType3`), enforces level targets and the all-lines-unlocked rule for
+  the big reward, then re-pushes `get_level_reward(675)` (state map + granted
+  `item` list). The 675 push is what the client's `get_level_reward_handler`
+  uses to close the wait box and sync `welfareData`/`AddRewards` — the client
+  has **no rpc response handler for 297** (no reply sent, matching the real
+  server). State lives in `progress.level_reward_<id>` per character
+  (`db.get_level_rewards`/`set_level_reward_state`).
+- **Obsolete level-pack table still honored as a feature.** v1.19 marks
+  `LevelPackageData` "废弃了的数据表", but the client still reads it via
+  `request_level_pack(256)`/`require_level_reward(262)` and renders
+  `LevelRewardGetLogic`. The server serves all 7 rows (`ret_request_level_pack
+  (644)`, `level_pack` `{ID, state}`), unlocks a pack when the player hits its
+  `LvTarget` and records the claim in `progress`.
+- **Extraction re-run**: `tools/extract_data_tables.py` gained
+  `_build_level_package()` (real `LevelPackageData` rows → `server/data/
+  game_tables.json`) alongside the existing `LevelRewardData`/
+  `ShowRewardData` tables.
+- **Verification** — new `tests/test_level_reward.py` (7 tests): full
+  request→push→grant→persist→isolation cycle for line rewards, paid line
+  cost, big-reward gating + diamond grant, account isolation, and the pack
+  claim path. Full suite: **124 passed (~41 s)**; coverage audit regenerated
+  (`tools/audit_protocol_coverage.py`: handlers 147 / req specs 104 / resp
+  specs 129).
+
 ### 2026-12-09 — Milestone 8 completion
 
 - **Real ItemData integration** (`server/economy.py`): `ITEMS` rebuilt from
