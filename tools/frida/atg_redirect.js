@@ -31,8 +31,8 @@
 
 // public pinggy TCP endpoint that forwards to 13103 in this sandbox.
 // Re-run tools/publish_server.sh if the tunnel is re-created (endpoint changes).
-var TARGET_IP = '127.0.0.1';   // phone localhost -> ssh -R -> sandbox server
-var TARGET_PORT = 13103;
+var TARGET_IP = '185.28.119.48';  // pinggy ingress -> this sandbox:13103
+var TARGET_PORT = 40347;
 var LOGIN_PORT = 9777;     // hardcoded gate port in the client
 var LEGACY_GAME_PORT = 9555; // fallback game hop the old client would use
 var EXTRA_GAME_PORTS = [15589, 21059]; // ports the repack/dev client uses (Railway proxy)
