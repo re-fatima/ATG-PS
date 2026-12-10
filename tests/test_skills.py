@@ -19,7 +19,18 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import server  # noqa: F401  (pytest fixture)
-from tests.test_economy import login_and_pick
+from tests.test_economy import decode_object_array, login_and_pick
+
+
+def test_unset_persisted_pos_keeps_dev_bar():
+    """skills whose DB pos is the -1 'never dragged' sentinel must keep the
+    dev-canonical layout, not read as a move-to-book (the empty-bar bug)."""
+    sids = [301, 302, 303, 304, 30001]
+    pos = GD.build_skill_positions(
+        sids, persisted_pos={s: -1 for s in sids})
+    assert pos[301] == (0, 0) and pos[302] == (0, 0)
+    assert pos[304] == (3, 1)               # dodge on the S button
+    assert pos[30001][0] == 4               # weapon signature on bar slot 1
 
 
 def test_weapon_skill_mapping():
@@ -33,12 +44,128 @@ def test_weapon_skill_mapping():
 
 
 def test_skill_info_index_pos():
-    # base profession group: X1/X2/X3 attacks -> indexes 4/5/6, X4 dodge -> 3
+    # dev-canonical layout (captured v235 character.skills): combo attacks
+    # never occupy a bar slot (index 0) so the bar shows locked slots until a
+    # real skill exists; the dodge sits on bar slot 0 (index 3).
     spec = {0: "s", 1: "i", 2: "i", 4: "i"}
-    assert sproto.decode_typed(P.encode_skill_info(101, 3), spec)[2] == 4
-    assert sproto.decode_typed(P.encode_skill_info(102, 3), spec)[2] == 5
-    assert sproto.decode_typed(P.encode_skill_info(103, 3), spec)[2] == 6
+    assert sproto.decode_typed(P.encode_skill_info(101, 3), spec)[2] == 0
+    assert sproto.decode_typed(P.encode_skill_info(102, 3), spec)[2] == 0
+    assert sproto.decode_typed(P.encode_skill_info(103, 3), spec)[2] == 0
     assert sproto.decode_typed(P.encode_skill_info(104, 1), spec)[2] == 3
+
+
+def test_build_skill_positions_matches_dev_template():
+    # The captured dev blob had: 301/302/303 index 0, 304 (dodge) index 3,
+    # 30001 (weapon skill) index 4/indexPos2 5.
+    pos = GD.build_skill_positions([301, 302, 303, 304, 30001])
+    assert pos[301] == (0, 0)
+    assert pos[302] == (0, 0)
+    assert pos[303] == (0, 0)
+    assert pos[304] == (3, 1)
+    assert pos[30001][0] == 4 and pos[30001][1] == 5
+    # persisted drags (change_skill_position) override the default slot
+    pos2 = GD.build_skill_positions([301, 302, 303, 304, 30001],
+                                    persisted_pos={30001: 6})
+    assert pos2[30001] == (6, 5)
+    # unassigned (removed) stays off the bar
+    pos3 = GD.build_skill_positions([301, 302, 303, 304, 30001],
+                                    persisted_pos={30001: 10})
+    assert pos3[30001][0] == 10
+
+
+@pytest.mark.asyncio
+async def test_change_skill_position_persists(server):
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PosBear")
+    await c.drain(0.4)
+    # the starting weapon skill is learned at creation; drag it to slot 3.
+    # drop the world-entry pushes (which carry the pre-change skill sync) so
+    # the push we assert below is the one sent AFTER the position change.
+    c.pushes.clear()
+    ws = GD.weapon_skill_id(srv.db.get_equipped(char_id, 0))
+    resp = await c.rpc(P.CHANGE_SKILL_POSITION, {0: ws, 1: 6})
+    assert resp.body[0] == 0
+    assert srv.db.get_skill(char_id, int(ws))["pos"] == 6
+    # the persisted position shows up in a fresh skill sync
+    frame = await c.next_push(P.SYNC_SKILL_INFO, 2.0)
+    infos = {sproto.decode_typed(sproto.as_bytes(b), {0: "s", 2: "i"})[0]: b
+             for b in decode_object_array(frame.body[0])}
+    assert sproto.decode_typed(sproto.as_bytes(infos[ws]),
+                               {0: "s", 2: "i"})[2] == 6
+    resp = await c.rpc(P.CHANGE_SKILL_POSITION, {0: ws, 1: 10})  # remove
+    assert srv.db.get_skill(char_id, int(ws))["pos"] == 10
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_change_skill_index_persists(server):
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PlanBear")
+    await c.drain(0.4)
+    resp = await c.rpc(P.CHANGE_SKILL_INDEX, {0: 1})
+    assert resp.body[0] == 0
+    data = srv.db.get_char_data(char_id)
+    assert int(data.get("skill_index", 0)) == 1
+    await c.close()
+
+
+def test_spawn_blob_skill_positions():
+    """main_player_create encodes the same positions build_skill_positions
+    computes, so the spawn blob and the skill sync cannot disagree."""
+    import tempfile
+    from server import world as W
+    from server.db import Database
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Database(path=os.path.join(tmp, "t.db"))
+        account_id, _key = db.create_account()
+        char = db.create_character(account_id, "Tester", sex=0, profession=2)
+        cid = int(char["id"])
+        for sid in [301, 302, 303, 304, 30001]:
+            db.learn_skill(cid, sid)
+        db.set_skill_pos(cid, 30001, 6)
+        rows = db.list_skills(cid)
+        pos = GD.build_skill_positions(
+            [r["skill_id"] for r in rows],
+            persisted_pos={r["skill_id"]: r["pos"] for r in rows})
+        skills = [(r["skill_id"], r["level"]) for r in rows]
+        wp = W.WorldPlayer(None, cid, "Tester", 1, 0, 2)
+        blob = W.encode_main_player_create(wp, skills=skills,
+                                           skill_positions=pos)
+        outer = sproto.Decoder(blob)
+        assert outer.next_tag() == 0
+        character = sproto.Decoder(outer.read_raw())  # the character object
+        fields = {}
+        while True:
+            t = character.next_tag()
+            if t is None:
+                break
+            fields[t] = character.value if character.value >= 0 \
+                else character.read_raw()
+        infos = [sproto.decode_typed(sproto.as_bytes(b), {0: "s", 2: "i", 4: "i"})
+                 for b in W._split_object_array(fields[8])]
+        assert {i[0]: (i[2], i[4]) for i in infos} == {
+            str(k): tuple(v) for k, v in pos.items()}
+        db.close()
+
+
+@pytest.mark.asyncio
+async def test_pre_fix_character_heals_missing_weapon_skill(server):
+    """A character created before weapon-skill learning existed must heal the
+    gap on world entry (the skill bar stays empty otherwise for old saves)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "HealBear")
+    await c.drain(0.4)
+    ws = int(GD.weapon_skill_id(srv.db.get_equipped(char_id, 0)))
+    # simulate a pre-fix save: the weapon skill was never learned
+    srv.db._conn.execute(
+        "DELETE FROM skills WHERE char_id=? AND skill_id=?", (char_id, ws))
+    srv.db._conn.commit()
+    assert srv.db.get_skill(char_id, ws) is None
+    # world entry (spawn blob build) is the heal site
+    srv.handlers._ensure_weapon_skill_learned(char_id, equipped:=srv.db.get_equipped(char_id, 0))
+    row = srv.db.get_skill(char_id, int(GD.weapon_skill_id(equipped)))
+    assert row is not None and row["level"] == 1
+    await c.close()
 
 
 @pytest.mark.asyncio

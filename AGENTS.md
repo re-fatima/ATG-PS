@@ -11,8 +11,31 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
-## Latest changes (2026-12-10, M8 wire fixes + weapon skills)
+## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
+- **Skill bar matches the dev template exactly (bar fixed).** The v235
+  captures show `character.skills` field 8 with FIVE entries:
+  `301/302/303` combo attacks at `indexPos 0` (they never occupy a bar slot —
+  the big button is the combo chain driven by `SkillData.NextSkill`; index 0 is
+  also below the skill-book threshold so innate combos never clutter
+  Chara/Skills), `304` dodge at `indexPos 3`/`indexPos2 1` (the "S" button),
+  and `30001` weapon signature at `indexPos 4`/`indexPos2 5` (bar slot 1).
+  `GD.build_skill_positions(ids, persisted_pos)` replicates that layout and
+  `handlers._sync_skills`/spawn-blob use it, so the bar is populated and no
+  combo entries leak into the book.
+- **DB `pos` sentinel is `-1`, not `10`.** v0 stored DEFAULT 10 for "never
+  dragged", which read as a deliberate move-to-book and EMPTIED every fresh
+  bar (the user's empty-bar bug). `learn_skill` now inserts `pos=-1` and
+  `build_skill_positions` ignores `p < 0`, keeping the dev layout until the
+  user actually drags. Drags via `CHANGE_SKILL_POSITION` (192) persist real
+  slots 4-9 / pool 10; `CHANGE_SKILL_INDEX` (316) persists `skill_index`.
+- **Weapon signature skill is LEARNED.** `h_character_create` learns
+  `GD.weapon_skill_id(starting weapon)` and `_push_main_player_create`
+  backfills pre-fix saves (`_ensure_weapon_skill_learned`) — the client only
+  shows a weapon's skill on its item panel from random attrs, but the bar/book
+  reads CHARACTER skill_info entries, so unlearned weapon skills stayed
+  invisible. `SYNC_SKILL_INFO`=540, `CHANGE_SKILL_POSITION`=192,
+  `CHANGE_SKILL_INDEX`=316, `SKILL_LEVEL_UP`=130 (+gold cost) implemented.
 - **Weapon skills now display.** `random_attri.skillId` (field 4) was always
   empty, so the item-info panel (`ItemInfoSubRootLogicNew.ShowOtherEquipInfo`)
   filtered every entry out and a weapon read as "not holding a skill".
@@ -22,11 +45,6 @@ quickstart, then read this file for the full protocol/RE notes.
   (starting gear + appraise), keeping the rolled stat attributes too. The
   skill entry uses `quality=99` (> len(qrows)) so it never inflates
   `_appraised_quality`; armor keeps plain attributes.
-- **Skill bar indexes sent.** `encode_skill_info` now emits indexPos (2) /
-  indexPos2 (4) via `GD.skill_index_pos`: dodge=3, the three attacks=4/5/6 —
-  exactly what `ObjMainPlayer.UpdateSkillIdList` needs to fill slots 0-3, and
-  `GetPlayerSkillLevelByPos(index+4)` matches the weapon's skill entry at
-  index 0 to the player's first attack.
 - **Chat history + offline mail.** `chat_messages` table; `h_chat` routes by
   chattype (5 private→live+offline queue, 4 guild→members, 0/2 global,
   else local map) with stateless sender payloads (comb_value via
@@ -350,8 +368,9 @@ Notes:
   `_close_after(s, 1.5)` after the world-entry pushes. Leaving the gate open =
   loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
   lands on the game connection, which logs in and `map_ready`s in ~1 s.
-- **Public endpoint (current, 2026-12-09 M8 live session)**: pinggy tunnel
-  **45.58.52.205:44167** → 127.0.0.1:13103 (`tcp://wqcbt-34-10-175-217.run.pinggy-free.link:44167`).
+- **Public endpoint (current, 2026-12-10 skill-bar session)**: pinggy tunnel
+  **104.128.228.141:33501** → 127.0.0.1:13103 (fresh server running with the
+  dev-canonical skill bar; `tools/frida/atg_redirect.js` points at it).
   Caveat: `free.pinggy.io` DNS is unstable — the resolver sometimes returns an
   unreachable IP (e.g. 172.235.48.89 times out). Connect ssh to a REACHABLE
   ingress IP directly (`ssh ... tcp@<ip>`) and read the `tcp://…` line from

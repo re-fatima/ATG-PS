@@ -99,6 +99,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.RELIFE_PLAYER: self.h_relife_player,
             P.SYNC_SKILL_INFO: self.h_sync_skill_info,
             P.SKILL_LEVEL_UP: self.h_skill_level_up,
+            P.CHANGE_SKILL_POSITION: self.h_change_skill_position,
+            P.CHANGE_SKILL_INDEX: self.h_change_skill_index,
             # guilds
             P.GUILD_CREATE: self.h_guild_create,
             P.GUILD_JOIN: self.h_guild_join,
@@ -404,6 +406,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         gear, attrs = self._seed_starting_gear(row["id"], profession, start_level)
         for skill_id in economy.PROFESSIONS[profession]["skills"]:
             self.server.db.learn_skill(row["id"], skill_id)
+        # learn the starting weapon's signature skill so it appears in
+        # Chara/Skills (and the bar slot 1) — the client's item panel shows it
+        # on the weapon, but only learn_skill'd entries show in the skill book.
+        weapon_id = next((iid for _slot, (iid, _q) in gear.items()
+                          if _slot == 0), None)
+        if weapon_id:
+            ws = GD.weapon_skill_id(weapon_id)
+            if ws:
+                self.server.db.learn_skill(row["id"], int(ws))
         power, hp = W.compute_power(
             start_level, [(s, iid, q) for s, (iid, q) in gear.items()],
             profession=profession, attrs=attrs)
@@ -447,26 +458,35 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         1007: 0.7,     # RES
     }
 
-    def _roll_random_attrs(self, level: int) -> list:
+    def _roll_random_attrs(self, level: int, item_class: int = 1) -> list:
         """Roll an equipment piece's random attributes (the server is
         authoritative; the client only reveals them on appraise).
 
         Attributes are rolled FIRST; the item's quality tier is then derived
         from their combined AttInitialScore (GameItem.GetQualityByScore), so
         quality always reflects the attributes rather than being an unrelated
-        die roll. Higher attribute tiers give larger values, so a higher-tier
-        piece also has a larger quality and stronger base stats via the
-        QualityData modulus.
+        die roll. The attribute quality tier is centred on the item's Class
+        (EquipData.Class, 1..8): a class-1 piece lands on white/green tiers
+        while a class-7+ piece lands on purple/orange/red tiers, making its
+        values and its colour match its star tier instead of recycling the
+        class-1 roll the way the old flat distribution did.
         """
+        cls = min(8, max(1, int(item_class)))
         n = random.choice([2, 2, 3, 3, 4])
         ids = random.sample(sorted(self._RANDOM_ATTR_FACTORS),
                             k=min(n, len(self._RANDOM_ATTR_FACTORS)))
+        lo = max(0, cls - 3)
+        hi = min(5, cls + 1)
+        boost = 0.12 + 0.05 * cls
         entries = []
         for idx, attid in enumerate(ids):
-            tier = min(5, int(random.triangular(0, 5, 1.3)))
+            tier = random.randint(lo, hi)
+            if tier < hi and random.random() < boost:
+                tier += 1
             factor = self._RANDOM_ATTR_FACTORS[attid]
+            class_scale = 0.7 + 0.4 * (cls - 1) / 7.0
             value = max(1, int(level * factor * (0.5 + 0.3 * tier)
-                              * random.uniform(0.9, 1.1)))
+                              * class_scale * random.uniform(0.9, 1.1)))
             entries.append({"index": idx, "id": attid, "value": value,
                             "quality": tier})
         return entries
@@ -511,7 +531,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             item_id = base + slot + 1   # +1 weapon, +2..+6 head..necklace
             if item_id not in economy.ITEMS:
                 continue
-            random_attri = self._roll_random_attrs(level)
+            random_attri = self._roll_random_attrs(level, item_class=tier)
             if slot == 0:
                 random_attri = self._ensure_weapon_skill(item_id, random_attri)
             quality = GD._appraised_quality(item_id, random_attri)
@@ -550,6 +570,17 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # the loading screen (the client does not reconnect in this path).
         self._begin_world_entry(s, row)
 
+    def _ensure_weapon_skill_learned(self, char_id: int, weapon_item_id: int) -> None:
+        """Learn the equipped weapon's signature skill if it is missing.
+
+        The client shows a weapon's skill in its item panel (random attrs),
+        but the skill bar/book only lists CHARACTER skill_info entries, so a
+        weapon skill that was never learn_skill'd stays invisible (empty bar).
+        """
+        ws = GD.weapon_skill_id(weapon_item_id)
+        if ws and not self.server.db.get_skill(char_id, int(ws)):
+            self.server.db.learn_skill(char_id, int(ws))
+
     def _push_main_player_create(self, s: Session, wp) -> None:
         # encode_main_player_create returns the complete main_player_create
         # .request body ({0: character, 1: movement}). Push it verbatim:
@@ -557,8 +588,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # object as `character` (reading the blob length as an int size ->
         # "read invalid integer size"), so the player never spawned and the
         # loading bar parked at the 0.9 cap.
-        skills = [(r["skill_id"], r["level"])
-                  for r in self.server.db.list_skills(wp.char_id)]
+        # The weapon's signature skill must be in the learned set or the bar
+        # stays empty; heal pre-fix characters that predate weapon-skill
+        # learning at creation.
+        equipped_weapon = self.server.db.get_equipped(wp.char_id, 0)
+        if equipped_weapon:
+            self._ensure_weapon_skill_learned(wp.char_id, equipped_weapon)
+        skill_rows = self.server.db.list_skills(wp.char_id)
+        skills = [(r["skill_id"], r["level"]) for r in skill_rows]
         equip = self.server.db.list_equipped_quality(wp.char_id)
         attr_map = self.server.db.list_item_attrs(wp.char_id)
         refine = self.server.db.get_refine_levels(wp.char_id)
@@ -571,10 +608,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         done = bool(self.server.db.get_progress(wp.char_id, "download_done"))
         gm = self.server.db.get_guild_by_member(wp.char_id)
         guild_id = gm["id"] if gm else 0
+        # persisted bar-slot assignments (change_skill_position) override the
+        # dev-default layout; the spawn blob and the skill sync must agree.
+        skill_pos = GD.build_skill_positions(
+            [r["skill_id"] for r in skill_rows],
+            persisted_pos={r["skill_id"]: r["pos"] for r in skill_rows})
         s.push_raw(P.MAIN_PLAYER_CREATE, W.encode_main_player_create(
             wp, skills=skills, equip=equip, equip_attrs=attr_map,
             power=power, hp=hp, download=2 if done else 0,
-            refine=refine, guild_id=guild_id))
+            refine=refine, guild_id=guild_id, skill_positions=skill_pos,
+            skill_index=int(data.get("skill_index", 0) or 0)))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
         # sync the character's real hp/max_hp/level right after spawn, plus
         # the weapon item id so the in-world character shows the equipped gun
@@ -1417,7 +1460,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
         ra = attr.get("random_attri")
         if not ra:
-            ra = self._roll_random_attrs(row["level"])
+            ra = self._roll_random_attrs(row["level"],
+                                         item_class=idef.get("tier", 1))
         ra = self._ensure_weapon_skill(item_id, ra)
         quality = GD._appraised_quality(item_id, ra)
         attr["quality"] = quality
@@ -1878,8 +1922,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # of skill_info blobs whose string skillId becomes the dict key.
         # Elements must be skill_info objects (string skillId!) or the client
         # throws "invalid pos" inside read_string and drops the push.
+        # indexPos/indexPos2 replicate the dev template (combo attacks off the
+        # bar, dodge on slot 0, weapon skill on slot 1; persisted drags win).
         rows = self.server.db.list_skills(char_id)
-        blobs = [P.encode_skill_info(r["skill_id"], r["level"]) for r in rows]
+        pos = GD.build_skill_positions(
+            [r["skill_id"] for r in rows],
+            persisted_pos={r["skill_id"]: r["pos"] for r in rows})
+        blobs = [P.encode_skill_info(
+            r["skill_id"], r["level"], index_pos=pos[r["skill_id"]][0],
+            index_pos2=pos[r["skill_id"]][1]) for r in rows]
         s.push(P.SYNC_SKILL_INFO, {0: sproto.encode_object_array(blobs)})
 
     async def h_skill_use(self, s: Session, msg) -> None:
@@ -2031,6 +2082,40 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.learn_skill(char_id, skill_id)
         s.respond(msg, {0: 0})
         self._sync_skills(s, char_id)
+
+    async def h_change_skill_position(self, s: Session, msg) -> None:
+        """Persist a skill's bar slot (change_skill_position tag 192).
+
+        ObjMainPlayer.ChangeSkillPosition/RemoveSkillPosition send
+        {skillId(0) string, indexPos(1) int} whenever the player drags a
+        skill onto/off a bar slot; indexPos 10 = unassigned, 4..9 = a slot.
+        The client applies the change locally immediately, so this only
+        records the assignment for the next spawn/sync (the skill_info blobs
+        encode the persisted slot).
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        skill_id = self._int(msg.body.get(0), 0)
+        pos = int(msg.body.get(1, 10))
+        self.server.db.set_skill_pos(row["id"], skill_id, pos)
+        s.respond(msg, {0: 0})
+        self._sync_skills(s, row["id"])
+
+    async def h_change_skill_index(self, s: Session, msg) -> None:
+        """Persist the selected skill plan (change_skill_index tag 316).
+
+        The client flips PlayerData.SkillIndex (0/1) when the player toggles
+        plan 1/2 and reports it here; it is stored so the plan survives a
+        reconnect.
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        self.server.db.set_char_data(row["id"], {"skill_index": int(msg.body.get(0, 0))})
+        s.respond(msg, {0: 0})
 
     # ------------------------------------------------------------------
     # guilds

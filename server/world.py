@@ -566,7 +566,9 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
                         skills=None, download: int = None,
                         refine: dict = None,
                         guild_id: int = 0, guild_job: int = 0,
-                        guild_name: str = "") -> bytes:
+                        guild_name: str = "",
+                        skill_positions: dict = None,
+                        skill_index: int = 0) -> bytes:
     """v235 `my_player` blob from the captured working-server template.
 
     The client's ObjInitPlayerData.InitData dereferences general/visual/
@@ -626,8 +628,16 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
             upd[3] = power
         fields[2] = patch_sub(fields[2], upd)                    # attribute_other
     if skills is not None:
-        fields[8] = sproto.encode_object_array(                  # skills map
-            [P.encode_skill_info(sid, lvl) for sid, lvl in skills])
+        if skill_positions:
+            blobs = [P.encode_skill_info(
+                sid, lvl, index_pos=skill_positions[int(sid)][0],
+                index_pos2=skill_positions[int(sid)][1])
+                for sid, lvl in skills]
+        else:
+            blobs = [P.encode_skill_info(sid, lvl) for sid, lvl in skills]
+        fields[8] = sproto.encode_object_array(blobs)            # skills map
+    if skill_index:
+        fields[16] = int(skill_index)   # selected skill plan (1 or 2)
     if equip is not None:
         fields[9] = _patch_template_equip(fields[9], equip, equip_attrs or {})
     # attribute_other refine fields (9..12 part levels, 13 total) and guild
@@ -655,7 +665,9 @@ def encode_main_player_create(player: WorldPlayer,
                               equip_attrs: dict = None,
                               refine: dict = None,
                               guild_id: int = 0, guild_job: int = 0,
-                              guild_name: str = "") -> bytes:
+                              guild_name: str = "",
+                              skill_positions: dict = None,
+                              skill_index: int = 0) -> bytes:
     """main_player_create.request {character(0), movement(1)}.
 
     character is a full SprotoType.character blob. A partial one crashes the
@@ -671,6 +683,8 @@ def encode_main_player_create(player: WorldPlayer,
                                equip=equip, equip_attrs=equip_attrs,
                                skills=skills, download=download,
                                refine=refine, guild_id=guild_id,
-                               guild_job=guild_job, guild_name=guild_name),
+                               guild_job=guild_job, guild_name=guild_name,
+                               skill_positions=skill_positions,
+                               skill_index=skill_index),
         1: movement,
     })

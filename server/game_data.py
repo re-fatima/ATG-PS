@@ -635,21 +635,52 @@ def weapon_skill_id(weapon_id: int) -> str:
     return str(group[min(tier - 1, len(group) - 1)])
 
 
-def skill_index_pos(skill_id) -> tuple:
-    """(indexPos, indexPos2) for a base-profession skill (skill bar slots).
+# The three base combo attacks (X1/X2/X3) per profession.
+_COMBO_SKILLS = {101, 102, 103, 201, 202, 203, 301, 302, 303}
+# The profession dodge/roll skill (X4).
+_DODGE_SKILLS = {104, 204, 304}
 
-    ObjMainPlayer.UpdateSkillIdList maps: index 3 = combo/dodge (slot 0),
-    indexes 4/5/6 = the three attack slots (SkillIndex 0), 7/8/9 = the
-    alt/weapon set (SkillIndex 1). The profession group is X1/X2/X3 attacks +
-    X4 dodge, so the id's last digit picks the slot; other skills stay 0.
+
+def build_skill_positions(skill_ids, persisted_pos=None) -> dict:
+    """Map skill ids to (indexPos, indexPos2) for the skill bar/book.
+
+    Values replicate the captured v235 dev template's `character.skills`
+    (field 8): the three combo attacks X1/X2/X3 get indexPos 0 (they never
+    occupy a bar slot — the big attack button is the combo chain driven by
+    SkillData.NextSkill, not a bar slot; indexPos 0 is also below the
+    skill-book threshold so innate combo skills never clutter Chara/Skills),
+    the dodge X4 gets indexPos 3 (bar slot 0, the "S" button) and a learned
+    weapon signature skill gets indexPos 4 (bar slot 1).
+
+    ObjMainPlayer.UpdateSkillIdList: index 3 -> bar slot 0, 4..6 -> slots
+    1..3, 7..9 -> plan-2 slots, everything else is off the bar.
+    SkillInfoRootLogic.ResetBtn: index > 3 -> skill-book row (indexPos2 - 5);
+    index == 0 -> Chara/Skills use-slot 0. indexPos2 also orders
+    CharacterSkillData (first entry starts the combo).
     """
-    sid = int(skill_id)
-    last = sid % 10
-    if last == 4:               # roll / sidestep / backroll
-        return 3, 3
-    if last in (1, 2, 3):       # the three combo attacks
-        return 3 + last, 3 + last
-    return 0, 0
+    out = {}
+    book_row = 5
+    for raw in skill_ids:
+        sid = int(raw)
+        if sid in _DODGE_SKILLS:
+            out[sid] = (3, 1)
+        elif sid in _COMBO_SKILLS:
+            out[sid] = (0, 0)
+        else:
+            # weapon signature skill: default bar slot 1, book row 0
+            out[sid] = (4, book_row)
+            book_row += 1
+    if persisted_pos:
+        for sid, pos in persisted_pos.items():
+            s = int(sid)
+            if s not in out:
+                continue
+            p = int(pos)
+            if p in (4, 5, 6, 7, 8, 9):
+                out[s] = (p, out[s][1])     # dragged onto a bar slot
+            elif p == 10:
+                out[s] = (10, out[s][1])    # removed from the bar (client's sentinel)
+    return out
 
 # --- guild battle (real GuildBattleData row 1501) ----------------------------
 # map 1501, 10 entries per guild, 1800s survival duration, weekly schedule:

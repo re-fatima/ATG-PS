@@ -45,7 +45,11 @@ async def test_profession_grants_class_weapon_and_skills(server):
         assert iid in economy.ITEMS
         assert 20000 < iid < 30000
     skills = [r["skill_id"] for r in srv.db.list_skills(char_id)]
-    assert skills == game_data.PROFESSIONS[1]["skills"]
+    expect = list(game_data.PROFESSIONS[1]["skills"])
+    expect.append(int(game_data.weapon_skill_id(equipped)))  # growing weapon skill
+    assert skills == sorted(expect)
+    # the starting weapon's signature skill is learned, whatever its tier
+    assert srv.db.get_skill(char_id, int(game_data.weapon_skill_id(equipped)))
     await c.close()
 
 

@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS skills (
     char_id     INTEGER NOT NULL REFERENCES characters(id),
     skill_id    INTEGER NOT NULL,
     level       INTEGER NOT NULL DEFAULT 1,
+    pos         INTEGER NOT NULL DEFAULT -1,
     UNIQUE(char_id, skill_id)
 );
 
@@ -240,6 +241,18 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE item_attrs ADD COLUMN parm TEXT"
                 " NOT NULL DEFAULT '[0,0,0,0,0,1,0,0]'")
+        if "pos" not in {r["name"] for r in self._conn.execute(
+                "PRAGMA table_info(skills)")}:
+            self._conn.execute(
+                "ALTER TABLE skills ADD COLUMN pos INTEGER NOT NULL DEFAULT -1")
+        # v1: skill-bar positions. v0 stored DEFAULT 10 for "never dragged",
+        # which build_skill_positions read as a deliberate move-to-book and
+        # emptied every fresh bar; -1 is now the unset sentinel (see
+        # build_skill_positions). Converted once so real pool drags (pos 10)
+        # survive future restarts.
+        if self._conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+            self._conn.execute("UPDATE skills SET pos = -1 WHERE pos = 10")
+            self._conn.execute("PRAGMA user_version = 1")
         # migrate legacy rows saved with map_id '1' — that id is the client's
         # LoadingScene placeholder and hangs the world-entry loader
         self._conn.execute(
@@ -941,26 +954,37 @@ class Database:
     # -- skills ---------------------------------------------------------------
     def list_skills(self, char_id: int):
         return self._conn.execute(
-            "SELECT skill_id, level FROM skills WHERE char_id = ?"
+            "SELECT skill_id, level, pos FROM skills WHERE char_id = ?"
             " ORDER BY skill_id", (char_id,),
         ).fetchall()
 
     def get_skill(self, char_id: int, skill_id: int):
         return self._conn.execute(
-            "SELECT level FROM skills WHERE char_id = ? AND skill_id = ?",
+            "SELECT level, pos FROM skills WHERE char_id = ? AND skill_id = ?",
             (char_id, skill_id),
         ).fetchone()
 
     def learn_skill(self, char_id: int, skill_id: int) -> int:
         row = self.get_skill(char_id, skill_id)
         level = (row["level"] if row else 0) + 1
+        # pos is the -1 "never dragged" sentinel on fresh inserts even when the
+        # column predates the sentinel (older columns default it to 10).
         self._conn.execute(
-            "INSERT INTO skills (char_id, skill_id, level) VALUES (?, ?, ?)"
+            "INSERT INTO skills (char_id, skill_id, level, pos)"
+            " VALUES (?, ?, ?, -1)"
             " ON CONFLICT(char_id, skill_id) DO UPDATE SET level = ?",
             (char_id, skill_id, level, level),
         )
         self._conn.commit()
         return level
+
+    def set_skill_pos(self, char_id: int, skill_id: int, pos: int) -> None:
+        """Persist the skill's bar slot (indexPos) chosen by the client."""
+        self._conn.execute(
+            "UPDATE skills SET pos = ? WHERE char_id = ? AND skill_id = ?",
+            (int(pos), char_id, int(skill_id)),
+        )
+        self._conn.commit()
 
     # -- pvp ladder -------------------------------------------------------------
     def append_pvp_history(self, char_id: int, blob: bytes) -> None:

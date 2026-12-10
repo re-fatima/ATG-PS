@@ -118,6 +118,8 @@ DROP_ITEM_INFO = 527
 NOTICE_RELIFE_PLAYER = 618
 SYNC_SKILL_INFO = 540
 SKILL_LEVEL_UP = 130
+CHANGE_SKILL_POSITION = 192
+CHANGE_SKILL_INDEX = 316
 SYNC_COMMON_DATA = 614
 
 # --- guilds ----------------------------------------------------------------
@@ -401,6 +403,8 @@ TAG_NAMES = {
     NOTICE_RELIFE_PLAYER: "notice_relife_player",
     SYNC_SKILL_INFO: "sync_skill_info",
     SKILL_LEVEL_UP: "skill_level_up",
+    CHANGE_SKILL_POSITION: "change_skill_position",
+    CHANGE_SKILL_INDEX: "change_skill_index",
     SYNC_COMMON_DATA: "sync_common_data",
     GUILD_CREATE: "guild_create",
     GUILD_JOIN: "guild_join",
@@ -718,6 +722,11 @@ REQUEST_SPECS = {
     RELIFE_PLAYER: {0: "b"},              # isInplace(bool)
     # client acks the skill_info push with sync_skill_info.response {isLevelUp}
     SYNC_SKILL_INFO: {0: "b"},
+    # change_skill_position.request {skillId(0) string, indexPos(1) int} —
+    # sent when the player drags a skill onto/off the bar
+    CHANGE_SKILL_POSITION: {0: "s", 1: "i"},
+    # change_skill_index.request {index(0) int} — plan 1 vs plan 2
+    CHANGE_SKILL_INDEX: {0: "i"},
     # guilds (provisional)
     GUILD_CREATE: {0: "s", 1: "i", 2: "s", 3: "i"},  # name, icon, notice, cost
     GUILD_JOIN: {0: "i"},                          # guild id
@@ -840,6 +849,8 @@ RESPONSE_SPECS = {
     # sync_skill_info: the client reads tag 0 as map<string, skill_info> —
     # an OBJECT ARRAY of skill_info blobs (key taken from v.skillId)
     SYNC_SKILL_INFO: {0: "oa"},
+    CHANGE_SKILL_POSITION: {0: "i"},
+    CHANGE_SKILL_INDEX: {0: "i"},
     SHOW_DAMAGE_BOARD: {0: "oa"},  # damges: object array of acceptdamge
     DROP_ITEM_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "o", 7: "i"},
     AOI_UPDATE_ATTRIBUTE: {0: "o"},  # character_aoi_attribute blob
@@ -1348,12 +1359,12 @@ def encode_skill_info(skill_id: int, level: int, index_pos: int = None,
     Fields: 0 skillId (STRING — an int breaks read_string and dies with
     "Exception: invalid pos"), 1 skillLevel, 2 indexPos, 3 unlockLevel,
     4 indexPos2, 5 disable. indexPos/indexPos2 place the skill in the bar
-    (ObjMainPlayer.UpdateSkillIdList): 3 = combo/dodge, 4-6 = attack slots,
-    7-9 = the alternate/weapon set. Defaults follow the base profession group
-    via GD.skill_index_pos.
+    (ObjMainPlayer.UpdateSkillIdList): 3 = dodge (bar slot 0), 4-6 = attack
+    slots, 7-9 = the alternate/weapon set. Defaults follow the v235 dev
+    template via GD.build_skill_positions.
     """
     if index_pos is None or index_pos2 is None:
-        pos, pos2 = GD.skill_index_pos(skill_id)
+        pos, pos2 = GD.build_skill_positions([int(skill_id)]).get(int(skill_id), (0, 0))
         index_pos = pos if index_pos is None else index_pos
         index_pos2 = pos2 if index_pos2 is None else index_pos2
     obj = {0: str(skill_id), 1: int(level),
