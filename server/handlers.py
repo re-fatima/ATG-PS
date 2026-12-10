@@ -553,9 +553,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # the weapon item id so the in-world character shows the equipped gun
         gold = self.server.db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
         weapon_id = next((iid for s, iid, _q in equip if s == 0), None)
-        s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
+        s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             wp.char_id, hp, 0, wp.level, hp, gold, 0, power, weapon_id,
-            W._equip_visual_parts(equip, wp.profession))})
+            W._equip_visual_parts(equip, wp.profession)))
         # sync_common_data -> PlayerCommonData.SyncCommonData ->
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
@@ -1150,9 +1150,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp = getattr(s, "world_player", None)
         if wp is not None:
             wp.weapon_item_id = weapon_id
-        s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
+        s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
-            weapon_id, W._equip_visual_parts(equip, row["profession"]))})
+            weapon_id, W._equip_visual_parts(equip, row["profession"])))
         return power, hp
 
     async def h_equip_item(self, s: Session, msg) -> None:
@@ -1835,8 +1835,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # aoi_update_attribute is the client's real exp/level/hp/money sync
         # (ExpLineRootLogic.UpdateExp); sync_common_data is serverTime state
         # and must NOT carry level/exp.
-        s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
-            wp.char_id, hp, exp_left, level, max_hp, gold_total)})
+        s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
+            wp.char_id, hp, exp_left, level, max_hp, gold_total))
         self._sync_backpack(s, wp.char_id)
         log.info("char %d killed npc %d (exp +%d gold +%d)", wp.char_id,
                  npc_id, exp, gold)

@@ -151,7 +151,7 @@ async def test_equip_and_unequip_flow(server):
 
 
 AOI_CHAR_SPEC = {0: "i", 1: "o", 2: "o", 3: "o", 5: "o"}
-AOI_OTHER_SPEC = {0: "i", 1: "i", 2: "i", 15: "i", 16: "i", 17: "i"}
+AOI_OTHER_SPEC = {0: "i", 1: "i", 2: "i", 3: "i"}   # client: 3 = combValue
 AOI_PROPERTY_SPEC = {13: "i", 14: "i"}
 
 
@@ -161,10 +161,10 @@ async def _aoi_comb(c, expected: int = None) -> int:
     for _ in range(8):
         aoi = await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2)
         assert aoi is not None, "server must push aoi_update_attribute"
-        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), {0: "o"})[0]
-        char = sproto.decode_typed(sproto.as_bytes(char), AOI_CHAR_SPEC)
+        # body is the request verbatim: field 0 IS the character_aoi_attribute
+        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), AOI_CHAR_SPEC)
         other = sproto.decode_typed(sproto.as_bytes(char[1]), AOI_OTHER_SPEC)
-        comb = int(other[16])
+        comb = int(other[3])
         if expected is None or comb == expected:
             return comb
     raise AssertionError("no aoi_update_attribute with comb %r" % (expected,))
@@ -176,8 +176,7 @@ async def _aoi_gold(c, expected: int = None) -> int:
     for _ in range(8):
         aoi = await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2)
         assert aoi is not None, "server must push aoi_update_attribute"
-        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), {0: "o"})[0]
-        char = sproto.decode_typed(sproto.as_bytes(char), AOI_CHAR_SPEC)
+        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), AOI_CHAR_SPEC)
         prop = sproto.decode_typed(sproto.as_bytes(char[5]), AOI_PROPERTY_SPEC)
         gold = int(prop.get(13, 0))
         if expected is None or gold == expected:
@@ -248,7 +247,8 @@ async def test_equip_unequip_sell_wire_sync(server):
         assert ui.body[0] == P.CONTAINER_EQUIPPACK
         assert ui.body[1] == 10000 + 2
         gm = sproto.decode_typed(sproto.as_bytes(ui.body[2]),
-                                 {0: "i", 1: "s", 6: "i", 8: "i", 9: "o"})
+                                 {0: "i", 1: "s", 6: "i", 8: "i",
+                                  9: "oa"})
         assert gm[1] == str(chest)
         assert gm[8] == 1, "worn item must not open the appraise prompt"
         expect2 = db_power()

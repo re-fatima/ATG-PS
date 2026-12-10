@@ -538,8 +538,7 @@ def _patch_template_equip(template_arr: bytes, equip, attrs: dict) -> bytes:
         f[5] = 1
         f[6] = int(a.get("quality", q))
         f[8] = 1
-        ra = a.get("random_attri")
-        f[9] = P.encode_random_attri_map(ra) if ra else P._enc.encode_object({})
+        f[9] = P.encode_random_attri_map(a.get("random_attri") or [])
         out.append(P._enc.encode_object(f))
     return sproto.encode_object_array(out)
 

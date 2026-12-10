@@ -1105,12 +1105,18 @@ def encode_item_stack(item_id: int, count: int, index_id: int = 0,
 
 
 def encode_random_attri_map(random_attri) -> bytes:
-    """Dictionary<long, random_attri> map blob for gameitem.random_attri."""
-    return _enc.encode_object({
-        int(e["index"]): encode_random_attri(
-            e["index"], e["id"], e["value"], e.get("quality", 0))
-        for e in random_attri
-    })
+    """Dictionary<long, random_attri> map blob for gameitem.random_attri.
+
+    The client's read_map derives the key from each value's index field
+    (`(random_attri v) => v.index`) and stores only the value objects, so
+    the wire is the consecutive (u32 len + object) element stream; the
+    enclosing encode_object adds the outer length. Empty input -> b"" (a
+    zero-length stream decodes to an empty map, NOT an empty sproto object).
+    """
+    return _enc.encode_object_array(
+        encode_random_attri(e["index"], e["id"], e["value"],
+                            e.get("quality", 0))
+        for e in random_attri)
 
 
 def encode_update_item(container: int, index_id: int, gameitem=None) -> dict:
@@ -1288,7 +1294,7 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         3: 100,               # def
     })
     attr_other = _enc.encode_object({
-        0: hp, 1: exp, 2: level, 16: int(comb_value),
+        0: hp, 1: exp, 2: level, 3: int(comb_value),
     })
     character = {
         0: char_id,
@@ -1298,14 +1304,15 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
     }
     if visual_parts or weapon_item_id:
         # visual: name(0) ModeId(1) HeadId(2) BodyId(3) LegId(4)
-        # WeaponId(5) showType(10) WeaponItemId(14)
+        # WeaponId(5) showType(10) WeaponItemId(15)
         vis = {0: "", 1: ""}
         if visual_parts:
             vis.update(visual_parts)
         else:
             vis[5] = str(weapon_item_id)
         vis[10] = 0
-        vis[14] = str(weapon_item_id) if weapon_item_id else ""
+        if weapon_item_id:
+            vis[15] = str(weapon_item_id)
         character[4] = _enc.encode_object(vis)
     return _enc.encode_object({0: _enc.encode_object(character)})
 

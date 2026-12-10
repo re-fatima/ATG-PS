@@ -110,8 +110,8 @@ class PvpHandlersMixin:
         level, exp_left = db.add_exp(char_id, exp)
         hp, max_hp = db.get_hp(char_id)
         s.respond(msg, {0: 0})
-        s.push(P.AOI_UPDATE_ATTRIBUTE, {0: P.encode_aoi_update_attribute(
-            char_id, hp, exp_left, level, max_hp)})
+        s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
+            char_id, hp, exp_left, level, max_hp))
         self._sync_backpack(s, char_id)
         # wave cleared -> push the next one (or finish)
         if not state["npc_ids"]:

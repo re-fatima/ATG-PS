@@ -146,10 +146,10 @@ def test_visual_uses_real_profession_models():
 CHARACTER_FULL_SPEC = {0: "i", 1: "o", 2: "o", 5: "o", 6: "o", 7: "o",
                        9: "o", 13: "o"}
 GAMEITEM_SPEC = {0: "i", 1: "s", 2: "i", 3: "i", 5: "i", 6: "i", 8: "i",
-                 9: "o"}
+                 9: "oa"}   # random_attri: object-array chunk stream
 AOI_SPEC = {0: "i", 1: "o", 2: "o", 3: "o", 4: "o", 5: "o"}
 VISUAL_PART_SPEC = {0: "s", 1: "s", 2: "s", 3: "s", 4: "s", 5: "s", 10: "i",
-                    14: "s"}
+                    15: "s"}   # client characterVisual: 15 = WeaponItemId
 
 
 def test_main_player_equip_map_holds_only_worn_items():
@@ -236,9 +236,64 @@ def test_aoi_update_attribute_forwards_equipped_visual():
     assert vis[2] == "XD_A_T"
     assert vis[3] == "XD_G_S"
     assert vis[5] == "XD_A_WQ"
-    assert vis[14] == "10001"
+    assert vis[15] == "10001"           # WeaponItemId tag 15, not 14
+    assert 14 not in vis                # 14 is mount_color (must stay clear)
     prop = sproto.decode_typed(sproto.as_bytes(char[5]), PROPERTY_SPEC)
     assert prop[13] == 5
+
+
+def _split_object_stream(blob: bytes) -> list:
+    """Client-style element split: consecutive (u32 len + object) chunks."""
+    out, off = [], 0
+    while off + 4 <= len(blob):
+        n = int.from_bytes(blob[off:off + 4], "little")
+        off += 4
+        out.append(blob[off:off + n])
+        off += n
+    return out
+
+
+RANDOM_ATTRI_SPEC = {0: "i", 1: "i", 2: "i", 3: "i", 4: "s", 5: "s"}
+
+
+def test_aoi_update_attribute_push_body_matches_client():
+    """aoi_update_attribute must be pushed with the request body VERBATIM
+    (push_raw): field 0 is ONE character_aoi_attribute object. Wrapping the
+    encoder output in another field 0 makes the client read the nested
+    {0:...} length as character_aoi_attribute.id and abort the frame with
+    'read invalid integer size (N)' — which was freezing the loading screen
+    right after main_player_create. Also pins combValue on tag 3."""
+    frame = P.encode_frame_raw(
+        P.AOI_UPDATE_ATTRIBUTE,
+        P.encode_aoi_update_attribute(7, 100, 0, 1, 100, comb_value=555))
+    payload = sproto.FrameDecoder().feed(frame)[0]
+    msg = P.parse_frame(payload)
+    assert msg.type == P.AOI_UPDATE_ATTRIBUTE
+    char = sproto.decode_typed(sproto.as_bytes(msg.body[0]), AOI_SPEC)
+    assert char[0] == 7                     # integer id, not a blob length
+    ao = sproto.decode_typed(sproto.as_bytes(char[1]),
+                             {0: "i", 1: "i", 2: "i", 3: "i"})
+    assert ao[2] == 1                       # level
+    assert ao[3] == 555                     # combValue on tag 3 (not 16)
+
+
+def test_random_attri_map_decodes_as_client_map():
+    """gameitem.random_attri must be the CONSECUTIVE (u32 len + object)
+    element stream the client's read_map consumes (key = value.index), and
+    an empty set must encode as a ZERO-length stream — the old code encoded
+    {tag: bytes} object tags and, for empty, an empty sproto object, both of
+    which made GameItem.decode throw ('error array object' / 'error array
+    size') and drop the whole main_player_create bump."""
+    ra = [{"index": 0, "id": 1001, "value": 15, "quality": 0},
+          {"index": 1, "id": 1002, "value": 20, "quality": 1}]
+    blob = P.encode_random_attri_map(ra)
+    elems = _split_object_stream(blob)
+    assert len(elems) == 2
+    d0 = sproto.decode_typed(elems[0], RANDOM_ATTRI_SPEC)
+    assert d0[0] == 0 and d0[1] == 1001 and d0[2] == 15 and d0[3] == 0
+    d1 = sproto.decode_typed(elems[1], RANDOM_ATTRI_SPEC)
+    assert d1[0] == 1 and d1[1] == 1002 and d1[3] == 1
+    assert P.encode_random_attri_map([]) == b""
 
 
 @pytest.mark.asyncio
