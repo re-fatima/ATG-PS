@@ -11,6 +11,32 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-10, M8 wire fixes + weapon skills)
+
+- **Weapon skills now display.** `random_attri.skillId` (field 4) was always
+  empty, so the item-info panel (`ItemInfoSubRootLogicNew.ShowOtherEquipInfo`)
+  filtered every entry out and a weapon read as "not holding a skill".
+  `GD.weapon_skill_id(item_id)` maps a weapon to its tier's TeamID-1 SkillData
+  attack (groups 105/10001/11001/12001/13001 by class); `_ensure_weapon_skill`
+  (handlers.py) appends it as a random_attri entry at index 0 for every weapon
+  (starting gear + appraise), keeping the rolled stat attributes too. The
+  skill entry uses `quality=99` (> len(qrows)) so it never inflates
+  `_appraised_quality`; armor keeps plain attributes.
+- **Skill bar indexes sent.** `encode_skill_info` now emits indexPos (2) /
+  indexPos2 (4) via `GD.skill_index_pos`: dodge=3, the three attacks=4/5/6 —
+  exactly what `ObjMainPlayer.UpdateSkillIdList` needs to fill slots 0-3, and
+  `GetPlayerSkillLevelByPos(index+4)` matches the weapon's skill entry at
+  index 0 to the player's first attack.
+- **Chat history + offline mail.** `chat_messages` table; `h_chat` routes by
+  chattype (5 private→live+offline queue, 4 guild→members, 0/2 global,
+  else local map) with stateless sender payloads (comb_value via
+  `W.compute_power`, guild id/name); `req_offline_chat(168)` serves pending
+  private mail + recent WORLD/GUILD history. `world.broadcast_all` / `players`
+  helpers added.
+- **Item New badge.** `gameitem`/backpack `parm` (field 7, integer array)
+  encoded; `h_change_item_state` persists `parm[5]=viewed` via
+  `db.mark_item_viewed` so re-fetched items stop flashing "New".
+
 ## Latest changes (2026-12-09, Milestone 7 protocol-coverage)
 
 - **`tools/check_protocol_specs.py` — automated spec-vs-client audit.** Parses
