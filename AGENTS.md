@@ -351,8 +351,14 @@ Notes:
   loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
   lands on the game connection, which logs in and `map_ready`s in ~1 s.
 - **Public endpoint (current, 2026-12-09 M8 live session)**: pinggy tunnel
-  **185.28.119.48:40347** → 127.0.0.1:13103 (`tcp://qszfc-34-10-175-217.run.pinggy-free.link:40347`).
-  `atg_redirect.js` is already set to that target + pushed (main 00a91ec).
+  **45.58.52.205:38753** → 127.0.0.1:13103 (`tcp://adhxg-34-10-175-217.run.pinggy-free.link:38753`).
+  Caveat: `free.pinggy.io` DNS is unstable — the resolver sometimes returns an
+  unreachable IP (e.g. 172.235.48.89 times out). Connect ssh to a REACHABLE
+  ingress IP directly (`ssh ... tcp@<ip>`) and read the `tcp://…` line from
+  `/tmp/pinggy_server.log`. Verify the new port from the PHONE (`python3
+  socket.getaddrinfo` + connect) — the sandbox's own egress can refuse the
+  ingest IP while the phone's does not.
+  `atg_redirect.js` is set to that target and pushed to the phone.
   Free pinggy expires ~60 min — re-run `tools/publish_server.sh` and update
   `atg_redirect.js` TARGET_IP/TARGET_PORT, then push to phone. Sandbox SSH pubkey
   `atg-sandbox`: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7UECH0746w1SeTnuxs7w8EiJOCBmWJ4WiWKMOid2Co`.
