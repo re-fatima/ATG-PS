@@ -146,6 +146,12 @@ async def server():
     tmp = tempfile.mkdtemp()
     old_db = config.DB_PATH
     config.DB_PATH = os.path.join(tmp, "test.db")
+    # The production default is stable-visitor (re-registration reuses the
+    # account holding the most characters) so a client that loses its save
+    # lands back on it. Most multi-player tests here assume the opposite
+    # (every visitor -> a distinct fresh account), so pin it off for them.
+    old_stable = config.STABLE_VISITOR
+    config.STABLE_VISITOR = False
 
     srv = GameServer(advertise_ip="127.0.0.1")
     gate = await asyncio.start_server(srv._handle_conn, "127.0.0.1", 0)
@@ -168,6 +174,7 @@ async def server():
     await game.wait_closed()
     srv.db.close()
     config.DB_PATH = old_db
+    config.STABLE_VISITOR = old_stable
 
 
 async def _connect(port):

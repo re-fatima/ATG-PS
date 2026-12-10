@@ -76,6 +76,34 @@ async def test_each_visitor_gets_distinct_account(server):
 
 
 @pytest.mark.asyncio
+async def test_stable_visitor_reuses_same_account(server):
+    """With STABLE_VISITOR on (the production default) a client that lost its
+    save and re-registers must land back on the account holding the most
+    characters — never on a brand-new empty save (the "created a gunner,
+    relaunched into a boxer" bug)."""
+    srv, gate_port, _ = server
+    old = config.STABLE_VISITOR
+    config.STABLE_VISITOR = True
+    try:
+        c1 = await _connect(gate_port)
+        c2 = await _connect(gate_port)
+        try:
+            r1 = await c1.rpc(P.VISITOR, {})
+            account = (sproto.as_str(r1.body[0]), sproto.as_str(r1.body[1]))
+            # first registration has nothing to reuse -> a fresh account
+            assert account[0] != "0"
+
+            r2 = await c2.rpc(P.VISITOR, {})
+            got = (sproto.as_str(r2.body[0]), sproto.as_str(r2.body[1]))
+            assert got == account, "re-registration must reuse the same save"
+        finally:
+            await c1.close()
+            await c2.close()
+    finally:
+        config.STABLE_VISITOR = old
+
+
+@pytest.mark.asyncio
 async def test_reconnect_with_saved_account_resumes_same_save(server):
     srv, gate_port, game_port = server
     g = await _connect(game_port)
