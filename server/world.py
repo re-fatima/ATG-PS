@@ -129,6 +129,23 @@ class World:
                 continue
             p.conn.send_raw(frame)
 
+    def broadcast_all(self, tag: int, body: dict,
+                      exclude: int = None, session: int = None) -> None:
+        """Send a frame to every online player across all maps/lines."""
+        frame = P.encode_frame(tag, session, body)
+        for m in self.maps.values():
+            for p in m.values():
+                if exclude is not None and p.char_id == exclude:
+                    continue
+                p.conn.send_raw(frame)
+
+    def players(self) -> list:
+        """All online WorldPlayers across every map/line."""
+        out = []
+        for m in self.maps.values():
+            out.extend(m.values())
+        return out
+
     # -- combat -----------------------------------------------------------
     def player_attack(self, player: WorldPlayer, attack: int) -> int:
         return max(1, attack + random.randint(-2, 2))

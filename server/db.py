@@ -67,7 +67,26 @@ CREATE TABLE IF NOT EXISTS item_attrs (
     level       INTEGER NOT NULL DEFAULT 0,
     appraise    INTEGER NOT NULL DEFAULT 0,
     random_attri TEXT       NOT NULL DEFAULT '[]',  -- JSON array of random_attri
+    parm        TEXT       NOT NULL DEFAULT '[0,0,0,0,0,1,0,0]',  -- gameitem.parm
     PRIMARY KEY (char_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id   INTEGER NOT NULL,                 -- character id
+    sender_name TEXT NOT NULL,
+    profession  INTEGER NOT NULL DEFAULT 0,
+    level       INTEGER NOT NULL DEFAULT 1,
+    comb_value  INTEGER NOT NULL DEFAULT 0,
+    guild_id    INTEGER NOT NULL DEFAULT 0,
+    guild_name  TEXT NOT NULL DEFAULT '',
+    target_id   INTEGER NOT NULL DEFAULT 0,       -- PRIVATE recipient (0 = public)
+    chattype    INTEGER NOT NULL,                 -- CHAT_CHANNEL_TYPE
+    linktype    INTEGER NOT NULL DEFAULT -1,
+    chat_info   TEXT NOT NULL DEFAULT '',
+    intdata     TEXT NOT NULL DEFAULT '[]',       -- JSON <long> list
+    stringdata  TEXT NOT NULL DEFAULT '[]',       -- JSON <string> list
+    ts          INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS missions (
@@ -216,6 +235,11 @@ class Database:
         if "current" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN current INTEGER NOT NULL DEFAULT 0")
+        if "parm" not in {r["name"] for r in self._conn.execute(
+                "PRAGMA table_info(item_attrs)")}:
+            self._conn.execute(
+                "ALTER TABLE item_attrs ADD COLUMN parm TEXT"
+                " NOT NULL DEFAULT '[0,0,0,0,0,1,0,0]'")
         # migrate legacy rows saved with map_id '1' — that id is the client's
         # LoadingScene placeholder and hangs the world-entry loader
         self._conn.execute(
@@ -406,19 +430,28 @@ class Database:
         return row["id"] if row else 0
 
     # -- per-item attributes (quality / level / appraise / random attrs) -------
+    _PARM_VIEWED = [0, 0, 0, 0, 0, 1, 0, 0]
+
     def get_item_attr(self, char_id: int, item_id: int) -> dict:
         row = self._conn.execute(
-            "SELECT quality, level, appraise, random_attri FROM item_attrs"
+            "SELECT quality, level, appraise, random_attri, parm FROM item_attrs"
             " WHERE char_id = ? AND item_id = ?", (char_id, item_id),
         ).fetchone()
         if row is None:
-            return {"quality": 0, "level": 0, "appraise": 0, "random_attri": []}
+            return {"quality": 0, "level": 0, "appraise": 0,
+                    "random_attri": [], "parm": list(self._PARM_VIEWED)}
         try:
             ra = json.loads(row["random_attri"] or "[]")
         except ValueError:
             ra = []
+        try:
+            parm = json.loads(row["parm"] or "[]")
+        except ValueError:
+            parm = []
+        if not isinstance(parm, list):
+            parm = []
         return {"quality": row["quality"], "level": row["level"],
-                "appraise": row["appraise"], "random_attri": ra}
+                "appraise": row["appraise"], "random_attri": ra, "parm": parm}
 
     def set_item_attr(self, char_id: int, item_id: int, **attrs) -> None:
         cur = self.get_item_attr(char_id, item_id)
@@ -426,12 +459,14 @@ class Database:
             cur[k] = v
         self._conn.execute(
             "INSERT INTO item_attrs (char_id, item_id, quality, level,"
-            " appraise, random_attri) VALUES (?, ?, ?, ?, ?, ?)"
+            " appraise, random_attri, parm) VALUES (?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(char_id, item_id) DO UPDATE SET"
             " quality = excluded.quality, level = excluded.level,"
-            " appraise = excluded.appraise, random_attri = excluded.random_attri",
+            " appraise = excluded.appraise, random_attri = excluded.random_attri,"
+            " parm = excluded.parm",
             (char_id, item_id, int(cur["quality"]), int(cur["level"]),
-             int(cur["appraise"]), json.dumps(cur["random_attri"])),
+             int(cur["appraise"]), json.dumps(cur["random_attri"]),
+             json.dumps(cur.get("parm") or self._PARM_VIEWED)),
         )
         self._conn.commit()
 
@@ -444,7 +479,7 @@ class Database:
 
     def list_item_attrs(self, char_id: int) -> dict:
         rows = self._conn.execute(
-            "SELECT item_id, quality, level, appraise, random_attri"
+            "SELECT item_id, quality, level, appraise, random_attri, parm"
             " FROM item_attrs WHERE char_id = ?", (char_id,),
         ).fetchall()
         out = {}
@@ -453,9 +488,78 @@ class Database:
                 ra = json.loads(r["random_attri"] or "[]")
             except ValueError:
                 ra = []
+            try:
+                parm = json.loads(r["parm"] or "[]")
+            except ValueError:
+                parm = []
+            if not isinstance(parm, list):
+                parm = []
             out[r["item_id"]] = {"quality": r["quality"], "level": r["level"],
-                                 "appraise": r["appraise"], "random_attri": ra}
+                                 "appraise": r["appraise"], "random_attri": ra,
+                                 "parm": parm}
         return out
+
+    def mark_item_viewed(self, char_id: int, index_id: int) -> None:
+        """Set gameitem.parm[5] (new-item flag) to viewed for a bag item."""
+        row = self.get_item_by_index(char_id, index_id)
+        if row is None or index_id >= 10000:
+            return
+        attr = self.get_item_attr(char_id, row["item_id"])
+        parm = attr.get("parm") or list(self._PARM_VIEWED)
+        if len(parm) <= 5:
+            parm = list(self._PARM_VIEWED)
+        if parm[5] == 0:
+            parm[5] = 1
+            self.set_item_attr(char_id, row["item_id"], parm=parm)
+
+    # -- chat persistence --------------------------------------------------
+    def add_chat(self, sender_id: int, sender_name: str, profession: int,
+                 level: int, comb_value: int, guild_id: int, guild_name: str,
+                 chattype: int, linktype: int, chat_info: str,
+                 intdata: list, stringdata: list,
+                 target_id: int = 0) -> int:
+        cur = self._conn.execute(
+            "INSERT INTO chat_messages (sender_id, sender_name, profession,"
+            " level, comb_value, guild_id, guild_name, target_id, chattype,"
+            " linktype, chat_info, intdata, stringdata, ts)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (sender_id, sender_name, profession, level, comb_value,
+             guild_id, guild_name, target_id, chattype, linktype, chat_info,
+             json.dumps(list(intdata or [])), json.dumps(list(stringdata or [])),
+             int(time.time())),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def recent_chat(self, chattype: int, guild_id: int = 0, limit: int = 20):
+        """Recent public (WORLD) or GUILD channel messages, oldest-last up to
+        `limit`. World history is global; guild history is scoped to the guild."""
+        if chattype == 4:   # GUILD
+            rows = self._conn.execute(
+                "SELECT * FROM chat_messages WHERE chattype = 4"
+                " AND guild_id = ? ORDER BY id DESC LIMIT ?",
+                (guild_id, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM chat_messages WHERE chattype = ?"
+                " ORDER BY id DESC LIMIT ?", (chattype, limit),
+            ).fetchall()
+        return list(reversed(rows))
+
+    def pending_private_chat(self, char_id: int, limit: int = 50):
+        """Undelivered PRIVATE messages addressed to `char_id`."""
+        return self._conn.execute(
+            "SELECT * FROM chat_messages WHERE chattype = 5"
+            " AND target_id = ? ORDER BY id ASC LIMIT ?", (char_id, limit),
+        ).fetchall()
+
+    def clear_private_chat(self, char_id: int) -> None:
+        self._conn.execute(
+            "DELETE FROM chat_messages WHERE chattype = 5 AND target_id = ?",
+            (char_id,),
+        )
+        self._conn.commit()
 
     # -- missions ---------------------------------------------------------
     def list_missions(self, char_id: int):

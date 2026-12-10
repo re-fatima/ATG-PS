@@ -58,6 +58,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ENTER_MAP: self.h_enter_map,
             P.MOVE: self.h_move,
             P.CHAT: self.h_chat,
+            P.REQ_OFFLINE_CHAT: self.h_req_offline_chat,
             P.HEART_BEAT: self.h_heart_beat,
             P.LEAVE_GAME: self.h_leave_game,
             P.REFRESH_ONLINE_STATE: self.h_refresh_online_state,
@@ -470,6 +471,30 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                             "quality": tier})
         return entries
 
+    def _ensure_weapon_skill(self, item_id: int, ra: list) -> list:
+        """Attach the weapon's signature skill to its random attributes.
+
+        The item-info popup shows SKILLS for weapons (SubType 0, from
+        random_attri.skillId) and ATTRIBUTES for armor, so every weapon needs
+        one skill-carrying entry or it reads as "not holding a skill". The
+        skill takes index 0 so the panel maps it to the player's first attack
+        slot (GetPlayerSkillLevelByPos(index + 4)).
+        """
+        idef = economy.ITEMS.get(item_id, {})
+        if idef.get("type") != "equipment" or idef.get("slot") != 0:
+            return ra
+        if any(e.get("skill_id") for e in ra):
+            return ra
+        skill = GD.weapon_skill_id(item_id)
+        if not skill:
+            return ra
+        ra = [dict(e, index=i + 1) for i, e in enumerate(ra)]
+        # quality=99 keeps the skill entry OUT of _appraised_quality's score
+        # table (> len(qrows)) so it never inflates the weapon's tier.
+        ra.insert(0, {"index": 0, "id": 0, "value": 1, "quality": 99,
+                      "skill_id": skill, "quality_id": ""})
+        return ra
+
     def _seed_starting_gear(self, char_id: int, profession: int,
                             level: int) -> tuple:
         """Full random starting outfit (real EquipData rows): a class weapon
@@ -487,6 +512,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             if item_id not in economy.ITEMS:
                 continue
             random_attri = self._roll_random_attrs(level)
+            if slot == 0:
+                random_attri = self._ensure_weapon_skill(item_id, random_attri)
             quality = GD._appraised_quality(item_id, random_attri)
             gear[slot] = (item_id, quality)
             attrs[item_id] = {"quality": quality, "level": 0, "appraise": 1,
@@ -749,14 +776,120 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 1 if progress >= target else 0)
         self._sync_missions(s, char_id)
 
+    def _chat_sender_payload(self, wp, row: dict) -> tuple:
+        """(comb_value, guild_id, guild_name) for a chat sender."""
+        db = self.server.db
+        equip = db.list_equipped_quality(wp.char_id)
+        attr_map = db.list_item_attrs(wp.char_id)
+        power, _ = W.compute_power(row["level"], equip,
+                                   profession=row["profession"],
+                                   attrs=attr_map,
+                                   refine=db.get_refine_levels(wp.char_id))
+        guild = db.get_guild_by_member(wp.char_id)
+        return power, (guild["id"] if guild else 0), (guild["name"] if guild else "")
+
+    @staticmethod
+    def _chat_item_from_row(row: dict) -> bytes:
+        try:
+            intdata = json.loads(row["intdata"] or "[]")
+        except ValueError:
+            intdata = []
+        try:
+            stringdata = json.loads(row["stringdata"] or "[]")
+        except ValueError:
+            stringdata = []
+        return P.encode_chat_item(
+            row["sender_id"], row["sender_name"], row["chat_info"],
+            row["chattype"], profession=row["profession"],
+            level=row["level"], comb_value=row["comb_value"],
+            tell_id=row["target_id"], linktype=row["linktype"],
+            intdata=intdata, stringdata=stringdata,
+            guild_id=row["guild_id"], guild_name=row["guild_name"])
+
+    def _ret_chat_body(self, items) -> dict:
+        return {0: sproto.encode_object_array(list(items))}
+
     async def h_chat(self, s: Session, msg) -> None:
+        # chat.request {0 tellId, 1 tellName, 2 chatInfo, 3 chattype,
+        #               4 linktype, 5 intdata, 6 stringdata}
         wp = s.world_player
         if wp is None:
             return
-        # echo the chat request to the map (ret_chat pushes the same body)
-        self.server.world.broadcast(
-            wp.map_id, P.RET_CHAT, dict(msg.body), exclude=None
-        )
+        row = self.server.db.get_character(wp.char_id)
+        if row is None:
+            return
+        chattype = int(msg.body.get(3, 0) or 0)
+        linktype = int(msg.body.get(4, -1) if msg.body.get(4) is not None else -1)
+        tell_id = int(msg.body.get(0, 0) or 0)
+        tell_name = msg.body.get(1) or ""
+        chat_info = msg.body.get(2) or ""
+        intdata = msg.body.get(5) or []
+        stringdata = msg.body.get(6) or []
+
+        power, guild_id, guild_name = self._chat_sender_payload(wp, row)
+        item_blob = P.encode_chat_item(
+            wp.char_id, row["name"], chat_info, chattype,
+            profession=row["profession"], level=row["level"],
+            comb_value=power, tell_id=tell_id, tell_name=tell_name,
+            linktype=linktype, intdata=intdata, stringdata=stringdata,
+            guild_id=guild_id, guild_name=guild_name)
+        body = self._ret_chat_body([item_blob])
+        db = self.server.db
+        if chattype == 5:   # PRIVATE — live to recipient, queued when offline
+            if tell_id != wp.char_id:
+                db.add_chat(wp.char_id, row["name"], row["profession"],
+                            row["level"], power, guild_id, guild_name,
+                            chattype, linktype, chat_info, intdata, stringdata,
+                            target_id=tell_id)
+                target = self.server.world.get_player_anywhere(tell_id)
+                if target is not None and target.char_id != wp.char_id:
+                    target.conn.send_raw(P.encode_frame(P.RET_CHAT, None, body))
+            # echo to the sender so their own line shows up
+            s.push(P.RET_CHAT, body)
+        elif chattype == 4:   # GUILD — members only; drops when guildless
+            if not guild_id:
+                log.info("char %d chat dropped: no guild", wp.char_id)
+                return
+            db.add_chat(wp.char_id, row["name"], row["profession"],
+                        row["level"], power, guild_id, guild_name,
+                        chattype, linktype, chat_info, intdata, stringdata)
+            member_ids = {m["char_id"] for m in db.list_guild_members(guild_id)}
+            for p in self.server.world.players():
+                if p.char_id in member_ids:
+                    p.conn.send_raw(P.encode_frame(P.RET_CHAT, None, body))
+        elif chattype in (0, 2):   # SYSTEM / WORLD — global broadcast
+            db.add_chat(wp.char_id, row["name"], row["profession"],
+                        row["level"], power, guild_id, guild_name,
+                        chattype, linktype, chat_info, intdata, stringdata)
+            self.server.world.broadcast_all(P.RET_CHAT, body)
+        else:   # NORMAL(1) / TEAM(3) / NOTIFY(6) / BROADCAST(7) — local map
+            db.add_chat(wp.char_id, row["name"], row["profession"],
+                        row["level"], power, guild_id, guild_name,
+                        chattype, linktype, chat_info, intdata, stringdata)
+            self.server.world.broadcast(wp.map_id, P.RET_CHAT, body)
+
+    async def h_req_offline_chat(self, s: Session, msg) -> None:
+        # req_offline_chat (168): client asks ONCE at init for channel history
+        # + undelivered private messages. Serve pending private mail plus the
+        # recent WORLD/GUILD history so the tabs re-populate after restart.
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        db = self.server.db
+        items = []
+        priv = db.pending_private_chat(char_id)
+        for r in priv:
+            items.append(self._chat_item_from_row(r))
+        for r in db.recent_chat(2, limit=20):
+            items.append(self._chat_item_from_row(r))
+        guild = db.get_guild_by_member(char_id)
+        if guild is not None:
+            for r in db.recent_chat(4, guild_id=guild["id"], limit=20):
+                items.append(self._chat_item_from_row(r))
+        db.clear_private_chat(char_id)
+        if items:
+            s.push(P.RET_OFFLINE_CHAT, self._ret_chat_body(items))
 
     async def h_heart_beat(self, s: Session, msg) -> None:
         # heart_beat.request {time(0), time2(1)}
@@ -881,7 +1014,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 quality=stack.get("quality", 0),
                 level=stack.get("level", 0),
                 appraise=stack.get("appraise", 0),
-                random_attri=stack.get("random_attri"))
+                random_attri=stack.get("random_attri"),
+                parm=stack.get("parm"))
             itype = idef.get("type")
             if itype == "equipment":
                 equip_rows.append(blob)
@@ -1198,7 +1332,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                   quality=old_attr.get("quality", 0),
                                   level=old_attr.get("level", 0),
                                   appraise=old_attr.get("appraise", 0),
-                                  random_attri=old_attr.get("random_attri"))))
+                                  random_attri=old_attr.get("random_attri"),
+                                  parm=old_attr.get("parm"))))
         s.push(P.UPDATE_ITEM, P.encode_update_item(
             P.CONTAINER_EQUIPPACK, 10000 + slot,
             P.encode_gameitem(10000 + slot, item_id,
@@ -1241,7 +1376,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                               quality=attr.get("quality", 0),
                               level=attr.get("level", 0),
                               appraise=attr.get("appraise", 0),
-                              random_attri=attr.get("random_attri"))))
+                              random_attri=attr.get("random_attri"),
+                              parm=attr.get("parm"))))
         self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
         log.info("char %d unequipped slot %d (%s)", char_id, slot, item_id)
@@ -1282,7 +1418,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         ra = attr.get("random_attri")
         if not ra:
             ra = self._roll_random_attrs(row["level"])
-            attr["random_attri"] = ra
+        ra = self._ensure_weapon_skill(item_id, ra)
         quality = GD._appraised_quality(item_id, ra)
         attr["quality"] = quality
         attr["appraise"] = 1
@@ -1711,14 +1847,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.respond(msg, {0: name})
 
     async def h_change_item_state(self, s: Session, msg) -> None:
-        # state toggle (e.g. lock item) — acknowledged, stored in progress
+        # change_item_state {0 indexId, 1 type}: the "New" badge is cleared
+        # client-side (gameitem.parm[5] -> 1) and the server persists it so
+        # re-fetched / re-equipped items don't show "New" again.
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        item_id = msg.body.get(0)
-        state = msg.body.get(1, 0)
-        self.server.db.set_progress(row["id"], "item_state_%d" % item_id, state)
+        index_id = msg.body.get(0)
+        if index_id is not None:
+            self.server.db.mark_item_viewed(row["id"], int(index_id))
         s.respond(msg, {0: 0})
 
     # ------------------------------------------------------------------

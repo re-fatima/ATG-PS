@@ -608,6 +608,49 @@ SKILLS = {
     304: {"name": "Backroll", "class": 2, "damage": 0, "cd": 3.0, "dodge": 1},
 }
 
+# Weapon signature skills — SkillData rows whose TeamID == 1 are each
+# profession's signature weapon attack (旋风斩 / 连拳 / 丢雷). The groups
+# progress with weapon tier: the base 105/205/305 set, then the 10001/20001/
+# 30001 sets, then the 11xxx/12xxx/13xxx labeled sets. Higher tiers reuse the
+# highest observed group.
+WEAPON_SKILL_GROUPS = {
+    0: [105, 10001, 11001, 12001, 13001],
+    1: [205, 20001, 21001, 22001, 23001],
+    2: [305, 30001, 31001, 32001, 33001],
+}
+
+
+def weapon_skill_id(weapon_id: int) -> str:
+    """Signature SkillData id a weapon carries on its random attributes.
+
+    The item-info panel (ItemInfoSubRootLogicNew.ShowOtherEquipInfo) only
+    displays a weapon's skills when random_attri.skillId is non-empty, so
+    every weapon needs one such entry (the TeamID-1 attack of its tier).
+    """
+    w = WEAPONS.get(int(weapon_id))
+    if not w:
+        return ""
+    group = WEAPON_SKILL_GROUPS.get(w["class"]) or WEAPON_SKILL_GROUPS[0]
+    tier = max(1, int(w.get("tier", 1)))
+    return str(group[min(tier - 1, len(group) - 1)])
+
+
+def skill_index_pos(skill_id) -> tuple:
+    """(indexPos, indexPos2) for a base-profession skill (skill bar slots).
+
+    ObjMainPlayer.UpdateSkillIdList maps: index 3 = combo/dodge (slot 0),
+    indexes 4/5/6 = the three attack slots (SkillIndex 0), 7/8/9 = the
+    alt/weapon set (SkillIndex 1). The profession group is X1/X2/X3 attacks +
+    X4 dodge, so the id's last digit picks the slot; other skills stay 0.
+    """
+    sid = int(skill_id)
+    last = sid % 10
+    if last == 4:               # roll / sidestep / backroll
+        return 3, 3
+    if last in (1, 2, 3):       # the three combo attacks
+        return 3 + last, 3 + last
+    return 0, 0
+
 # --- guild battle (real GuildBattleData row 1501) ----------------------------
 # map 1501, 10 entries per guild, 1800s survival duration, weekly schedule:
 # round 1 signup/siege weekday 5, round 2 weekday 6, round 3 (final) weekday 7,

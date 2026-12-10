@@ -7,6 +7,7 @@ and arrays) are pre-encoded with the helpers in `sproto.py` and passed as
 `bytes`.
 """
 
+from . import game_data as GD
 from . import sproto as _enc
 
 # --- protocol tags (from Protocol.*.cs) ------------------------------------
@@ -25,6 +26,7 @@ CHARACTER_CREATE = 104
 CHARACTER_PICK = 105
 
 CHAT = 120
+REQ_OFFLINE_CHAT = 168
 RELIFE_PLAYER = 132
 
 UPDATE_CLIENT_STATE = 280
@@ -42,6 +44,7 @@ AOI_UPDATE_ATTRIBUTE = 510
 AOI_RELIFE_PLAYER = 512
 AOI_STOP_MOVE = 513
 RET_CHAT = 528
+RET_OFFLINE_CHAT = 579
 
 HEART_BEAT = 218
 LEAVE_GAME = 234
@@ -335,6 +338,7 @@ TAG_NAMES = {
     CHARACTER_CREATE: "character_create",
     CHARACTER_PICK: "character_pick",
     CHAT: "chat",
+    REQ_OFFLINE_CHAT: "req_offline_chat",
     HEART_BEAT: "heart_beat",
     LEAVE_GAME: "leave_game",
     UPDATE_CLIENT_STATE: "update_client_state",
@@ -674,6 +678,7 @@ REQUEST_SPECS = {
     ENTER_MAP: {0: "s", 1: "i", 2: "i"},
     MOVE: {0: "o", 1: "b", 2: "i", 3: "i"},
     CHAT: {0: "i", 1: "s", 2: "s", 3: "i", 4: "i", 5: "ia", 6: "sa"},
+    REQ_OFFLINE_CHAT: {},
     HEART_BEAT: {0: "i", 1: "i"},
     # Field types verified against the decompiled SprotoType classes in
     # analysis/SprotoType/<name>.cs (mission/goods/skill ids are STRINGS on
@@ -838,6 +843,8 @@ RESPONSE_SPECS = {
     SHOW_DAMAGE_BOARD: {0: "oa"},  # damges: object array of acceptdamge
     DROP_ITEM_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "o", 7: "i"},
     AOI_UPDATE_ATTRIBUTE: {0: "o"},  # character_aoi_attribute blob
+    RET_CHAT: {0: "oa"},            # List<chat_item>
+    RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>
     SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i"},
     RET_GUILD_CREATE: {0: "i", 1: "i"},
     RET_GUILD_JOIN: {0: "i", 1: "i"},
@@ -1068,19 +1075,26 @@ def encode_mission_state(mission_id: int, progress: int, state: int) -> bytes:
 
 
 def encode_random_attri(index: int, att_id: int, value: int,
-                        quality: int = 0) -> bytes:
+                        quality: int = 0, skill_id: str = "",
+                        quality_id: str = "") -> bytes:
     """SprotoType.random_attri: {index(0), id(1), value(2), quality(3),
     skillId(4 STRING), qualityId(5 STRING)} — one revealed random attribute
-    of an appraised equipment item."""
+    of an appraised equipment item.
+
+    `skillId` non-empty marks a WEAPON skill: the item-info popup
+    (ItemInfoSubRootLogicNew.ShowOtherEquipInfo) only shows skills whose
+    random_attri.skillId is non-empty, so a weapon without one reads as
+    "weapon isn't holding a skill"."""
     return _enc.encode_object({
         0: int(index), 1: int(att_id), 2: int(value), 3: int(quality),
-        4: "", 5: "",
+        4: str(skill_id) if skill_id else "", 5: str(quality_id) if quality_id else "",
     })
 
 
 def encode_item_stack(item_id: int, count: int, index_id: int = 0,
                       quality: int = 0, level: int = 0,
-                      appraise: int = 0, random_attri=None) -> bytes:
+                      appraise: int = 0, random_attri=None,
+                      parm=None) -> bytes:
     """Backpack map element: SprotoType.gameitem {indexId(0) int,
     itemId(1) STRING, level(3) int, stack(5) int, quality(6) int,
     appraise(8) int, random_attri(9) map}.
@@ -1088,12 +1102,16 @@ def encode_item_stack(item_id: int, count: int, index_id: int = 0,
     The client's sync_backpack_item handler reads `gameitems` as a
     map<indexId, gameitem> and keys it by gameitem.indexId, so indexId must be
     the stable per-row items.id. itemId is a STRING (GetItemByIndexId/itemId).
+    `parm` (field 7) controls the New badge; defaults to viewed.
     """
+    if parm is None:
+        parm = [0, 0, 0, 0, 0, 1, 0, 0]
     obj = {
         0: int(index_id),
         1: str(item_id),
         5: int(count),
         6: int(quality),
+        7: _enc.encode_integer_array([int(x) for x in parm]),
     }
     if level:
         obj[3] = int(level)
@@ -1115,7 +1133,8 @@ def encode_random_attri_map(random_attri) -> bytes:
     """
     return _enc.encode_object_array(
         encode_random_attri(e["index"], e["id"], e["value"],
-                            e.get("quality", 0))
+                            e.get("quality", 0),
+                            e.get("skill_id", ""), e.get("quality_id", ""))
         for e in random_attri)
 
 
@@ -1322,21 +1341,32 @@ def encode_npc_create(npc) -> bytes:
     return _enc.encode_object({0: npc})
 
 
-def encode_skill_info(skill_id: int, level: int) -> bytes:
+def encode_skill_info(skill_id: int, level: int, index_pos: int = None,
+                      index_pos2: int = None, disable: bool = None) -> bytes:
     """sync_skill_info / character.skills element (SprotoType.skill_info).
 
-    The client decodes skillId as a STRING (read_string) and uses it as the
-    dictionary key; it must be a string like "101", not an integer — an int
-    here makes read_string hit the end of the stream and the push dies with
-    "Exception: invalid pos" on the client.
+    Fields: 0 skillId (STRING — an int breaks read_string and dies with
+    "Exception: invalid pos"), 1 skillLevel, 2 indexPos, 3 unlockLevel,
+    4 indexPos2, 5 disable. indexPos/indexPos2 place the skill in the bar
+    (ObjMainPlayer.UpdateSkillIdList): 3 = combo/dodge, 4-6 = attack slots,
+    7-9 = the alternate/weapon set. Defaults follow the base profession group
+    via GD.skill_index_pos.
     """
-    return _enc.encode_object({0: str(skill_id), 1: level})
+    if index_pos is None or index_pos2 is None:
+        pos, pos2 = GD.skill_index_pos(skill_id)
+        index_pos = pos if index_pos is None else index_pos
+        index_pos2 = pos2 if index_pos2 is None else index_pos2
+    obj = {0: str(skill_id), 1: int(level),
+           2: int(index_pos), 4: int(index_pos2)}
+    if disable:
+        obj[5] = bool(disable)
+    return _enc.encode_object(obj)
 
 
 def encode_gameitem(index_id: int, item_id: int, quality: int = 0,
                     level: int = 0, appraise: int = 0,
                     random_attri=None, stack: int = 1,
-                    bindflag: int = 1) -> bytes:
+                    bindflag: int = 1, parm=None) -> bytes:
     """character.equip / badge_equip / fashion_equip / update_item.gameitem
     element (SprotoType.gameitem).
 
@@ -1344,7 +1374,12 @@ def encode_gameitem(index_id: int, item_id: int, quality: int = 0,
     needs a unique indexId and itemId as a STRING. For the worn EQUIPPACK
     index_id is 10000 + slot (0 weapon .. 5 necklace; 2 badge, 3 fashion);
     for the bag containers index_id is the storage row id.
-    """
+
+    `parm` (field 7, List<long>) drives the client's "New" badge: the backpack
+    shows New when parm[5] == 0 (ItemUILogic.NewflagSprite). Defaults to
+    viewed so unequipped / re-fetched items do NOT get flagged new."""
+    if parm is None:
+        parm = [0, 0, 0, 0, 0, 1, 0, 0]
     obj = {
         0: int(index_id),
         1: str(item_id),
@@ -1353,11 +1388,57 @@ def encode_gameitem(index_id: int, item_id: int, quality: int = 0,
         4: 0,                   # flags
         5: int(stack),
         6: int(quality),
+        7: _enc.encode_integer_array([int(x) for x in parm]),
     }
     if appraise:
         obj[8] = int(appraise)
     if random_attri:
         obj[9] = encode_random_attri_map(random_attri)
+    return _enc.encode_object(obj)
+
+
+def encode_chat_item(sender_id: int, sender_name: str, chat_info: str,
+                     chattype: int, profession: int = 0, level: int = 1,
+                     comb_value: int = 0, tell_id: int = 0,
+                     tell_name: str = "", linktype: int = -1,
+                     intdata=None, stringdata=None,
+                     guild_id: int = 0, guild_name: str = "",
+                     chat_info2: str = "") -> bytes:
+    """SprotoType.chat_item (ret_chat/ret_offline_chat element).
+
+    Fields (see analysis/SprotoType/chat_item.cs + ret_chat_handler.cs):
+    0 senderId, 1 senderName, 2 tellId, 3 tellName, 4 chatInfo, 5 chattype,
+    6 linktype, 7 intdata (List<long>), 8 stringdata (List<string>),
+    9 senderProfession, 10 level, 11 combValue, 12 guildId, 13 guildName,
+    14 chatInfo2. PlayerChatHistory.OnReceiveChatMessage reads all of these
+    (guildId/guildName come together)."""
+    obj = {
+        0: int(sender_id),
+        1: sender_name or "",
+        4: chat_info or "",
+        5: int(chattype),
+    }
+    if tell_id:
+        obj[2] = int(tell_id)
+    if tell_name:
+        obj[3] = tell_name
+    if linktype is not None and int(linktype) != -1:
+        obj[6] = int(linktype)
+    if intdata:
+        obj[7] = [int(x) for x in intdata]
+    if stringdata:
+        obj[8] = [str(x) for x in stringdata]
+    if profession:
+        obj[9] = int(profession)
+    if level:
+        obj[10] = int(level)
+    if comb_value:
+        obj[11] = int(comb_value)
+    if guild_id:
+        obj[12] = int(guild_id)
+        obj[13] = guild_name or ""
+    if chat_info2 and chat_info2 != chat_info:
+        obj[14] = chat_info2
     return _enc.encode_object(obj)
 
 
