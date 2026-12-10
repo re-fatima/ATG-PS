@@ -83,6 +83,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.UNEQUIP_BADGE: self.h_unequip_badge,
             P.BADGE_MERGE: self.h_badge_merge,
             P.EQUIP_INHERT: self.h_equip_inhert,
+            P.EQUIP_ENHANCE: self.h_equip_enhance,
             P.EQUIP_FASHION_ITEM: self.h_equip_fashion,
             P.UNEQUIP_FASHION_ITEM: self.h_unequip_fashion,
             P.OPEN_ITEM_PACKAGE: self.h_open_item_package,
@@ -1734,22 +1735,40 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 2})
             return
         attrs = db.list_item_attrs(char_id)
-        src_level = int(attrs.get(src_id, {}).get("level", 0) or 0)
-        dst_level = int(attrs.get(dst_id, {}).get("level", 0) or 0)
-        gained = max(0, src_level - 0)
-        if gained == 0:
-            s.respond(msg, {0: 2})  # source has nothing to give
+        src_a = attrs.get(src_id, {})
+        dst_a = attrs.get(dst_id, {})
+        src_level = int(src_a.get("level", 0) or 0)
+        dst_level = int(dst_a.get("level", 0) or 0)
+        # The source item's stored upgrade EXP (gameitem.parm[0]) is what gets
+        # inherited — InhertUIRootLogic.UpdateInfo does
+        # GetUpgradeLevelByExp(levelUpItem.ItemLevel, levelDownItem.Parm[0]).
+        # Items leveled before EXP was tracked (legacy saves / tests) imply the
+        # exp they must have spent to reach their stored level.
+        erow = GD.equip_row(dst_id) or {}
+        part_id = int(erow.get("position", -1)) \
+            if erow.get("position") is not None else ddef.get("subtype", 0)
+        if part_id < 0:
+            part_id = ddef.get("subtype", 0)
+        src_parm = src_a.get("parm") or [0, 0, 0, 0, 0, 1, 0, 0]
+        src_exp = int(src_parm[0]) if src_parm else 0
+        src_exp = max(src_exp,
+                      GD.upgrade_exp_for_levels(part_id, 0, src_level))
+        new_dst_level, used = GD.upgrade_levels_from_exp(
+            part_id, dst_level, src_exp)
+        if used <= 0:
+            s.respond(msg, {0: 2})  # source has no EXP to give
             return
-        cost = gained                       # costCoinsN == 1
+        cost = used                     # costCoinsN == 1 gold per exp
         if db.get_currency(char_id, economy.CURRENCY_GOLD) < cost:
             s.respond(msg, {0: 3})
             return
         db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
-        new_dst_level = dst_level + gained
         # consume the source (destroy its stack + attrs) and bump the target
         if src_bag is not None:
             db.add_item(char_id, src_id, -1)
-        db.set_item_attr(char_id, dst_id, level=new_dst_level)
+        dst_parm = list(dst_a.get("parm") or [0, 0, 0, 0, 0, 1, 0, 0])
+        dst_parm[0] = int(dst_parm[0] or 0) + used
+        db.set_item_attr(char_id, dst_id, level=new_dst_level, parm=dst_parm)
         dst_index = dst_bag if dst_bag is not None \
             else db.get_item_index(char_id, dst_id)
         s.respond(msg, {0: 0, 1: c1, 2: c2,
@@ -1763,8 +1782,98 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.encode_gameitem(dst_index, dst_id, level=new_dst_level)))
         self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
-        log.info("%s inherited %d levels from %s onto %s",
-                 row["name"], gained, src_id, dst_id)
+        log.info("%s inherited %s exp (%s) from %s onto %s (lv %s->%s)",
+                 row["name"], used, src_exp, src_id, dst_id, dst_level,
+                 new_dst_level)
+
+    async def h_equip_enhance(self, s: Session, msg) -> None:
+        """equip_enhance (167): raise a bag equipment item's upgrade level.
+
+        Evidence: analysis/EnhanceUIRootLogic.cs. OnClickUpLevelBtn sends
+        {indexId} to go +1; OnClickAllLevelBtn sends {indexId, level} with the
+        max affordable level. The client pre-validates level (< character
+        level) and affordability (enhance material item 3001 + gold) using
+        EquipData.GetUpgradeExpValByLevel/GetUpgradeMoneyByQualityAndLevel
+        (replicas live in game_data.upgrade_*_cost against the real
+        EquipmentUpgradeData table). The response is NOT wired on the client:
+        the result reaches it through the update_item push below, whose
+        gameitem.level handler calls SetEquipEnhanceLevel(subType, level) and
+        refreshes the enhance window.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        index_id = self._int(msg.body.get(0))
+        item = db.get_item_by_index(char_id, index_id)
+        if item is None:
+            log.warning("%s enhance: unknown item index %s",
+                        row["name"], index_id)
+            return
+        item_id = item["item_id"]
+        worn = index_id >= 10000
+        sdef = economy.ITEMS.get(item_id, {})
+        if sdef.get("type") != "equipment":
+            log.warning("%s enhance: item %s not equipment", row["name"],
+                        item_id)
+            return
+        # EquipData position drives the EquipmentUpgradeData part (0 weapon,
+        # 1..5 armor); for items without a real row fall back to the subtype.
+        erow = GD.equip_row(item_id) or {}
+        part_id = int(erow.get("position", -1)) \
+            if erow.get("position") is not None else sdef.get("subtype", 0)
+        if part_id < 0:
+            part_id = sdef.get("subtype", 0)
+        attrs = db.list_item_attrs(char_id)
+        a = attrs.get(item_id, {})
+        cur_level = max(0, int(a.get("level", 0) or 0))
+        player_level = int(row["level"])
+        requested = self._int(msg.body.get(1), 0)
+        # OnClickUpLevelBtn sends only the indexId (no level field); treat an
+        # absent/zero level as a single upgrade.
+        target = cur_level + 1 if requested <= 0 else requested
+        target = min(target, player_level)          # client caps enhance at lv
+        if target <= cur_level:
+            return                                   # no level to gain
+        quality = int(a.get("quality", 0) or 0)
+        need_exp = GD.upgrade_exp_for_levels(part_id, cur_level, target)
+        need_money = GD.upgrade_money_for_levels(part_id, cur_level, target)
+        if need_exp <= 0 and need_money <= 0:
+            log.warning("%s enhance %s: no upgrade table for part %s up to %s",
+                        row["name"], item_id, part_id, target)
+            return
+        # enhance material is ItemData 3001 ("零散配件"): one unit per exp point
+        have_material = db.get_item_count(char_id, 3001)
+        have_gold = db.get_currency(char_id, economy.CURRENCY_GOLD)
+        if have_material < need_exp or have_gold < need_money:
+            log.info("%s enhance %s -> lv %s blocked: need %s mat/%s gold, "
+                     "have %s/%s", row["name"], item_id, target, need_exp,
+                     need_money, have_material, have_gold)
+            return
+        db.add_item(char_id, 3001, -need_exp)
+        db.add_currency(char_id, economy.CURRENCY_GOLD, -need_money)
+        prev_exp = max(0, int((
+            (a.get("parm") or [0])[0] if isinstance(a.get("parm"), (list, tuple))
+            and len(a.get("parm")) else 0) or 0))
+        db.set_item_attr(char_id, item_id, level=target,
+                         parm=[prev_exp + need_exp] +
+                              list(a.get("parm") or [0])[1:])
+        # live-update the item (client derives EquipEnhanceList[subType] from
+        # the pushed gameitem.level) and refresh combat/power
+        self._sync_backpack(s, char_id)
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIPPACK if worn else P.CONTAINER_EQUIP_BACKPACK,
+            index_id,
+            P.encode_gameitem(index_id, item_id, quality=quality,
+                              level=target,
+                              parm=[prev_exp + need_exp] +
+                                   list(a.get("parm") or [0])[1:])))
+        self._refresh_attr_push(s, char_id)
+        s.respond(msg, {0: 0})
+        log.info("%s enhanced %s (part %s) %s -> lv %s (exp +%s, gold -%s)",
+                 row["name"], item_id, part_id, cur_level, target,
+                 need_exp, need_money)
 
     async def h_equip_fashion(self, s: Session, msg) -> None:
         db = self.server.db

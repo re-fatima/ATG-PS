@@ -90,6 +90,7 @@ CHANGE_ITEM_STATE = 240
 EQUIP_APPRAISE = 303  # appraise (identify) an equipment item's random attrs
 EQUIP_REFINE = 183    # refine (equip-strengthen) an accessory part
 EQUIP_INHERT = 184    # inherit upgrade/refine from one item to another
+EQUIP_ENHANCE = 167   # equip upgrade (enhance) using EquipmentUpgradeData
 BADGE_MERGE = 199     # merge badge fragments into a badge
 SYNC_BADGEPACK_ITEM = 604
 SYNC_FASHION_BACKPACK_ITEM = 616
@@ -705,6 +706,10 @@ REQUEST_SPECS = {
     # refine: {Id(0) s, preId(1) s, curId(2) s, partId(3) i, level(4) i,
     #          safe(5) b} — see RefineUIRootLogic.OnClickRefineUpgradeBtn
     EQUIP_REFINE: {0: "s", 1: "s", 2: "s", 3: "i", 4: "i", 5: "b"},
+    # equip_enhance: {indexId(0) bag item, level(1) optional target level —
+    #                  EnhanceUIRootLogic.OnClickUpLevelBtn sends just the
+    #                  item, OnClickAllLevelBtn sends the computed max level}
+    EQUIP_ENHANCE: {0: "i", 1: "i"},
     # inherit: {indexId1(0), containerType1(1), indexId2(2), containerType2(3)}
     EQUIP_INHERT: {0: "i", 1: "i", 2: "i", 3: "i"},
     # badge_merge: {indexId(0) bag fragment index, nextItemId(1) target badge

@@ -15,6 +15,7 @@ to the client file that defines its contract.
 | 122–126 | `send_mail`, `mail_operation`, `add_friend`, `del_friend`, `request_update_friend_useinfo` | `h_send_mail`, `h_mail_operation`, `h_add_friend`, `h_del_friend` | `MailUIRootLogic.cs`, `FriendRootLogic.cs` |
 | 129/115 | `sell_item`, `use_item` | `h_sell_item` (real ItemData vendor price), `h_use_item` | `BackPackRootLogicScript.cs`, `ItemUseRootLogic.cs` |
 | 139–141 | `request_update_storagepack`, `put/take_item_storagepack` | `h_request_update_storagepack`, `h_put_item_storagepack`, `h_take_item_storagepack` | `WareHouseRootLogic.cs` |
+| **167** | `equip_enhance` | `h_equip_enhance` | `EnhanceUIRootLogic.cs` |
 | **183/184/303** | `equip_refine`, `equip_inhert`, `equip_appraise` | `h_equip_refine`, `h_equip_inhert`, `h_equip_appraise` | `StrengthenUIRootLogic.cs`, `InhertUIRootLogic.cs`, `AppraiseRootLogic.cs` |
 | 185/186 | `equip_badge`, `unequip_badge` | `h_equip_badge`, `h_unequip_badge` | `BadgeRootLogic.cs`, `BackPackRootLogicScript.cs` |
 | **199** | `badge_merge` | `h_badge_merge` | `BadgeMergeRootLogic.cs` |

@@ -11,6 +11,31 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-10, equip enhance/inherit EXP curve)
+
+- **`equip_enhance(167)` implemented.** The reachable upgrade (强化, EnhanceUIRootLogic) flow:
+  request `{indexId(0)}` = one level (OnClickUpLevelBtn sends no level) or `{indexId, level}`
+  = batch/all (OnClickAllLevelBtn). Costs are `EquipData.GetUpgradeExpValByLevel` (exp item
+  **3001** "零散配件", one unit per exp) + `GetUpgradeMoneyByQualityAndLevel` (gold), both read
+  from the real `EquipmentUpgradeData` rows now emitted by `tools/extract_data_tables.py`
+  (`upgrade` key: 12 K-values + LevelupParameterK/B + MoneyParameterK1/B1 per part/Level).
+  `server/game_data.py` adds `_upgrade_k`/`_upgrade_row`/`upgrade_exp_cost`/
+  `upgrade_money_cost`/`upgrade_exp_for_levels`/`upgrade_money_for_levels`/
+  `upgrade_levels_from_exp`. **v235 indexing quirk**: attribute-K uses
+  `mCacheUpgradeDataList[itemLevel-1]` (Level==itemLevel) but EXP/money use
+  `list[itemLevel]` (Level==itemLevel+1) — cost helpers look up Level+1.
+  Enhance result is delivered via `update_item.gameitem.level` (client's update_item handler
+  calls `SetEquipEnhanceLevel(subType, level)`; no response handler is registered for 167, so
+  the server also acks `{0:0}` for tests). Level capped at character level. Gameitem `parm[0]`
+  accumulates spent EXP. `main_player_create` field 14 (`equip_enhance` enhance_info per slot)
+  is now patched from equipped items' levels.
+- **`equip_inhert(184)` now uses the real EXP curve** (was a documented level-transfer
+  simplification): `InhertUIRootLogic` does `GetUpgradeLevelByExp(levelUpItem.ItemLevel,
+  levelDownItem.Parm[0])`; the fee is costCoinsN==1 gold per EXP consumed, target gains the
+  curve's levels and inherits the source's EXP. Legacy/pre-EXP items imply EXP from their level.
+- **Tests**: `tests/test_equip_enhance.py` (4 cases incl. cap + blocked paths),
+  `tests/test_equip_inhert.py` updated for the curve; full suite 117 passed.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

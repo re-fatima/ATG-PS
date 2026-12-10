@@ -1,0 +1,138 @@
+"""equip_enhance (tag 167) — the EnhanceUIRootLogic "强化" flow.
+
+Evidence from analysis/EnhanceUIRootLogic.cs:
+  * OnClickUpLevelBtn sends {indexId} (one level),
+    OnClickAllLevelBtn sends {indexId, level} (the max affordable target).
+  * Costs are EquipData.GetUpgradeExpValByLevel (enhance material ItemData
+    3001 "零散配件", one unit per exp) + GetUpgradeMoneyByQualityAndLevel
+    (gold), replicas in game_data.upgrade_*_cost against the real
+    EquipmentUpgradeData table.
+  * The client caps enhance level at the character's level.
+  * There is NO response handler wired for equip_enhance: the result reaches
+    the client through update_item.gameitem.level, whose handler calls
+    SetEquipEnhanceLevel(subType, level). parm[0] accumulates the upgrade EXP
+    that equip_inhert later transfers.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest
+
+from server import economy
+from server import game_data as GD
+from server import protocol as P
+
+from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
+from tests.test_accounts import create_character, register_and_login  # noqa
+
+
+@pytest.mark.asyncio
+async def test_enhance_single_level_deducts_material_and_gold(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "Enhancer")
+        srv.db.add_item(char_id, 10001, 1)            # LVL1 weapon (part 0)
+        srv.db.add_item(char_id, 3001, 100)           # enhance material
+        srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 200_000)
+        idx = srv.db.get_item_index(char_id, 10001)
+        gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+        mat_before = srv.db.get_item_count(char_id, 3001)
+
+        # single-level: the client sends just the indexId (OnClickUpLevelBtn)
+        resp = await c.rpc(P.EQUIP_ENHANCE, {0: idx})
+        assert resp.body[0] == 0
+
+        attrs = srv.db.list_item_attrs(char_id)
+        assert int(attrs[10001].get("level", 0)) == 1
+        # 0->1 costs 1 exp (LevelupParameterB) and floor(MoneyB) == 5000 gold
+        assert int(attrs[10001]["parm"][0]) == 1
+        assert srv.db.get_item_count(char_id, 3001) == mat_before - 1
+        assert srv.db.get_currency(
+            char_id, economy.CURRENCY_GOLD) == gold_before - 5000
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_enhance_all_to_target_level(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "EnhanceAll")
+        srv.db.add_item(char_id, 10001, 1)
+        srv.db.add_item(char_id, 3001, 10_000_000)
+        srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 20_000_000_000)
+        idx = srv.db.get_item_index(char_id, 10001)
+        exp_0_3 = GD.upgrade_exp_for_levels(0, 0, 3)     # 1 + 1 + 2 = 4
+        gold_0_3 = GD.upgrade_money_for_levels(0, 0, 3)  # 5k+10k+15k = 30k
+        gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+
+        resp = await c.rpc(P.EQUIP_ENHANCE, {0: idx, 1: 3})
+        assert resp.body[0] == 0
+
+        attrs = srv.db.list_item_attrs(char_id)
+        assert int(attrs[10001].get("level", 0)) == 3
+        assert int(attrs[10001]["parm"][0]) == exp_0_3
+        assert srv.db.get_item_count(char_id, 3001) == 10_000_000 - exp_0_3
+        assert srv.db.get_currency(
+            char_id, economy.CURRENCY_GOLD) == gold_before - gold_0_3
+        # capping: asking beyond the character level clamps at it
+        player_level = srv.db.get_character(char_id)["level"]
+        resp = await c.rpc(P.EQUIP_ENHANCE, {0: idx, 1: 999})
+        assert resp.body[0] == 0
+        assert int(srv.db.list_item_attrs(char_id)
+                   [10001].get("level", 0)) == player_level
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_enhance_blocked_without_materials(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "NoMats")
+        srv.db.add_item(char_id, 10001, 1)
+        srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 200_000)
+        idx = srv.db.get_item_index(char_id, 10001)
+        gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+
+        # no material 3001 at all -> the server drops the request (the client
+        # pre-validates and would never send it), so nothing changes and no
+        # response is emitted
+        await c.send_request(P.EQUIP_ENHANCE, {0: idx})
+        await c.drain()
+        attrs = srv.db.list_item_attrs(char_id)
+        assert int(attrs.get(10001, {}).get("level", 0)) == 0
+        assert srv.db.get_currency(
+            char_id, economy.CURRENCY_GOLD) == gold_before
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_enhance_unknown_item_is_ignored(server):
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "BadEnhance")
+        # no such bag row -> dropped, no crash, no response
+        await c.send_request(P.EQUIP_ENHANCE, {0: 999999})
+        await c.drain()
+        # a consumable (type != equipment) must not be enhanced either
+        srv.db.add_item(char_id, 1, 5)                     # Health Potion
+        consumable_idx = srv.db.get_item_index(char_id, 1)
+        await c.send_request(P.EQUIP_ENHANCE, {0: consumable_idx})
+        await c.drain()
+        assert srv.db.get_item_count(char_id, 1) == 5
+        assert srv.db.get_item_count(char_id, 3001) == 0
+    finally:
+        await c.close()

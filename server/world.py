@@ -640,6 +640,20 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
         fields[16] = int(skill_index)   # selected skill plan (1 or 2)
     if equip is not None:
         fields[9] = _patch_template_equip(fields[9], equip, equip_attrs or {})
+        # 14=equip_enhance: per-equip-slot upgrade levels (enhance_info map
+        # keyed by subType) that ObjInitPlayerData reads into
+        # EnhanceLevelList. Each slot mirrors the combat/upgrade level of the
+        # item worn there; empty slots stay 0. equip_enhance(167) live-updates
+        # these via update_item.gameitem.level.
+        slot_levels = [0] * 6
+        for slot, iid, _q in equip:
+            slot = int(slot)
+            if 0 <= slot < 6:
+                lv = int((equip_attrs or {}).get(iid, {}).get("level", 0) or 0)
+                slot_levels[slot] = max(slot_levels[slot], lv)
+        fields[14] = sproto.encode_object_array([
+            P._enc.encode_object({0: slot_levels[i], 1: i})
+            for i in range(6)])
     # attribute_other refine fields (9..12 part levels, 13 total) and guild
     # fields (6..8) are patched in so the client's refine window and guild
     # tag render the real saved state.

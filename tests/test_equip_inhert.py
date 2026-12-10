@@ -1,12 +1,12 @@
-"""Milestone 8: equip_inhert (tag 184) — the InhertUIRootLogic flow.
+"""equip_inhert (tag 184) — the InhertUIRootLogic flow (v235 EXP curve).
 
 Evidence from analysis/InhertUIRootLogic.cs: ClickInhertBtn sends
 {containertype1(1), indexId1(0), containertype2(3), indexId2(2)}; a response
 state of 0 updates both GameItems in place (item1 tag 3 / item2 tag 4).
-costCoinsN == 1: the cash fee equals the number of upgrade levels gained.
-The v1.19 EXP-curve (EquipData.GetUpgradeLevelByExp) is not replicated — the
-server transfers the source's whole stored upgrade `level` onto the target
-and consumes the source (documented divergence, see FEATURE_COVERAGE.md).
+The fee is costCoinsN == 1 gold per EXP point consumed and the levels the
+target gains come from EquipData.GetUpgradeLevelByExp(levelUpItem.ItemLevel,
+levelDownItem.Parm[0]) — the source's stored upgrade EXP (gameitem.parm[0]),
+not its raw level.
 """
 
 import os
@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from server import economy
+from server import game_data as GD
 from server import protocol as P
 
 from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
@@ -33,6 +34,11 @@ async def test_inherit_transfers_levels_and_consumes_source(server):
         # two weapons (equip slot subtype 0)
         srv.db.add_item(char_id, 10001, 1)
         srv.db.add_item(char_id, 10101, 1)
+        # A level-5 source implies it spent total_exp(0..5) == 9 upgrade EXP
+        # (EquipmentUpgradeData LevelupParameterK/B for part 0). Pre-EXP items
+        # level straight to 5; the server derives the implied EXP.
+        exp_to_lv5 = GD.upgrade_exp_for_levels(0, 0, 5)
+        assert exp_to_lv5 == 9
         srv.db.set_item_attr(char_id, 10001, level=5)   # source upgrade level
         srv.db.set_item_attr(char_id, 10101, level=0)
         srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 1000)
@@ -45,13 +51,14 @@ async def test_inherit_transfers_levels_and_consumes_source(server):
         assert resp.body[0] == 0
         assert resp.body[1] == 0
         assert resp.body[2] == 0
-        # source consumed, target levelled, 5 gold charged (costCoinsN==1)
+        # source consumed, target levelled, exp-converted fee charged
+        # (costCoinsN == 1 gold per exp point used)
         assert srv.db.get_item_count(char_id, 10001) == 0
         assert srv.db.get_item_count(char_id, 10101) == 1
         attrs = srv.db.list_item_attrs(char_id)
         assert int(attrs[10101].get("level", 0)) == 5
         assert srv.db.get_currency(
-            char_id, economy.CURRENCY_GOLD) == cash_before - 5
+            char_id, economy.CURRENCY_GOLD) == cash_before - exp_to_lv5
     finally:
         await c.close()
 

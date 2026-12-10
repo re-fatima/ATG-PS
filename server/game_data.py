@@ -232,6 +232,83 @@ def _upgrade_k(item_id, row, quality_value_idx: int, item_level: int) -> float:
     return krow[base_idx + quality_value_idx] / 100.0 * item_level
 
 
+def _upgrade_row(part_id, item_level: int):
+    """Raw EquipmentUpgradeData row for an equip part at an upgrade level.
+
+    Row layout (see tools/extract_data_tables.py): indices 0..11 are the
+    per-class K values, 12=LevelupParameterK, 13=LevelupParameterB,
+    14=MoneyParameterK1, 15=MoneyParameterB1. Returns None out of range."""
+    if item_level <= 0:
+        return None
+    return equipment_tables()["upgrade"].get(str(part_id), {}).get(
+        str(item_level))
+
+
+def upgrade_exp_cost(part_id: int, item_level: int) -> int:
+    """EquipData.GetUpgradeExpValByLevel (exp material count to go from
+    `item_level` to item_level+1): floor(LevelB + LevelK * level^2 * 3),
+    with LevelK = LevelupParameterK / 100.
+
+    v235 indexing quirk: the EXP/Money helpers index `mCacheUpgradeDataList`
+    by `itemLevel` while the attribute-K helper indexes it by `itemLevel - 1`
+    (see EquipData.GetUpgradeExpValByLevel vs GetAttrValByQualityAndLevel),
+    so the cost row for upgrading out of `item_level` is table Level+1."""
+    row = _upgrade_row(part_id, item_level + 1)
+    if row is None:
+        return 0
+    return int(row[13] + (row[12] or 0) / 100.0 * item_level * item_level * 3.0)
+
+
+def upgrade_money_cost(part_id: int, item_level: int, item_quality: int = 0) -> int:
+    """EquipData.GetUpgradeMoneyByQualityAndLevel replica:
+    floor(MoneyB + MoneyK * level). The client always uses the white-quality
+    money parameters (GetMoneyKByQuality/GetMoneyBByQuality read
+    MoneyWhitK/B unconditionally), so item_quality is accepted but unused. The
+    cost row is table Level+1 (see upgrade_exp_cost)."""
+    row = _upgrade_row(part_id, item_level + 1)
+    if row is None:
+        return 0
+    return int(row[15] + (row[14] or 0) / 100.0 * item_level)
+
+
+def upgrade_exp_for_levels(part_id: int, from_level: int,
+                           to_level: int) -> int:
+    """Total enhance-material (exp) needed to raise a part from `from_level`
+    up to (not including) `to_level`."""
+    total = 0
+    for lv in range(int(from_level), int(to_level)):
+        total += upgrade_exp_cost(part_id, lv)
+    return total
+
+
+def upgrade_money_for_levels(part_id: int, from_level: int,
+                             to_level: int, item_quality: int = 0) -> int:
+    """Total gold needed to raise a part from `from_level` to `to_level`."""
+    total = 0
+    for lv in range(int(from_level), int(to_level)):
+        total += upgrade_money_cost(part_id, lv, item_quality)
+    return total
+
+
+def upgrade_levels_from_exp(part_id: int, cur_level: int, exp: int) -> tuple:
+    """EquipData.GetUpgradeLevelByExp replica: consume `exp` to gain levels.
+
+    Returns (new_level, used_exp) — the target level reached and how much of
+    the supplied exp was actually consumed. Loops while the remaining exp
+    covers the next step's cost (LevelB + LevelK * level^2 * 3)."""
+    remaining = int(exp)
+    used = 0
+    lv = int(cur_level)
+    while remaining > 0:
+        need = upgrade_exp_cost(part_id, lv)
+        if need <= 0 or remaining < need:
+            break
+        remaining -= need
+        used += need
+        lv += 1
+    return lv, used
+
+
 def attribute_value_by_quality_and_level(item_id, quality_value_idx: int,
                                          item_quality: int,
                                          item_level: int) -> int:

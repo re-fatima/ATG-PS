@@ -140,8 +140,11 @@ def _build_equip_tables(tables: dict) -> dict:
             "EquipStar": stars,
         })
 
-    # EquipmentUpgradeData: PartID -> Level -> 12 K values
-    # [ParamK1..4 (Bat), QJK1..4, NQK1..4]
+    # EquipmentUpgradeData: PartID -> Level -> 12 K values + upgrade costs
+    # [ParamK1..4 (Bat), QJK1..4, NQK1..4, LevelupParameterK,
+    #  LevelupParameterB, MoneyParameterK1, MoneyParameterB1]
+    # (indices 12-15 are appended: equip_enhance(167) uses the EXP and money
+    # curves — EquipData.GetUpgradeExpValByLevel / GetUpgradeMoneyByQualityAndLevel.)
     upgrade = {}
     _, u_rows = _parse_table(tables["EquipmentUpgradeData"])
     for r in u_rows:
@@ -158,6 +161,8 @@ def _build_equip_tables(tables: dict) -> dict:
             _int(r.get("QJParameterK3")), _int(r.get("QJParameterK4")),
             _int(r.get("NQParameterK1")), _int(r.get("NQParameterK2")),
             _int(r.get("NQParameterK3")), _int(r.get("NQParameterK4")),
+            _int(r.get("LevelupParameterK")), _int(r.get("LevelupParameterB")),
+            _int(r.get("MoneyParameterK1")), _int(r.get("MoneyParameterB1")),
         ]
 
     # BaseLvData: per-level recommended power + base attributes per class.

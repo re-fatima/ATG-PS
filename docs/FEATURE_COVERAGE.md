@@ -48,8 +48,8 @@ not implemented / no evidence.
 | Equip/unequip + worn model | ✔ server | `character.equip` map, `_equip_visual_parts` swappable live meshes |
 | **Appraise** | ✔ server | `equip_appraise(303)`: gold fee → random attrs rolled first, quality derived from their score (`EquipQualityScore`/`AttInitialScore`); server-gated to bag items |
 | **Refine** | ✔ server | `equip_refine(183)`; cost/extra from real `RefineData` rows (`game_data.refine_data`) |
-| **Inherit** | partial | `equip_inhert(184)` transfers the source's whole stored upgrade `level` onto the target (cost = levels gained × `costCoinsN=1`); the v1.19 EXP curve (`EquipData.GetUpgradeLevelByExp`) is **not** replicated — server tracks one `level` per item, not the per-item EXP bucket. Documented divergence. |
-| Equipment upgrade (EXP item levels) | unsupported | No dedicated upgrade handler; bag items carry a persistable `level` (gameitem tag 3) that appraise/refine/inherit consume |
+| **Inherit** | ✔ server | `equip_inhert(184)` now follows the v235 EXP curve: the fee is `costCoinsN=1` gold per EXP point and the levels gained come from `EquipData.GetUpgradeLevelByExp(levelUpItem.ItemLevel, levelDownItem.Parm[0])`. `gameitem.parm[0]` stores the item's accumulated upgrade EXP; legacy items without stored EXP imply it from their level. |
+| **Enhance** | ✔ server | `equip_enhance(167)`: single (indexId only) or batch (indexId + target level); costs `GetUpgradeExpValByLevel` material 3001 + `GetUpgradeMoneyByQualityAndLevel` gold from the real `EquipmentUpgradeData` table; level capped at character level; result delivered via `update_item.gameitem.level` (the client's `update_item` handler calls `SetEquipEnhanceLevel`), parm[0] accumulates EXP for inherit; reflected in `main_player_create` field 14 (`enhance_info` per equip slot) |
 | Inlay / weapon_inhert | unsupported | `equip_inlay(304)`, `weapon_inhert(305)` have client specs but no server handler — no evidence of a server flow |
 
 ## Social & guilds
