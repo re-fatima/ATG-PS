@@ -147,6 +147,6 @@ class WildHandlersMixin:
         db.add_exp(char_id, reward["exp"])
         s.respond(msg, {0: 0, 1: best, 2: reward["gold"]})
         s.push(P.SHOW_REWARD_ITEMS_TIPS,
-               {0: reward["gold"], 1: 0, 2: sproto.encode_object_array([])})
+               P.encode_reward_tips([(1001, reward["gold"])]))
         log.info("char %s survive finish wave %d (best %d)",
                  row["name"], wave, best)

@@ -11,6 +11,54 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-10, sign-in panels live on the REAL client)
+
+- **Weekly + monthly sign-in implemented against the REAL tables and verified
+  in the sim harness (original Assembly-CSharp.dll under Mono).** The sign
+  panels were second-class: `request_sign_week_info(253)` /
+  `request_sign_30_day_info(252)` went to `h_info_burst` (empty reply, no
+  push), so the wait box the client opens (`WaitResponseUIRootLogic.OpenWaitBox
+  (255/254)`) never closed and the panels never refreshed. Now:
+  - `tools/extract_data_tables.py` parses `SignInWeekData` (7 rows: per-day
+    XD/QJ/NQS profession columns + ItemID2..5) and `SignInMonthData` (31 rows:
+    ItemID/ItemCount/PriceType/PriceCost — the replenish price). Header
+    detection now scores candidate rows on unicode-char density (those CSVs
+    have a `*,Day,...` header).
+  - `server/game_data.py`: `week_sign_rewards(profession, day)` (day = XD/QJ/NQS
+    ItemID1 + ItemID2..5, mirroring `SignWeekRootLogic.CalshowDayList`),
+    `month_sign_rewards(day)`, `month_replenish_price(day)`.
+  - `server/handlers.py`: `h_request_sign_week_info` pushes
+    `ret_request_sign_week_info(641)` `{cur_sign, cur_sign_state, complete}`
+    and ACKs; sign RPCs grant the REAL day rewards (currency items via
+    balances, else backpack), reply `{0:0, 1:day}`, then push
+    `show_reward_items_tips(638)` with the granted items AND
+    `ret_sign_week(643)`/`ret_sign_30_day(642)` `{cur_sign, cur_sign_state}`
+    (closes the client wait box + refreshes panel + pops the reward UI).
+    Same-day/idempotent/complete handled (reply 0/1/2). Week bucket =
+    epoch-day//7; month bucket = `year*100+month` with `count` = days in the
+    calendar month (replenish fields left at 0/false; SignInMonthData
+    PriceType/PriceCost still unused by any RPC — the client never sends a
+    replenish request).
+  - `server/protocol.py`: `RET_SIGN_WEEK {0:i,1:b}` (client class fields:
+    cur_sign int, cur_sign_state BOOL), `RET_SIGN_30_DAY {0:i,1:i,2:i,3:b,4:b,
+    5:i,6:s}` (`replenish`/`sys_sign`, `replenish_sign_state`, `count`, `str`),
+    and the 641/640 info classes. Signature note: `RESPONSE_ALIASES` no longer
+    maps SIGN_WEEK/SIGN_30_DAY -> the ret_sign_* classes — the ack's field-1
+    is an INT day while the push's field-1 is a BOOL sign-state; aliasing
+    misdecoded the ack in test clients.
+  - `tools/sim_client/src/ScenarioRunner.cs` `DoWaitPushes` now CONSUMES a
+    matched push (per tag) so a second `show_reward_items_tips` in one scenario
+    matches its own push instead of the first of the session.
+  - `tools/sim_client/scenarios/signin.json` drives the full original-client
+    flow: sign_week -> decode 638 (items.Count 5 = day-1 XD reward set) + 643
+    (cur_sign 1, state False); request_sign_week_info -> 641; sign_30_day ->
+    638 (items.Count 1 = 1002x20) + 642; request_sign_30_day_info -> 640.
+    **All steps PASS under the original client.**
+  - `tests/test_game_systems.py::test_sign_in_rewards` now asserts the real
+    tables (gold +10000, backpack 9011/3001, ingot +20), tip pushes decode,
+    second-same-day refusal, and the 641/640 state pushes. Full suite: **135
+    passed** (~66 s); `tools/check_protocol_specs.py` 0 issues.
+
 ## Latest changes (2026-12-10, level-reward welfare flow)
 
 - **Welfare "earn at level" implemented end-to-end.** The panel is driven by

@@ -76,8 +76,8 @@ def _parse_table(text: str):
     rows = [ln.split(",") for ln in lines]
     candidates = [
         (sum(ord(c) > 0x7F for c in "".join(r[1:])), i)
-        for i, r in enumerate(rows[:8])
-        if len(r) > 2 and r[1] in ("ID", "PartID", "Lv", "Key")
+        for i, r in enumerate(rows[:12])
+        if len(r) > 2 and r[1] in ("ID", "PartID", "Lv", "Key", "Day")
     ]
     if not candidates:
         return [], []

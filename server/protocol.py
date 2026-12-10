@@ -906,8 +906,11 @@ RESPONSE_SPECS = {
     SEND_MAIL_BOX: {0: "oa"},
     MAIL_DELETE: {0: "i"},
     SEND_DAILY_MISSION: {0: "oa"},
-    RET_SIGN_WEEK: {0: "i", 1: "i"},
-    RET_SIGN_30_DAY: {0: "i", 1: "i"},
+    # sign-in pushes are decoded by the client's REQUEST classes:
+    # ret_sign_week/ret_sign_30_day/ret_request_*_info (guid 1 = sign state
+    # today is a BOOLEAN, and the 30-day body carries replenish/sys fields).
+    RET_SIGN_WEEK: {0: "i", 1: "b"},
+    RET_SIGN_30_DAY: {0: "i", 1: "i", 2: "i", 3: "b", 4: "b", 5: "i", 6: "s"},
     RET_MOUNT_INFO: {0: "oa"},
     RET_BUY_CAR_SHOP: {0: "i"},
     ENTER_COPY_SCENE: {0: "i"},
@@ -951,8 +954,9 @@ RESPONSE_SPECS = {
     RET_REQUEST_ACTIVITY_INFO: {0: "oa"},
     RET_REQUEST_DANCE_INFO: {0: "oa"},
     RET_REQUEST_GUILD_BOSS: {0: "i", 1: "i"},
-    RET_REQUEST_30_DAY_INFO: {0: "i"},
-    RET_REQUEST_SIGN_WEEK_INFO: {0: "i"},
+    RET_REQUEST_30_DAY_INFO: {0: "i", 1: "i", 2: "i", 3: "b", 4: "b", 5: "i",
+                              6: "s"},
+    RET_REQUEST_SIGN_WEEK_INFO: {0: "i", 1: "b", 2: "b"},
     RET_REQUEST_INVEST_PACK: {0: "oa"},
     RET_REQUEST_DAILY_BUY: {0: "oa"},
     RET_REQUEST_DAILY_ACTIVE: {0: "oa"},
@@ -987,8 +991,9 @@ RESPONSE_ALIASES = {
     SEARCH_GUILD: RET_SEARCH_GUILD,
     ADD_FRIEND: RET_ADD_FRIEND,
     DEL_FRIEND: RET_DEL_FRIEND,
-    SIGN_WEEK: RET_SIGN_WEEK,
-    SIGN_30_DAY: RET_SIGN_30_DAY,
+    # SIGN_WEEK / SIGN_30_DAY are fire-and-forget (no client response class);
+    # the server ack (0/day) is decoded untyped, never via the ret_sign_*
+    # push class (whose field 1 is a boolean sign-state, not the day int).
     REQUEST_MOUNT_INFO: RET_MOUNT_INFO,
     BUY_CAR_SHOP: RET_BUY_CAR_SHOP,
     REQUEST_RANK_PVP_DATA: SYN_RANK_PVP_DATA,
@@ -1197,6 +1202,19 @@ def encode_reward_item(item_id, count: int, quality: int = 0) -> bytes:
     return _enc.encode_object({0: str(item_id), 1: int(count), 2: int(quality)})
 
 
+def encode_reward_tips(items) -> dict:
+    """show_reward_items_tips(638) push body: [(item_id, count), ...].
+
+    The client schema has ONE field (0 = List<item>) — the reward classes of
+    item/gameitem/drop. Currency amounts MUST be expressed as item rows
+    (1001 cash / 1003 diamond); pushing a bare int at field 0/1 makes the
+    original client read it as an array head and throw 'invalid array value'
+    (verified against the real Assembly-CSharp.dll under Mono).
+    """
+    return {0: _enc.encode_object_array(
+        [encode_reward_item(i, c) for i, c in items])}
+
+
 def encode_acceptdamge(obj_id: int, damage: int, skill_id: str = "1",
                        cri: bool = False) -> bytes:
     """SprotoType.acceptdamge element (show_damage_board / accept_damge):
@@ -1255,17 +1273,6 @@ def encode_shop_good(goods_id: int, item_id: int, count: int,
     currency(3), price(4)}."""
     return _enc.encode_object({
         0: goods_id, 1: item_id, 2: count, 3: currency, 4: price,
-    })
-
-
-def encode_reward_tips(items: dict, gold: int = 0, diamond: int = 0) -> bytes:
-    """show_reward_items_tips body: {gold(0), diamond(1), items(2, object array
-    of encode_item_stack)} — the client shows a reward popup for this."""
-    stacks = [_enc.encode_object({0: iid, 1: cnt}) for iid, cnt in items.items()]
-    return _enc.encode_object({
-        0: gold,
-        1: diamond,
-        2: _enc.encode_object_array(stacks),
     })
 
 

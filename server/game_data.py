@@ -682,6 +682,66 @@ def retrieve_items(level: int, row: dict) -> list:
 
 # Currency/consumable item ids the reward tables use: 1001 cash, 1002 gold
 # (ingot), 1003 diamond.
+def _sign_rows(table: str) -> list:
+    """Return the SignInWeekData / SignInMonthData rows (raw dicts).
+
+    Both tables were unparseable by the first extractor pass (their header
+    column is *Day*, not *ID*); `tools/check_protocol_specs.py` now pulls
+    them, keyed by day 1..7 / 1..31.
+    """
+    return game_tables().get(table, [])
+
+
+def week_sign_rewards(profession: int, day: int) -> list:
+    """Day 1..7 sign reward rows: [(item_id, count, quality), ...].
+
+    Mirrors SignWeekRootLogic.CalshowDayList: the day's reward is the
+    profession column (XD/QJ/NQS ItemID1 — the "best" item shown in the
+    3D preview) plus ItemID2..5. Columns come straight off real
+    SignInWeekData rows.
+    """
+    rows = _sign_rows("SignInWeekData")
+    idx = day - 1
+    if not (0 <= idx < len(rows)):
+        return []
+    r = rows[idx]
+    col = {0: "XD", 1: "QJ", 2: "NQS"}.get(profession, "XD")
+    out = []
+    first = (r.get(col + "ItemID1") or "").strip()
+    if first:
+        out.append((int(first), int(r.get(col + "ItemCount1") or 1),
+                    int(r.get(col + "ItemQuality1") or 0)))
+    for i in range(2, 6):
+        iid = (r.get("ItemID%d" % i) or "").strip()
+        if iid:
+            out.append((int(iid), int(r.get("ItemCount%d" % i) or 1),
+                        int(r.get("ItemQuality%d" % i) or 0)))
+    return out
+
+
+def month_sign_rewards(day: int) -> list:
+    """Day 1..31 sign reward rows: [(item_id, count), ...] from
+    SignInMonthData (ItemID/ItemCount columns, no quality)."""
+    rows = _sign_rows("SignInMonthData")
+    idx = day - 1
+    if not (0 <= idx < len(rows)):
+        return []
+    r = rows[idx]
+    iid = (r.get("ItemID") or "").strip()
+    return [(int(iid), int(r.get("ItemCount") or 1))] if iid else []
+
+
+def month_replenish_price(day: int):
+    """(PriceType, PriceCost) to make up a missed day-N sign; None if the
+    table lacks the row. SignInMonthData PriceType is a currency kind."""
+    rows = _sign_rows("SignInMonthData")
+    idx = day - 1
+    if not (0 <= idx < len(rows)):
+        return None
+    r = rows[idx]
+    return (int(r.get("PriceType") or 0), int(r.get("PriceCost") or 0))
+
+
 def currency_item_currency(item_id: int):
     """Map an ItemData currency id to a server currency constant (or None)."""
     from . import economy  # deferred: economy imports game_data

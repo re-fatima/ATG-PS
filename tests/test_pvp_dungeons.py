@@ -18,6 +18,28 @@ from tests.test_economy import (decode_object_array, fresh_account,
                                 login_and_pick)
 
 
+_REWARD_ITEM_SPEC = {0: "s", 1: "i", 2: "i"}
+
+
+def _tip_items(frame):
+    """Decode the show_reward_items_tips(638) body into {itemId(str): count}.
+
+    The client schema has ONE field (0 = List<item>); currency rewards travel
+    as item rows (1001 cash / 1003 diamond), not bare ints.
+    """
+    import struct
+    data = sproto.as_bytes(frame.body[0])
+    items = {}
+    i = 0
+    while i < len(data):
+        n = struct.unpack_from("<I", data, i)[0]
+        i += 4
+        d = sproto.decode_typed(data[i:i + n], _REWARD_ITEM_SPEC)
+        items[d[0]] = d[1]
+        i += n
+    return items
+
+
 def _drain_pushes(c, want_type, want_count=1, timeout=3.0):
     """Legacy helper kept for compatibility: collect pushes via the client."""
     return []
@@ -78,8 +100,9 @@ async def test_copy_scene_full_dungeon_run(server):
     tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
     assert tips is not None, "reward tips on dungeon clear"
     reward = cdef["reward"]
-    assert tips.body[0] == reward["gold"]
-    assert tips.body[1] == reward["diamond"]
+    got = _tip_items(tips)
+    assert got.get("1001") == reward["gold"]
+    assert got.get("1003") == reward["diamond"]
 
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
         gold_before + reward["gold"]

@@ -197,8 +197,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_ACTIVITY_INFO: self.h_info_burst,
             P.REQUEST_DANCE_INFO: self.h_info_burst,
             P.REQUEST_GUILD_BOSS: self.h_info_burst,
-            P.REQUEST_SIGN_30_DAY_INFO: self.h_info_burst,
-            P.REQUEST_SIGN_WEEK_INFO: self.h_info_burst,
+            P.REQUEST_SIGN_30_DAY_INFO: self.h_request_sign_30_day_info,
+            P.REQUEST_SIGN_WEEK_INFO: self.h_request_sign_week_info,
             P.REQUEST_INVEST_PACK: self.h_info_burst,
             P.REQUEST_DAILY_BUY: self.h_info_burst,
             P.REQUEST_DAILY_ACTIVE: self.h_info_burst,
@@ -397,9 +397,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                for iid, _ in items):
             self._refresh_attr_push(s, char_id)   # exp/money HUD sync
         if granted:
-            s.push(P.SHOW_REWARD_ITEMS_TIPS,
-                   {0: sproto.encode_object_array(
-                       [P.encode_reward_item(iid, cnt) for iid, cnt in items])})
+            s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(items))
         close_ui()
         log.info("char %d retrieved %s (price %d currency %d, %d items)",
                  char_id, rid, cost, currency, len(items))
@@ -1336,13 +1334,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             db.add_currency(char_id, economy.CURRENCY_DIAMOND, diamond)
         for item_id, count in items.items():
             db.add_item(char_id, item_id, count)
-        stacks = [P.encode_item_stack(int(k), v)
-                  for k, v in items.items()]
-        s.push(P.SHOW_REWARD_ITEMS_TIPS, {
-            0: gold,
-            1: diamond,
-            2: sproto.encode_object_array(stacks),
-        })
+        tips = ([(1001, gold)] if gold else []) + \
+               ([(1003, diamond)] if diamond else []) + \
+               [(int(k), v) for k, v in items.items()]
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
 
     def _sync_missions(self, s: Session, char_id: int) -> None:
         rows = self.server.db.list_missions(char_id)
@@ -2937,23 +2932,129 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     def _day_index(self) -> int:
         return int(time.time()) // 86400
 
+    # -- sign-in state -------------------------------------------------------
+    # Both panels were previously wired to `h_info_burst`/fire-and-forget with
+    # no follow-up push, so the client's wait box (opened for 255/254) never
+    # closed and the panels never refreshed. The wait boxes are only closed by
+    # the client's `ret_request_*_info_handler` / `ret_sign_*_handler` (they
+    # call WaitResponseUIRootLogic.CloseBox), so the server MUST push those
+    # classes on the info request AND after each sign.
+
+    def _sign_week_bucket(self) -> int:
+        return self._day_index() // 7
+
+    def _sign_week_state(self, char_id: int, bucket: int = None) -> dict:
+        db = self.server.db
+        if bucket is None:
+            bucket = self._sign_week_bucket()
+        days = db.get_progress(char_id, "sign_week_%d" % bucket)
+        last = db.get_progress(char_id, "sign_week_%d_last" % bucket)
+        can_sign = (last != self._day_index()) and days < 7
+        # panel "current day": the claimable day when today is open, else the
+        # last day signed (SignWeekRootLogic derives the next day itself).
+        hold = min(days + (1 if can_sign else 0), 7)
+        return {0: hold, 1: can_sign, 2: days >= 7}
+
+    def _push_sign_week_state(self, s: Session, char_id: int,
+                              info: bool = False) -> None:
+        s.push(P.RET_REQUEST_SIGN_WEEK_INFO if info else P.RET_SIGN_WEEK,
+               self._sign_week_state(char_id))
+
+    def _sign_month_bucket(self) -> int:
+        import datetime
+        now = datetime.datetime.now()
+        return now.year * 100 + now.month
+
+    def _month_days(self) -> int:
+        import calendar
+        import datetime
+        now = datetime.datetime.now()
+        return calendar.monthrange(now.year, now.month)[1]
+
+    def _sign_month_state(self, char_id: int, bucket: int = None) -> dict:
+        db = self.server.db
+        if bucket is None:
+            bucket = self._sign_month_bucket()
+        days = db.get_progress(char_id, "sign30_%d" % bucket)
+        last = db.get_progress(char_id, "sign30_%d_last" % bucket)
+        can_sign = (last != self._day_index()) and days < self._month_days()
+        hold = min(days + (1 if can_sign else 0), self._month_days())
+        return {0: hold, 1: 0, 2: 0, 3: can_sign, 4: False, 5: self._month_days(),
+                6: ""}
+
+    def _push_sign_month_state(self, s: Session, char_id: int,
+                               info: bool = False) -> None:
+        body = self._sign_month_state(char_id)
+        tag = P.RET_REQUEST_30_DAY_INFO if info else P.RET_SIGN_30_DAY
+        s.push(tag, body)
+
+    async def h_request_sign_week_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        self._push_sign_week_state(s, row["id"], info=True)
+        s.respond(msg, {})
+
+    async def h_request_sign_30_day_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        self._push_sign_month_state(s, row["id"], info=True)
+        s.respond(msg, {})
+
+    def _grant_sign_rewards(self, char_id: int, rewards: list) -> list:
+        """Grant [(item_id, count[, quality])] (currency/exp -> balances,
+        others -> backpack) and return the granted item blobs for the 638
+        toast (server-side mirror of the panel's CalshowDayList)."""
+        db = self.server.db
+        blobs = []
+        for r in rewards:
+            item_id = int(r[0])
+            count = int(r[1])
+            quality = int(r[2]) if len(r) > 2 else 0
+            if item_id == self._EXP_ITEM:
+                db.add_exp(char_id, count)
+            else:
+                currency = GD.currency_item_currency(item_id)
+                if currency is not None:
+                    db.add_currency(char_id, currency, count)
+                else:
+                    db.add_item(char_id, item_id, count)
+            blobs.append((item_id, count, quality))
+        return blobs
+
     async def h_sign_week(self, s: Session, msg) -> None:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        key = "sign_week_%d" % (self._day_index() // 7)
+        bucket = self._sign_week_bucket()
+        key = "sign_week_%d" % bucket
         days = db.get_progress(row["id"], key)
+        last = db.get_progress(row["id"], key + "_last")
+        today = self._day_index()
         if days >= 7:
-            s.respond(msg, {0: 2, 1: days})   # already signed all week
+            s.respond(msg, {0: 2, 1: days})   # week already complete
+            self._push_sign_week_state(s, row["id"])
             return
-        db.set_progress(row["id"], key, days + 1)
-        reward = 200 * (days + 1)
-        db.add_currency(row["id"], economy.CURRENCY_GOLD, reward)
-        s.respond(msg, {0: 0, 1: days + 1})
+        if last == today:
+            s.respond(msg, {0: 1, 1: days})   # already signed today
+            self._push_sign_week_state(s, row["id"])
+            return
+        day = days + 1
+        db.set_progress(row["id"], key, day)
+        db.set_progress(row["id"], key + "_last", today)
+        rewards = self._grant_sign_rewards(
+            row["id"], GD.week_sign_rewards(row["profession"], day))
+        s.respond(msg, {0: 0, 1: day})
         s.push(P.SHOW_REWARD_ITEMS_TIPS,
-               {0: reward, 1: 0, 2: sproto.encode_object_array([])})
+               P.encode_reward_tips([(i, c) for i, c, _ in rewards]))
+        self._push_sign_week_state(s, row["id"])
+        log.info("char %s sign_week day %d rewards %s",
+                 row["name"], day, [(i, c) for i, c, _ in rewards])
 
     async def h_sign_30_day(self, s: Session, msg) -> None:
         db = self.server.db
@@ -2961,17 +3062,31 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        key = "sign30_%d" % (self._day_index() // 30)
+        bucket = self._sign_month_bucket()
+        key = "sign30_%d" % bucket
         days = db.get_progress(row["id"], key)
-        if days >= 30:
-            s.respond(msg, {0: 2, 1: days})
+        last = db.get_progress(row["id"], key + "_last")
+        today = self._day_index()
+        total = self._month_days()
+        if days >= total:
+            s.respond(msg, {0: 2, 1: days})   # month complete
+            self._push_sign_month_state(s, row["id"])
             return
-        db.set_progress(row["id"], key, days + 1)
-        reward_diamond = 2 * (days + 1)
-        db.add_currency(row["id"], economy.CURRENCY_DIAMOND, reward_diamond)
-        s.respond(msg, {0: 0, 1: days + 1})
+        if last == today:
+            s.respond(msg, {0: 1, 1: days})   # already signed today
+            self._push_sign_month_state(s, row["id"])
+            return
+        day = days + 1
+        db.set_progress(row["id"], key, day)
+        db.set_progress(row["id"], key + "_last", today)
+        rewards = self._grant_sign_rewards(
+            row["id"], GD.month_sign_rewards(day))
+        s.respond(msg, {0: 0, 1: day})
         s.push(P.SHOW_REWARD_ITEMS_TIPS,
-               {0: 0, 1: reward_diamond, 2: sproto.encode_object_array([])})
+               P.encode_reward_tips([(i, c) for i, c, _ in rewards]))
+        self._push_sign_month_state(s, row["id"])
+        log.info("char %s sign_30_day day %d rewards %s",
+                 row["name"], day, [(i, c) for i, c, _ in rewards])
 
     # ------------------------------------------------------------------
     # mounts / cars

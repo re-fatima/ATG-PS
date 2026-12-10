@@ -511,14 +511,53 @@ async def test_sign_in_rewards(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Signer")
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+    ingot_before = srv.db.get_currency(char_id, economy.CURRENCY_INGOT)
+
+    # week sign day 1: real SignInWeekData row for profession 0 (XD) grants
+    # 1001 x10000 cash + 9011/9001/4001/3001 stacks.
+    d1 = {r[0]: r[1] for r in GD.week_sign_rewards(0, 1)}
     resp = await c.rpc(P.SIGN_WEEK, {})
-    assert resp.body[0] == 0
-    assert resp.body[1] == 1
+    assert resp.body[0] == 0 and resp.body[1] == 1
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
-        gold_before + 200
+        gold_before + d1[1001]
+    assert srv.db.get_item_count(char_id, 9011) == d1[9011]
+    assert srv.db.get_item_count(char_id, 3001) == d1[3001]
+
+    # the reward toast + the ret_sign_week panel push both arrive and decode
+    tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+    assert tips is not None
+    signed = await c.next_push(P.RET_SIGN_WEEK)
+    assert signed is not None
+    assert signed.body[0] == 1          # cur_sign = day 1 signed
+    assert signed.body[1] is False      # cur_sign_state: no second sign today
+
+    # a second sign the same day is refused and grants nothing more
+    resp = await c.rpc(P.SIGN_WEEK, {})
+    assert resp.body[0] == 1
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
+        gold_before + d1[1001]
+
+    # request_sign_week_info pushes the panel state (641)
+    await c.rpc(P.REQUEST_SIGN_WEEK_INFO, {})
+    info = await c.next_push(P.RET_REQUEST_SIGN_WEEK_INFO)
+    assert info is not None
+    assert info.body[0] == 1
+    assert info.body[1] is False        # already signed today
+    assert not info.body[2]             # week not complete
+
+    # month sign day 1: real SignInMonthData row grants 1002 x20 ingot
+    m1 = {r[0]: r[1] for r in GD.month_sign_rewards(1)}
     resp = await c.rpc(P.SIGN_30_DAY, {})
-    assert resp.body[0] == 0
-    assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) >= 2
+    assert resp.body[0] == 0 and resp.body[1] == 1
+    assert srv.db.get_currency(char_id, economy.CURRENCY_INGOT) == \
+        ingot_before + m1[1002]
+    m = await c.next_push(P.RET_SIGN_30_DAY)
+    assert m is not None
+    assert m.body[0] == 1
+    assert m.body[3] is False           # cur_sign_state: no second sign today
+    assert m.body[5] in (28, 29, 30, 31)   # count = days this month
+    resp = await c.rpc(P.SIGN_30_DAY, {})
+    assert resp.body[0] == 1
     await c.close()
 
 

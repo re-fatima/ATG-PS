@@ -210,21 +210,36 @@ public class ScenarioRunner
         Pump(0.2);
         while (DateTime.UtcNow < deadline && seen.Count < wants.Count)
         {
-            List<object[]> snapshot;
-            lock (SimClient.pushLock) snapshot = new List<object[]>(SimClient.pushObjs);
+            // Consume one decoded push per wanted tag so a repeat tag (e.g.
+            // a second show_reward_items_tips) is matched by its OWN push,
+            // not the first of the whole session.
             foreach (JObj w in wants)
             {
                 int tag;
                 try { tag = TagForName(w.Str("tag")); }
                 catch (Exception) { continue; }
-                int pos = snapshot.FindIndex(o => (int)o[0] == tag && o[1] != null);
-                if (pos >= 0 && !seen.ContainsKey(tag))
-                    seen[tag] = snapshot[pos][1];
+                if (seen.ContainsKey(tag)) continue;
+                lock (SimClient.pushLock)
+                {
+                    int pos = SimClient.pushObjs.FindIndex(
+                        o => (int)o[0] == tag && o[1] != null);
+                    if (pos >= 0)
+                    {
+                        seen[tag] = SimClient.pushObjs[pos][1];
+                        SimClient.pushObjs.RemoveAt(pos);
+                    }
+                }
             }
             if (seen.Count < wants.Count)
             {
                 try { SimClient.NL.ProcessNet(); }
-                catch (Exception) { }
+                catch (Exception e)
+                {
+                    Console.WriteLine("    [wait_pushes decode exception] " +
+                                      e.GetType().Name + ": " + e.Message);
+                    if (e.InnerException != null)
+                        Console.WriteLine("        inner: " + e.InnerException.Message);
+                }
                 Thread.Sleep(20);
             }
         }
@@ -443,7 +458,13 @@ public class ScenarioRunner
         while (DateTime.UtcNow < until)
         {
             try { SimClient.NL.ProcessNet(); }
-            catch (Exception) { }
+            catch (Exception e)
+            {
+                Console.WriteLine("    [pump decode exception] " +
+                                  e.GetType().Name + ": " + e.Message);
+                if (e.InnerException != null)
+                    Console.WriteLine("        inner: " + e.InnerException.Message);
+            }
             Thread.Sleep(20);
         }
     }

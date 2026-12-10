@@ -169,13 +169,12 @@ class PvpHandlersMixin:
             db.add_item(char_id, item_id, cnt)
         if reward.get("exp"):
             db.add_exp(char_id, reward["exp"])
-        stacks = [P.encode_item_stack(int(k), v)
-                  for k, v in reward.get("items", {}).items()]
-        s.push(P.SHOW_REWARD_ITEMS_TIPS, {
-            0: reward.get("gold", 0),
-            1: reward.get("diamond", 0),
-            2: sproto.encode_object_array(stacks),
-        })
+        tips = ([(1001, reward.get("gold", 0))]
+                if reward.get("gold") else []) + \
+               ([(1003, reward.get("diamond", 0))]
+                if reward.get("diamond") else []) + \
+               [(int(k), v) for k, v in reward.get("items", {}).items()]
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
 
     # ------------------------------------------------------------------
@@ -433,8 +432,7 @@ class PvpHandlersMixin:
         db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
         db.set_progress(char_id, "pvp_reward_claimed", wins // 5)
         s.respond(msg, {0: 0, 1: gold})
-        s.push(P.SHOW_REWARD_ITEMS_TIPS,
-               {0: gold, 1: 0, 2: sproto.encode_object_array([])})
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips([(1001, gold)]))
 
     # ------------------------------------------------------------------
     # tower (endless climb)
@@ -491,8 +489,7 @@ class PvpHandlersMixin:
         db.add_exp(char_id, exp)
         db.set_progress(char_id, "tower_paid_floor", floor)
         s.respond(msg, {0: 0, 1: gold})
-        s.push(P.SHOW_REWARD_ITEMS_TIPS,
-               {0: gold, 1: 0, 2: sproto.encode_object_array([])})
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips([(1001, gold)]))
 
     async def h_tower_reset(self, s: Session, msg) -> None:
         """tower_reset — spend diamonds to start over from floor 1."""
