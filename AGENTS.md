@@ -52,6 +52,40 @@ quickstart, then read this file for the full protocol/RE notes.
   `SINGLE_COPY_SCENE_NPC_DIE` body = `{characterId(0), npcdataid string(1)}`.
 - All 80 pytest tests pass (~25 s).
 
+## Latest changes (2026-12-09, Milestone 8 — reconstruction & asset audit)
+
+- **Milestone 8 done/committed.** Full client→server reconstruction,
+  systems audit & asset integration. The server now runs on the REAL APK
+  tables:
+  - `server/economy.py` **`ITEMS` is rebuilt from `ItemData`** (560 real
+    items: 151 equipment, 209 fashion, 80 package, 74 badge, 31 consumable,
+    7 car_voucher, 5 ticket, 3 gold). `Price` parses `#`-separated lists
+    (first value = sell price); `h_sell_item` uses the real vendor price.
+  - **`equip_appraise(303)` / `equip_refine(183)` / `equip_inhert(184)` /
+    `badge_merge(199)` fully implemented** + wired in
+    `server/handlers.py` map; specs in `server/protocol.py` (field layouts
+    from `analysis/*UIRootLogic.cs`). Tests: `tests/test_refine.py`,
+    `tests/test_badge_merge.py`, `tests/test_equip_inhert.py`.
+  - `equip_inhert` is a **documented simplification**: it transfers the
+    source's whole stored upgrade `level` onto the target (cost=levels
+    gained, `costCoinsN=1`); the official EXP curve
+    (`EquipData.GetUpgradeLevelByExp`) is NOT replicated.
+  - **Full RPC coverage**: handlers=140; only `ask_confirm(601)` (a
+    server→client push the server never emits) is unhandled.
+    `facebook_link/unlink(5,6)` ack; `sync_skill_info(540)` ack consumed.
+  - `goto`/catch-all: run `python3 tools/audit_protocol_coverage.py` to
+    regenerate `docs/PROTOCOL_COVERAGE.md` after spec/handler edits, and
+    `python3 tools/check_protocol_specs.py` (0 issues) after spec edits.
+  - **M8 audit docs**: `docs/ASSEMBLY_AUDIT.md`, `docs/CLIENT_SERVER_MAPPING.md`,
+    `docs/FEATURE_COVERAGE.md`, `docs/ASSET_INTEGRATION.md`,
+    `docs/DATABASE_SCHEMA.md`, `docs/IMPLEMENTATION_STATUS.md`.
+- **Visitor isolation**: `db.get_or_create_account` mints a FRESH account per
+  `visitor` (one install = one save); `config.STABLE_VISITOR` opts back into
+  the legacy stable-guest heuristic. Multi-account tests in
+  `tests/test_accounts.py`.
+- **Full suite: 95 tests pass** (~27 s). Reset: `ATG_FRESH_DB=1 python -m
+  server.main` or `python3 tools/reset_db.py`.
+
 ## Latest changes (2026-12-09, equipment milestone)
 
 - **Full game data now extracted straight from the APK's `Data.bundle`**

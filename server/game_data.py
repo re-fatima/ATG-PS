@@ -354,9 +354,15 @@ def base_stats(level: int, profession: int = 0) -> dict:
     }
 
 
-def character_attributes(level: int, profession: int, equip, attrs: dict):
+def character_attributes(level: int, profession: int, equip, attrs: dict,
+                         refine: dict = None):
     """Aggregate the character's combat attributes from BaseLvData plus every
-    equipped item's base + random attribute contributions.
+    equipped item's base + random attribute contributions and the permanent
+    refine (equip-strengthen) bonuses.
+
+    `refine` maps REFINE_PART -> level (accessory parts 1..4); each unlocked
+    part adds its RefineData Stat/Value rows (what the client displays in the
+    refine window).
 
     Returns (attrs, comb_value) where attrs holds atk/hp/def/hit/dge/cri/res
     and comb_value equals the sum of the per-item GameItem.GetItemCombatVal
@@ -384,6 +390,17 @@ def character_attributes(level: int, profession: int, equip, attrs: dict):
             f = _ATTR_FIELD.get(int(entry.get("id", 0)))
             if f:
                 out[f] += int(entry.get("value", 0))
+    for rp, rlv in (refine or {}).items():
+        rd = refine_data(int(rp), int(rlv), profession)
+        if not rd:
+            continue
+        for i in (1, 2, 3, 4):
+            stat, val = rd.get("Stat%d" % i), rd.get("Value%d" % i)
+            if not stat:
+                continue
+            f = _ATTR_FIELD.get(int(stat))
+            if f:
+                out[f] += int(val or 0)
     return out, comb
 
 
@@ -392,6 +409,137 @@ def item_level_power(level: int) -> int:
     base = equipment_tables().get("base", {})
     r = base.get(str(level)) or base.get(str(level - 1)) or base.get("1") or {}
     return int(r.get("RecomPower", 0))
+
+
+# --- full content tables (game_tables.json) ----------------------------------
+# The v1.19 Data.bundle also ships ItemData / RefineData / ShowRewardData /
+# LevelRewardData / Localization ... parsed into server/data/game_tables.json
+# by tools/extract_data_tables.py (previously generated but never loaded).
+
+_GAME_TABLES = None
+
+
+def game_tables() -> dict:
+    """Lazy-load the real content tables from game_tables.json."""
+    global _GAME_TABLES
+    if _GAME_TABLES is None:
+        import json
+        from pathlib import Path
+        _path = Path(__file__).resolve().parent / "data" / "game_tables.json"
+        _GAME_TABLES = json.loads(_path.read_text("utf-8"))
+    return _GAME_TABLES
+
+
+_LOCALE = None
+
+
+def _localization() -> dict:
+    global _LOCALE
+    if _LOCALE is None:
+        _LOCALE = game_tables().get("Localization", {})
+    return _LOCALE
+
+
+def localize(text) -> str:
+    """Resolve a `#{NNNNN}` localization reference to the real Chinese label.
+
+    ItemData.Name is a dictionary key ("#{401001}" -> "钞票"), so any place we
+    surface a real item name must go through this.
+    """
+    if isinstance(text, str):
+        if text.startswith("#{") and text.endswith("}"):
+            return _localization().get(text[2:-1], text)
+        return text
+    return text
+
+
+_ITEM_TABLE = None
+
+
+def item_table() -> dict:
+    """Indexed ItemData rows: item_id -> real field dict."""
+    global _ITEM_TABLE
+    if _ITEM_TABLE is None:
+        _ITEM_TABLE = {}
+        for r in game_tables().get("ItemData", []):
+            try:
+                iid = int(r.get("ID"))
+            except (TypeError, ValueError):
+                continue
+            _ITEM_TABLE[iid] = r
+    return _ITEM_TABLE
+
+
+def real_item_name(item_id) -> str:
+    """Real localized item name ('' when the id is unknown)."""
+    r = item_table().get(int(item_id))
+    if not r:
+        return ""
+    return localize(r.get("Name", ""))
+
+
+_REFINE_BY_KEY = None
+
+
+def refine_rows() -> dict:
+    """(profession, part, refine_level) -> RefineData row.
+
+    The client's GetRefineDataByPartLevelPRO selects by Job == profession and
+    Lv == level within one Part (DataManager.cs ~1023)."""
+    global _REFINE_BY_KEY
+    if _REFINE_BY_KEY is None:
+        _REFINE_BY_KEY = {}
+        for r in game_tables().get("RefineData", []):
+            try:
+                key = (int(r.get("Job", -1)),
+                       int(r.get("Part", -1)),
+                       int(r.get("Lv", -1)))
+            except (TypeError, ValueError):
+                continue
+            _REFINE_BY_KEY[key] = r
+    return _REFINE_BY_KEY
+
+
+def refine_data(part: int, level: int, profession: int = 0):
+    """RefineData row for a part at a refine level (None when out of range)."""
+    return refine_rows().get((profession, part, level))
+
+
+_BADGE_BY_ID = None
+
+
+def badge_rows() -> dict:
+    """BadgeData table keyed by badge item id (string-form ids like 50001)."""
+    global _BADGE_BY_ID
+    if _BADGE_BY_ID is None:
+        _BADGE_BY_ID = {}
+        for r in game_tables().get("BadgeData", []):
+            iid = r.get("ID")
+            if iid:
+                _BADGE_BY_ID[str(iid)] = r
+    return _BADGE_BY_ID
+
+
+def show_reward(reward_id) -> list:
+    """ShowRewardData bundle -> [(item_id, quality, count)] for non-empty rows.
+
+    A reward packet id (e.g. a LevelRewardData reward) expands into the
+    item stack list the client displays in its reward-window gameobject."""
+    for r in game_tables().get("ShowRewardData", []):
+        if str(r.get("ID", "")) != str(reward_id):
+            continue
+        out = []
+        for i in range(1, 9):
+            item = r.get("Item%d" % i)
+            if not item:
+                continue
+            try:
+                out.append((item, r.get("Quality%d" % i) or "",
+                            int(r.get("ItemCount%d" % i) or 0)))
+            except (TypeError, ValueError):
+                pass
+        return out
+    return []
 
 
 # --- consumables & goods (real ItemData rows with prices) ---------------------

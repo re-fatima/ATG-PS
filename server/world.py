@@ -277,11 +277,33 @@ def _runtime_blob(hp: int, exp: int) -> bytes:
 
 
 def _attribute_other_blob(hp: int, exp: int, level: int,
-                          comb_value: int = 0) -> bytes:
+                          comb_value: int = 0, refine: dict = None,
+                          guild_id: int = 0, guild_job: int = 0,
+                          guild_name: str = "") -> bytes:
+    """SprotoType.attribute_other blob.
+
+    Field tags follow analysis/SprotoType/attribute_other.cs:
+    0 hp, 1 exp, 2 level, 3 combValue, 4 title_level, 5 title_exp,
+    6 guildId, 7 guild_job, 8 guildName, 9..12 refineNeck/Ring1/Ring2/Belt,
+    13 refineLevel (star total), 14 vip, 15 camp, 16 pkMode,
+    17 dance_state, 18 dance_id.
+    """
+    refine = refine or {}
+    try:
+        part_levels = [int(refine.get(str(k), 0)) for k in (1, 2, 3, 4)]
+    except (TypeError, ValueError):
+        part_levels = [0, 0, 0, 0]
     return P._enc.encode_object({
         0: hp, 1: exp, 2: level,
         3: comb_value,        # combValue
         4: 0, 5: 0,           # title_level / title_exp
+        6: guild_id, 7: guild_job, 8: guild_name or "",
+        9: part_levels[0],    # refineNeck
+        10: part_levels[1],   # refineRing1
+        11: part_levels[2],   # refineRing2
+        12: part_levels[3],   # refineBelt
+        13: sum(part_levels), # refineLevel (total stars)
+        14: 0,                # vip
         15: 0,                # camp
         16: 0,                # pkMode
         17: 0,                # dance_state
@@ -370,7 +392,8 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
                               map_id: str = economy.MAIN_CITY_MAP,
                               exp: int = 0, hp: int = None,
                               comb_value: int = 0,
-                              weapon_item_id: str = None) -> bytes:
+                              weapon_item_id: str = None,
+                              refine: dict = None) -> bytes:
     """SprotoType.character_aoi blob for aoi_add (NOT SprotoType.character!).
 
     aoi_add_handler calls ObjInitPlayerData.InitData(character_aoi), which
@@ -385,7 +408,7 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
         0: char_id,
         1: _visual_blob(profession, name, weapon_item_id),
         2: _general_blob(name, profession, line_index, map_id),
-        3: _attribute_other_blob(hp, exp, level, comb_value),
+        3: _attribute_other_blob(hp, exp, level, comb_value, refine=refine),
         5: pos_blob,
         6: _runtime_blob(hp, exp),
     })
@@ -439,7 +462,7 @@ QUALITY_SCORES = [0, 546, 3282, 19698, 118194, 709170]  # QualityData white..red
 
 
 def compute_power(level: int, equip=None, profession: int = 0,
-                  attrs: dict = None) -> tuple:
+                  attrs: dict = None, refine: dict = None) -> tuple:
     """Return (combValue, hp) for a character.
 
     combValue is the sum of the equipped items' client-side combat values
@@ -448,9 +471,10 @@ def compute_power(level: int, equip=None, profession: int = 0,
     shows in the equip window. hp is the real BaseLvData base plus the
     equipment's flat HP contributions. `attrs` maps item_id -> {quality,
     level, appraise, random_attri}; when absent the triples' quality field is
-    used.
+    used. `refine` maps REFINE_PART -> level (added to the combat attributes).
     """
-    _attrs, comb = GD.character_attributes(level, profession, equip, attrs)
+    _attrs, comb = GD.character_attributes(level, profession, equip, attrs,
+                                           refine=refine)
     return comb, _attrs["hp"]
 
 
@@ -523,7 +547,10 @@ def _patch_template_equip(template_arr: bytes, equip, attrs: dict) -> bytes:
 def _template_my_player(char_id: int, name: str, profession: int = 0,
                         pos: dict = None, level: int = None, power: int = None,
                         hp: int = None, equip=None, equip_attrs=None,
-                        skills=None, download: int = None) -> bytes:
+                        skills=None, download: int = None,
+                        refine: dict = None,
+                        guild_id: int = 0, guild_job: int = 0,
+                        guild_name: str = "") -> bytes:
     """v235 `my_player` blob from the captured working-server template.
 
     The client's ObjInitPlayerData.InitData dereferences general/visual/
@@ -587,6 +614,20 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
             [P.encode_skill_info(sid, lvl) for sid, lvl in skills])
     if equip is not None:
         fields[9] = _patch_template_equip(fields[9], equip, equip_attrs or {})
+    # attribute_other refine fields (9..12 part levels, 13 total) and guild
+    # fields (6..8) are patched in so the client's refine window and guild
+    # tag render the real saved state.
+    ao = {6: guild_id, 7: guild_job, 8: guild_name or ""}
+    if refine:
+        try:
+            pl = [int(refine.get(str(k), 0)) for k in (1, 2, 3, 4)]
+        except (TypeError, ValueError):
+            pl = [0, 0, 0, 0]
+        ao.update({9: pl[0], 10: pl[1], 11: pl[2], 12: pl[3],
+                   13: sum(pl)})
+        fields[2] = patch_sub(fields[2], ao)
+    elif guild_id or guild_name:
+        fields[2] = patch_sub(fields[2], ao)
     fields[15] = 2 if download is None else int(download)  # 2 => IsFinishDownload
     return P._enc.encode_object(fields)
 
@@ -595,7 +636,10 @@ def encode_main_player_create(player: WorldPlayer,
                               skills: list = None, equip: list = None,
                               power: int = None, hp: int = None,
                               download: int = None,
-                              equip_attrs: dict = None) -> bytes:
+                              equip_attrs: dict = None,
+                              refine: dict = None,
+                              guild_id: int = 0, guild_job: int = 0,
+                              guild_name: str = "") -> bytes:
     """main_player_create.request {character(0), movement(1)}.
 
     character is a full SprotoType.character blob. A partial one crashes the
@@ -609,6 +653,8 @@ def encode_main_player_create(player: WorldPlayer,
                                player.profession, player.pos,
                                level=player.level, power=power, hp=hp,
                                equip=equip, equip_attrs=equip_attrs,
-                               skills=skills, download=download),
+                               skills=skills, download=download,
+                               refine=refine, guild_id=guild_id,
+                               guild_job=guild_job, guild_name=guild_name),
         1: movement,
     })

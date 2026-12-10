@@ -47,6 +47,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.map = {
             P.UPDATE_GAME_SERVER: self.h_update_game_server,
             P.VISITOR: self.h_visitor,
+            P.FACEBOOK_LINK: self.h_facebook_link,
+            P.FACEBOOK_UNLINK: self.h_facebook_unlink,
             P.VERFIY: self.h_verfiy,
             P.LOGIN: self.h_login,
             P.CHARACTER_LIST: self.h_character_list,
@@ -75,8 +77,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.EQUIP_ITEM: self.h_equip_item,
             P.UNEQUIP_ITEM: self.h_unequip_item,
             P.EQUIP_APPRAISE: self.h_equip_appraise,
+            P.EQUIP_REFINE: self.h_equip_refine,
             P.EQUIP_BADGE: self.h_equip_badge,
             P.UNEQUIP_BADGE: self.h_unequip_badge,
+            P.BADGE_MERGE: self.h_badge_merge,
+            P.EQUIP_INHERT: self.h_equip_inhert,
             P.EQUIP_FASHION_ITEM: self.h_equip_fashion,
             P.UNEQUIP_FASHION_ITEM: self.h_unequip_fashion,
             P.OPEN_ITEM_PACKAGE: self.h_open_item_package,
@@ -91,6 +96,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.LOCAL_NPC_DIE: self.h_local_npc_die,
             P.ACCEPT_DAMGE: self.h_accept_damage,
             P.RELIFE_PLAYER: self.h_relife_player,
+            P.SYNC_SKILL_INFO: self.h_sync_skill_info,
             P.SKILL_LEVEL_UP: self.h_skill_level_up,
             # guilds
             P.GUILD_CREATE: self.h_guild_create,
@@ -219,6 +225,33 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     async def h_info_burst(self, s: Session, msg) -> None:
         s.respond(msg, {})
+
+    async def h_facebook_link(self, s: Session, msg) -> None:
+        """facebook_link (5): bind a Facebook identity to the guest account.
+
+        Facebook login is a third-party social feature on the dead official
+        backend; the revival server has no Facebook graph access, so this is
+        a documented no-op ack (state 0) that lets the client's linking UI
+        close cleanly. Not persisted; see docs/FEATURE_COVERAGE.md.
+        """
+        s.respond(msg, {0: 0, 1: sproto.as_str(msg.body.get(2)) or ""})
+        log.info("facebook_link no-op ack for account %s",
+                 sproto.as_str(msg.body.get(2)))
+
+    async def h_facebook_unlink(self, s: Session, msg) -> None:
+        """facebook_unlink (6): clear the Facebook binding.
+
+        Same no-op acknowledgement as h_facebook_link — no third-party token
+        exists to revoke on the revival server (see FEATURE_COVERAGE.md)."""
+        s.respond(msg, {0: 0, 1: self._int(msg.body.get(4), 0)})
+        log.info("facebook_unlink no-op ack for %s",
+                 sproto.as_str(msg.body.get(0)))
+
+    async def h_sync_skill_info(self, s: Session, msg) -> None:
+        # Client acks the server's sync_skill_info (540) push with
+        # {isLevelUp(0)}. Nothing to do server-side; consume the ack so it is
+        # not logged as an unhandled tag.
+        pass
 
     async def h_update_game_server(self, s: Session, msg) -> None:
         servers = [P.encode_game_server(
@@ -501,15 +534,20 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                   for r in self.server.db.list_skills(wp.char_id)]
         equip = self.server.db.list_equipped_quality(wp.char_id)
         attr_map = self.server.db.list_item_attrs(wp.char_id)
+        refine = self.server.db.get_refine_levels(wp.char_id)
         power, hp = W.compute_power(wp.level, equip,
-                                    profession=wp.profession, attrs=attr_map)
+                                    profession=wp.profession, attrs=attr_map,
+                                    refine=refine)
         data = self.server.db.get_char_data(wp.char_id)
         data["power"] = power
         self.server.db.set_char_data(wp.char_id, data)
         done = bool(self.server.db.get_progress(wp.char_id, "download_done"))
+        gm = self.server.db.get_guild_by_member(wp.char_id)
+        guild_id = gm["id"] if gm else 0
         s.push_raw(P.MAIN_PLAYER_CREATE, W.encode_main_player_create(
             wp, skills=skills, equip=equip, equip_attrs=attr_map,
-            power=power, hp=hp, download=2 if done else 0))
+            power=power, hp=hp, download=2 if done else 0,
+            refine=refine, guild_id=guild_id))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
         # sync the character's real hp/max_hp/level right after spawn, plus
         # the weapon item id so the in-world character shows the equipped gun
@@ -660,7 +698,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         }
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         s.pending_world_player = wp
-        s.respond(msg, {0: W.encode_main_player_create(wp)})
+        refine = self.server.db.get_refine_levels(row["id"])
+        gm = self.server.db.get_guild_by_member(row["id"])
+        s.respond(msg, {0: W.encode_main_player_create(
+            wp, refine=refine, guild_id=gm["id"] if gm else 0)})
         for other in self.server.world.others(map_id, row["id"]):
             s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
         for npc in self.server.world.npcs_in(map_id):
@@ -996,8 +1037,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 2})
             return
         self.server.db.add_item(char_id, item_id, -count)
-        # flat 50% of a nominal 1000-gold item value — provisional economy
-        gold = 500 * count
+        # vendor price comes from the real ItemData table; items without a
+        # table row keep the legacy flat placeholder value.
+        idef = economy.ITEMS.get(item_id, {})
+        unit = idef.get("sell_price") or idef.get("price")
+        gold = (unit or 0) * count or 500 * count
         self.server.db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
         s.respond(msg, {0: 0})
         left = self.server.db.get_item_count(char_id, item_id)
@@ -1090,7 +1134,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         attr_map = db.list_item_attrs(char_id)
         power, hp = W.compute_power(row["level"], equip,
                                     profession=row["profession"],
-                                    attrs=attr_map)
+                                    attrs=attr_map,
+                                    refine=db.get_refine_levels(char_id))
         data = db.get_char_data(char_id)
         data["power"] = power
         db.set_char_data(char_id, data)
@@ -1256,6 +1301,90 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._sync_backpack(s, char_id)
         log.info("char %d appraised %s", char_id, item_id)
 
+    async def h_equip_refine(self, s: Session, msg) -> None:
+        """equip_refine (183): refine (equip-strengthen) one accessory part.
+
+        Evidence: analysis/RefineUIRootLogic.cs OnClickRefineUpgradeBtn sends
+        {Id(0)=target RefineData ID string, preId(1)=current-1 row ID,
+        curId(2)=current row ID, partId(3), level(4)=target Lv, safe(5)}
+        after checking cash + materials. RefineData rows carry MoneyType/
+        MoneyCost/CostId1/Cost1/CostId2/Cost2 and the safety variant
+        SaftyId/SaftyCost + a Chance % success rate; safe mode always
+        succeeds using the Safty materials. Response fields (SprotoType
+        equip_refine.response): {state(0) 0 success / 2 fail, partId(1),
+        level(2), allstar(3)=sum of all part levels}. The client applies
+        response.level to the part, so failure keeps the current level.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        part = self._int(msg.body.get(3))
+        level = self._int(msg.body.get(4))          # target level (cur+1)
+        safe = bool(msg.body.get(5, False))
+        profession = row["profession"]
+        if part not in db.REFINE_PARTS or level is None or level < 1:
+            s.respond(msg, {0: 2, 1: part or 0, 2: level or 0})
+            return
+        current = db.get_refine_levels(char_id).get(str(part), 0)
+        cur_row = GD.refine_data(part, level - 1, profession)
+        if cur_row is None:
+            # nothing to upgrade from (part already maxed or bad profession)
+            s.respond(msg, {0: 2, 1: part, 2: level})
+            return
+        # materials: normal attempt uses CostId1/Cost2; safe uses SaftyId.
+        cost_items = {}      # item_id -> count
+        money_type = self._int(cur_row.get("MoneyType"), 0)
+        money_cost = self._int(cur_row.get("MoneyCost"), 0)
+        if safe:
+            if cur_row.get("SaftyId"):
+                cost_items[int(cur_row["SaftyId"])] = \
+                    self._int(cur_row.get("SaftyCost"), 0)
+        else:
+            if cur_row.get("CostId1"):
+                cost_items[int(cur_row["CostId1"])] = \
+                    max(1, self._int(cur_row.get("Cost1"), 1))
+            if cur_row.get("CostId2"):
+                cost_items[int(cur_row["CostId2"])] = \
+                    self._int(cur_row.get("Cost2"), 0)
+        currency = (economy.CURRENCY_GOLD if money_type == 0
+                    else economy.CURRENCY_DIAMOND)
+        if db.get_currency(char_id, currency) < money_cost:
+            log.info("refine fail: %s lacks money (need %d)",
+                     row["name"], money_cost)
+            s.respond(msg, {0: 2, 1: part, 2: current})
+            return
+        for iid, cnt in cost_items.items():
+            if db.get_item_count(char_id, iid) < cnt:
+                log.info("refine fail: %s lacks item %d (need %d)",
+                         row["name"], iid, cnt)
+                s.respond(msg, {0: 2, 1: part, 2: current})
+                return
+        # consume the attempt (money always; materials as above)
+        if money_cost:
+            db.add_currency(char_id, currency, -money_cost)
+        for iid, cnt in cost_items.items():
+            db.add_item(char_id, iid, -cnt)
+        chance = self._int(cur_row.get("Chance"), 0)
+        success = safe or (chance >= 100) \
+            or random.randint(1, 100) <= chance
+        if not success:
+            self._refresh_attr_push(s, char_id)
+            self._sync_backpack(s, char_id)
+            log.info("char %s refine part %d failed at lvl %d",
+                     row["name"], part, level)
+            s.respond(msg, {0: 2, 1: part, 2: current})
+            return
+        db.set_refine_level(char_id, part, level)
+        refine = db.get_refine_levels(char_id)
+        allstar = sum(int(v) for v in refine.values())
+        self._refresh_attr_push(s, char_id)
+        self._sync_backpack(s, char_id)
+        s.respond(msg, {0: 0, 1: part, 2: level, 3: allstar})
+        log.info("char %s refine part %d -> lvl %d (allstar %d)",
+                 row["name"], part, level, allstar)
+
     async def h_equip_badge(self, s: Session, msg) -> None:
         db = self.server.db
         row = self._require_char(s)
@@ -1301,6 +1430,160 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.CONTAINER_BADGE_BACKPACK, db.get_item_index(char_id, old),
             P.encode_gameitem(db.get_item_index(char_id, old), old)))
         self._sync_badges(s, char_id)
+
+    async def h_badge_merge(self, s: Session, msg) -> None:
+        """badge_merge (199): merge `UpgradeCount` copies of badge N + cash
+        into one badge N+1 (the BadgeMergeRootLogic flow).
+
+        Evidence: BadgeMergeRootLogic.ClickMergeOne/All sends {indexId(0),
+        nextItemId(1)=source id+1 as STRING, count(2)} and considers
+        state==0 a success. Costs come from the source row's BadgeData
+        UpgradeCost (cash) and UpgradeCount (copies consumed per merge).
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        index_id = msg.body.get(0)
+        next_id = sproto.as_str(msg.body.get(1))
+        count = self._int(msg.body.get(2), 0)
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None or count < 1:
+            s.respond(msg, {0: 2})
+            return
+        item_id = brow["item_id"]
+        idef = economy.ITEMS.get(item_id)
+        if idef is None or idef.get("type") != "badge":
+            s.respond(msg, {0: 2})
+            return
+        try:
+            next_int = int(next_id)
+        except (TypeError, ValueError):
+            next_int = 0
+        if next_int != item_id + 1:
+            # merges only advance to the immediately higher badge id
+            s.respond(msg, {0: 2})
+            return
+        src = GD.badge_rows().get(str(item_id))
+        if src is None:
+            s.respond(msg, {0: 2})
+            return
+        per = self._int(src.get("UpgradeCount"), 0)
+        cost = self._int(src.get("UpgradeCost"), 0)
+        need_src = per * count
+        need_cash = cost * count
+        if brow["count"] < need_src:
+            s.respond(msg, {0: 2})
+            return
+        if db.get_currency(char_id, economy.CURRENCY_GOLD) < need_cash:
+            s.respond(msg, {0: 3})  # not enough cash
+            return
+        db.add_item(char_id, item_id, -need_src)
+        db.add_item(char_id, next_int, count)
+        db.add_currency(char_id, economy.CURRENCY_GOLD, -need_cash)
+        s.respond(msg, {0: 0})
+        left = db.get_item_count(char_id, item_id)
+        if left > 0:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_BADGE_BACKPACK, index_id,
+                P.encode_gameitem(index_id, item_id, stack=left)))
+        else:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_BADGE_BACKPACK, index_id))
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_BADGE_BACKPACK, db.get_item_index(char_id, next_int),
+            P.encode_gameitem(db.get_item_index(char_id, next_int), next_int,
+                              stack=db.get_item_count(char_id, next_int))))
+        self._sync_badges(s, char_id)
+        log.info("%s merged %d badges into %s",
+                 row["name"], count, next_id)
+
+    async def h_equip_inhert(self, s: Session, msg) -> None:
+        """equip_inhert (184): transfer an equipment item's upgrade levels onto
+        another item of the same slot, destroying the source.
+
+        Evidence: analysis/InhertUIRootLogic.cs ClickInhertBtn sends
+        {containertype1, indexId1, containertype2, indexId2} after picking a
+        level-DOWN (source) piece and a level-UP (target) piece; the response
+        {state(0), containertype1(1), containertype2(2), item1(3), item2(4)}
+        updates both GameItems in place (response.state != 0 shows "#{100922}").
+        The client computes its cost as costCoinsN(==1) * levels gained.
+
+        The v1.19 client uses the equip-upgrade EXP curve
+        (EquipData.GetUpgradeLevelByExp) to decide the exact levels gained;
+        this server tracks a single per-item upgrade `level` (gameitem tag 3),
+        so the source's whole level is added to the target. Documented in
+        docs/FEATURE_COVERAGE.md.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        c1 = self._int(msg.body.get(1))
+        index1 = self._int(msg.body.get(0))
+        c2 = self._int(msg.body.get(3))
+        index2 = self._int(msg.body.get(2))
+
+        def _locate(container, index):
+            """(item_id, bag_index_or_None) for a (containerType, indexId)."""
+            if index is None:
+                return None, None
+            if container == 1:                     # EQUIPPACK: 10000+slot
+                item_id = db.get_equipped(char_id, index - 10000)
+                return item_id, None
+            if container == 0:                     # EQUIP_BACKPACK (bag)
+                b = db.get_item_by_index(char_id, index)
+                return (b["item_id"], index) if b else (None, None)
+            return None, None
+
+        src_id, src_bag = _locate(c1, index1)
+        dst_id, dst_bag = _locate(c2, index2)
+        if src_id is None or dst_id is None:
+            s.respond(msg, {0: 2})
+            return
+        sdef = economy.ITEMS.get(src_id, {})
+        ddef = economy.ITEMS.get(dst_id, {})
+        if sdef.get("type") != "equipment" or ddef.get("type") != "equipment":
+            s.respond(msg, {0: 2})
+            return
+        if sdef.get("subtype") != ddef.get("subtype"):
+            # inherit only applies within the same equip slot family
+            s.respond(msg, {0: 2})
+            return
+        attrs = db.list_item_attrs(char_id)
+        src_level = int(attrs.get(src_id, {}).get("level", 0) or 0)
+        dst_level = int(attrs.get(dst_id, {}).get("level", 0) or 0)
+        gained = max(0, src_level - 0)
+        if gained == 0:
+            s.respond(msg, {0: 2})  # source has nothing to give
+            return
+        cost = gained                       # costCoinsN == 1
+        if db.get_currency(char_id, economy.CURRENCY_GOLD) < cost:
+            s.respond(msg, {0: 3})
+            return
+        db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
+        new_dst_level = dst_level + gained
+        # consume the source (destroy its stack + attrs) and bump the target
+        if src_bag is not None:
+            db.add_item(char_id, src_id, -1)
+        db.set_item_attr(char_id, dst_id, level=new_dst_level)
+        dst_index = dst_bag if dst_bag is not None \
+            else db.get_item_index(char_id, dst_id)
+        s.respond(msg, {0: 0, 1: c1, 2: c2,
+                        3: P.encode_gameitem(index1, src_id, level=0),
+                        4: P.encode_gameitem(dst_index, dst_id,
+                                             level=new_dst_level)})
+        # live-update the client's copies of both items, then refresh power
+        s.push(P.UPDATE_ITEM, P.encode_update_item(c1, index1))
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            c2, dst_index,
+            P.encode_gameitem(dst_index, dst_id, level=new_dst_level)))
+        self._refresh_attr_push(s, char_id)
+        self._sync_backpack(s, char_id)
+        log.info("%s inherited %d levels from %s onto %s",
+                 row["name"], gained, src_id, dst_id)
 
     async def h_equip_fashion(self, s: Session, msg) -> None:
         db = self.server.db

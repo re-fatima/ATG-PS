@@ -13,6 +13,14 @@ lives in [`server/`](server/). Protocol/setup details for operators live in
 [`research/server/README.md`](research/server/README.md) and the full RE notes
 in [`AGENTS.md`](AGENTS.md).
 
+✅ **Milestone 8 (systems audit & asset integration) done.** The inventory
+now runs on the real `Data.bundle` tables: `economy.ITEMS` is rebuilt from
+`ItemData` (560 real items with vendor prices), `BadgeData` drives badge
+merge costs, `RefineData` drives `equip_refine`, and `equip_appraise`,
+`equip_inhert`, `badge_merge` are fully implemented/tested. Every client RPC
+tag now has a handler (140 total). See the audit docs in
+[`docs/`](docs/IMPLEMENTATION_STATUS.md).
+
 Implemented game systems: login/character flow, world AOI + movement sync,
 chat, missions + daily missions, shops + car shop, full inventory (weapons,
 armor, badges, fashion, storage, item packages), NPC combat with loot/exp/
@@ -150,6 +158,12 @@ Key points:
 ## Protocol documentation
 
 - **[`docs/protocol.md`](docs/protocol.md)** — full protocol spec.
+- Milestone 8 audit docs: [`FEATURE_COVERAGE.md`](docs/FEATURE_COVERAGE.md),
+  [`CLIENT_SERVER_MAPPING.md`](docs/CLIENT_SERVER_MAPPING.md),
+  [`ASSET_INTEGRATION.md`](docs/ASSET_INTEGRATION.md),
+  [`DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md),
+  [`IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md),
+  [`ASSEMBLY_AUDIT.md`](docs/ASSEMBLY_AUDIT.md).
 - **[`research/notes/protocol_tags.json`](research/notes/protocol_tags.json)** —
   tag → message-name mapping (409 tags).
 - **[`research/notes/HASHES.md`](research/notes/HASHES.md)** — captured
@@ -176,13 +190,16 @@ Key points:
 Persistence is a single SQLite file (`atg_server.db` by default) managed by
 `server/db.py` (plain `sqlite3`, created at startup). Tables:
 
-- `accounts` — id, account_key, created/last login. `visitor` creates one;
-  `get_or_create_account` returns a **stable** guest account (most characters).
+- `accounts` — id, account_key, created/last login. `visitor` mints a
+  **fresh** account per first install (one install = one save);
+  `config.STABLE_VISITOR` opts back into the legacy stable-guest heuristic.
 - `characters` — profile (name, level, profession, gold/diamond, map, pos),
   plus `current` flag for the picked character (survives the game-hop
   reconnect). `data` JSON column holds extended state.
 - `items` / `item_attrs` — inventory, with `index_id < 10000` = bag items,
-  `>= 10000` = worn-gear slots (wire uses `10000 + slot`).
+  `>= 10000` = worn-gear slots (wire uses `10000 + slot`). `item_attrs` holds
+  per-item `quality` / upgrade `level` / `appraise` / `random_attri` — the
+  state appraise, refine and equip-inherit read and write.
 - `missions`, `equip_slots`, `storagepack`, `skills` — per-character progress.
 - `guilds`, `guild_members`, `guild_requests`, `guild_log`,
   `guild_battle`, `guild_battle_members`, `guild_battle_guess` — guild + war.
@@ -196,7 +213,7 @@ Use `tools/reset_db.py` or `ATG_FRESH_DB=1` for a clean slate.
 
 ```bash
 pip install pytest pytest-asyncio
-python3 -m pytest tests/           # full suite (80 tests, ~25 s)
+python3 -m pytest tests/           # full suite (95 tests, ~27 s)
 ```
 
 Every handler ships with unit/integration tests that drive a real server over

@@ -31,7 +31,13 @@ OUT_GAME = ROOT / "server" / "data" / "game_tables.json"
 EQUIP_TABLES = ("EquipData", "QualityData", "EquipmentUpgradeData", "BaseLvData")
 GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                "NpcData", "ConfigData", "MissionData", "ShopData", "CarData",
-               "FunctionData", "MapInfoData", "CreateRoleData")
+               "FunctionData", "MapInfoData", "CreateRoleData",
+               # Milestone 8: progression / reward tables the server now uses
+               "RefineData", "ShowRewardData", "LevelRewardData",
+               "InvestData", "RetrieveData", "StrongerData",
+               "MonthlyCardData", "SignInMonthData", "SignInWeekData",
+               "LadderRewardData", "LadderDailyReward",
+               "Localization")
 
 
 def _read_text_assets(path: Path) -> dict:
@@ -166,9 +172,26 @@ def _build_equip_tables(tables: dict) -> dict:
     return {"equip": equip, "quality": quality, "upgrade": upgrade, "base": base}
 
 
+def _build_localization(tables: dict) -> dict:
+    """Localization.csv is `KEY,备注,Chinese,English,French`; store the
+    Chinese label per key so `#{NNNNN}` item names resolve to real text."""
+    raw = tables.get("Localization", "")
+    out = {}
+    for ln in raw.replace("\r\n", "\n").split("\n"):
+        if not ln.strip() or ln.startswith("KEY,"):
+            continue
+        parts = ln.split(",", 4)
+        if len(parts) >= 3 and parts[0]:
+            out[parts[0]] = parts[2]
+    return out
+
+
 def _build_game_tables(tables: dict) -> dict:
     out = {}
     for name in GAME_TABLES:
+        if name == "Localization":
+            out["Localization"] = _build_localization(tables)
+            continue
         if name not in tables:
             continue
         _, rows = _parse_table(tables[name])

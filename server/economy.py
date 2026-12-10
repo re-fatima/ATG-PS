@@ -5,6 +5,7 @@ real values recovered from the APK's Data.bundle. A small set of legacy
 placeholder goods is kept for the shop flow tests. See research/server/README.md.
 """
 
+from . import game_data as GD
 from .game_data import ARMOR as REAL_ARMOR
 from .game_data import CARS as REAL_CARS
 from .game_data import ITEMS as REAL_ITEMS
@@ -76,6 +77,39 @@ ITEMS[50001] = {"name": "Badge", "type": "badge", "slot": 2, "subtype": 0,
                 "price": 0, "power": 50}
 ITEMS[40101] = {"name": "Fashion Outfit", "type": "fashion", "slot": 3,
                 "subtype": 0, "price": 0, "power": 0}
+
+# --- Milestone 8 asset integration: real ItemData rows ------------------------
+# Enrich (or add) every item with its real localized name and vendor price from
+# the APK ItemData table (server/data/game_tables.json). ItemData columns:
+# ID, Name(#{ref}), ItemType (2=equip, 6=badge, 16=fashion, 5/13/15/19=other),
+# Price (vendor/sell value), Stack. The server routes bag items by `type`.
+_ITEM_TYPE_OF = {
+    "2": "equipment", "5": "consumable", "6": "badge", "8": "gold",
+    "13": "consumable", "15": "package", "16": "fashion", "19": "consumable",
+}
+
+
+def _price_base(value):
+    """ItemData Price is sometimes `tier1#tier2#...`; use the base tier."""
+    try:
+        return int(str(value).split("#")[0])
+    except (TypeError, ValueError):
+        return None
+
+
+for _iid, _row in GD.item_table().items():
+    _name = GD.localize(_row.get("Name", ""))
+    _typ = _ITEM_TYPE_OF.get(_row.get("ItemType", ""), "consumable")
+    _price = _price_base(_row.get("Price"))
+    if _iid in ITEMS:
+        _it = ITEMS[_iid]
+        if not _it.get("name") or "{#" in str(_it.get("name")):
+            _it["name"] = _name or _it["name"]
+        if _price:
+            _it.setdefault("sell_price", _price)
+    elif _price:
+        ITEMS[_iid] = {"name": _name or str(_iid), "type": _typ,
+                       "price": _price, "sell_price": _price}
 
 # --- cars --------------------------------------------------------------------
 # legacy placeholder cars (shop goods 901-903 reference ids 1-3)

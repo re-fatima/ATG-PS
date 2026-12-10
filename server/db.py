@@ -585,6 +585,19 @@ class Database:
         )
         self._conn.commit()
 
+    REFINE_PARTS = (1, 2, 3, 4)  # REFINE_PART: NECK/RING1/RING2/BELT
+
+    def get_refine_levels(self, char_id: int) -> dict:
+        """{str(REFINE_PART): level} saved under the character's data JSON."""
+        return self.get_char_data(char_id).get("refine", {})
+
+    def set_refine_level(self, char_id: int, part: int, level: int) -> None:
+        data = self.get_char_data(char_id)
+        refine = dict(data.get("refine", {}))
+        refine[str(int(part))] = int(level)
+        data["refine"] = refine
+        self.set_char_data(char_id, data)
+
     def list_equipped_quality(self, char_id: int):
         """[(slot, item_id, quality)] for equipped gear; quality lives in the
         character's `data` JSON under equip_quality{slot}."""

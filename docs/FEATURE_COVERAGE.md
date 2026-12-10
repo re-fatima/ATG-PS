@@ -1,0 +1,88 @@
+# Feature Coverage
+
+Milestone 8 systems audit: which in-game systems are reconstructed on the
+server, which remain client-side only, and the explicitly documented gaps.
+Per-tag detail lives in [`PROTOCOL_COVERAGE.md`](PROTOCOL_COVERAGE.md).
+
+Legend: **✔ server** = the server implements the authoritative side; **client**
+= the client simulates it locally and the server only relays; **partial** =
+implemented with a documented simplification; **unsupported** = intentionally
+not implemented / no evidence.
+
+## Accounts & progression
+
+| System | Status | Notes |
+|--------|--------|-------|
+| Visitor registration | ✔ server | Fresh account per first-visit (one install = one save); `config.STABLE_VISITOR` opt-out |
+| Login / game-server handoff | ✔ server | `verfiy` returns `dataVersionCode=235`; gate→game hop via `update_game_server(7)` |
+| Character create/list/pick | ✔ server | Real `BaseLvData` per profession; picked char persists across the hop reconnect (`characters.current`) |
+| Level/exp | partial | Level-ups from missions/exp; no full upgrade-exp curve |
+| Daily missions, sign-in | ✔ server | `request_daily_mission`, mission progress persisted |
+
+## World & combat
+
+| System | Status | Notes |
+|--------|--------|-------|
+| World entry (scene 11) | ✔ server | `enter_map`/`main_player_create` + ~50 captured dev pushes; `map_ready(100)` fires |
+| Movement / AOI / NPCs | ✔ server | Broadcasts + `aoi_update_attribute`; client simulates pathing |
+| Skill use / skill level-up | ✔ server | Skills persisted per char (`skills` table); client plays the effect |
+| Damage (accept_damge) | ✔ server | Takes `0:oa` damage list; client computes targets |
+| PvP (rank/real) | ✔ server | `handlers_pvp.py`; history in `pvp_history` |
+
+## Items & economy
+
+| System | Status | Notes |
+|--------|--------|-------|
+| ItemData catalog | ✔ server | 683 real rows → 560 `economy.ITEMS` entries (equipment, badge, fashion, consumable, package, ticket, car voucher, gold); prices parse `#`-separated lists |
+| Backpack / containers | ✔ server | `items`/`storagepack` tables; encode with `encode_gameitem` |
+| Sell, buy, use, open package, mail rewards | ✔ server | Vendor price from real `ItemData.Price`; one-shot package grants |
+| Storage (warehouse) | ✔ server | put/take/update |
+| **Badge merge** | ✔ server | `badge_merge(199)`; consumes `UpgradeCount` copies of badge N + `UpgradeCost` cash → badge N+1 from `BadgeData` |
+| Badge equip/unequip | ✔ server | `equip_badge`/`unequip_badge` |
+| Fashion equip/unequip | ✔ server | `equip_fashion_item`/`unequip_fashion_item` |
+
+## Equipment systems
+
+| System | Status | Notes |
+|--------|--------|-------|
+| Equip/unequip + worn model | ✔ server | `character.equip` map, `_equip_visual_parts` swappable live meshes |
+| **Appraise** | ✔ server | `equip_appraise(303)`: gold fee → random attrs rolled first, quality derived from their score (`EquipQualityScore`/`AttInitialScore`); server-gated to bag items |
+| **Refine** | ✔ server | `equip_refine(183)`; cost/extra from real `RefineData` rows (`game_data.refine_data`) |
+| **Inherit** | partial | `equip_inhert(184)` transfers the source's whole stored upgrade `level` onto the target (cost = levels gained × `costCoinsN=1`); the v1.19 EXP curve (`EquipData.GetUpgradeLevelByExp`) is **not** replicated — server tracks one `level` per item, not the per-item EXP bucket. Documented divergence. |
+| Equipment upgrade (EXP item levels) | unsupported | No dedicated upgrade handler; bag items carry a persistable `level` (gameitem tag 3) that appraise/refine/inherit consume |
+| Inlay / weapon_inhert | unsupported | `equip_inlay(304)`, `weapon_inhert(305)` have client specs but no server handler — no evidence of a server flow |
+
+## Social & guilds
+
+| System | Status | Notes |
+|--------|--------|-------|
+| Chat | ✔ server | channel + whisper + sys broadcast |
+| Friends / mail | ✔ server | persisted |
+| Guilds | ✔ server | create/join/leave/donate/log in `handlers.py` |
+| Guild battle | ✔ server | `handlers_guild_battle.py` + `guild_battle*` tables |
+| Facebook link/unlink | partial | No-op ack (state 0) so the linking UI closes; no FB graph integration on a revival server |
+
+## Explicitly unsupported registry
+
+Tags the client defines but the server deliberately does not implement, with
+the reason. (Current counts from `tools/audit_protocol_coverage.py`:
+client tags **409**, server handlers **140**, RPC tags **19**, RPC handlers
+**18/19**.)
+
+- **`ask_confirm` (601)** — a *server→client* confirm-prompt push
+  (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
+  null). Our server never generates a confirm prompt, so it never sends it;
+  no client output is produced on the other tags because of it.
+- **Facebook graph flows** — token exchange/verification against
+  `graph.facebook.com` (dead third party). Ack-only; see above.
+- **76 client→server requests (`<500`) with no handler** — mostly
+  client-only UI effects (`local_character_attack`, `use_dance_sound_box`,
+  `gather_other_player`, …) whose server side is nonexistent or purely
+  broadcast. They are logged, never guessed.
+- **`equip_inlay`, `weapon_inhert`** — inlay/gem and weapon-inherit flows
+  would need a gem/inlay model that neither the server nor the captured
+  frames define.
+
+This registry is the honest boundary: anything not listed here that carries a
+`ReqSpec`/`RespSpec` has a handler with tests derived from the decompiled
+classes in `analysis/SprotoType/`.

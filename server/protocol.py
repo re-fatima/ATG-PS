@@ -85,6 +85,9 @@ RET_REQUEST_UPDATE_STORAGEPACK = 550
 REQUEST_RANDOM_NAME = 118
 CHANGE_ITEM_STATE = 240
 EQUIP_APPRAISE = 303  # appraise (identify) an equipment item's random attrs
+EQUIP_REFINE = 183    # refine (equip-strengthen) an accessory part
+EQUIP_INHERT = 184    # inherit upgrade/refine from one item to another
+BADGE_MERGE = 199     # merge badge fragments into a badge
 SYNC_BADGEPACK_ITEM = 604
 SYNC_FASHION_BACKPACK_ITEM = 616
 SYNC_ITEM_PACK = 611
@@ -370,6 +373,9 @@ TAG_NAMES = {
     EQUIP_FASHION_ITEM: "equip_fashion_item",
     UNEQUIP_FASHION_ITEM: "unequip_fashion_item",
     EQUIP_APPRAISE: "equip_appraise",
+    EQUIP_REFINE: "equip_refine",
+    EQUIP_INHERT: "equip_inhert",
+    BADGE_MERGE: "badge_merge",
     OPEN_ITEM_PACKAGE: "open_item_package",
     RET_OPEN_ITEM_PACKAGE: "ret_open_item_package",
     REQUEST_UPDATE_STORAGEPACK: "request_update_storagepack",
@@ -656,6 +662,12 @@ REQUEST_SPECS = {
     VISITOR: {},
     VERFIY: {0: "s", 1: "s", 2: "s"},
     SET_GUILD_BATTLE_MEMBER: {0: "ia"},   # list of member characterIds
+    # facebook_link: {facebook_id(0) s, facebook_token(1) s, id(2) s account,
+    #                 key(3) s, confirm(4) i, bindType(5) i}
+    FACEBOOK_LINK: {0: "s", 1: "s", 2: "s", 3: "s", 4: "i", 5: "i"},
+    # facebook_unlink: {id(0) s, key(1) s, facebook_id(2) s,
+    #                   facebook_token(3) s, bindType(4) i}
+    FACEBOOK_UNLINK: {0: "s", 1: "s", 2: "s", 3: "s", 4: "i"},
     LOGIN: {0: "i", 1: "s", 2: "i", 3: "s", 4: "s", 5: "i", 6: "i"},
     CHARACTER_CREATE: {0: "o"},
     CHARACTER_PICK: {0: "i"},
@@ -681,6 +693,14 @@ REQUEST_SPECS = {
     EQUIP_FASHION_ITEM: {0: "i"},  # bag fashion indexId
     UNEQUIP_FASHION_ITEM: {0: "i"},
     EQUIP_APPRAISE: {0: "i"},      # bag item indexId to appraise
+    # refine: {Id(0) s, preId(1) s, curId(2) s, partId(3) i, level(4) i,
+    #          safe(5) b} — see RefineUIRootLogic.OnClickRefineUpgradeBtn
+    EQUIP_REFINE: {0: "s", 1: "s", 2: "s", 3: "i", 4: "i", 5: "b"},
+    # inherit: {indexId1(0), containerType1(1), indexId2(2), containerType2(3)}
+    EQUIP_INHERT: {0: "i", 1: "i", 2: "i", 3: "i"},
+    # badge_merge: {indexId(0) bag fragment index, nextItemId(1) target badge
+    #               id STRING, count(2)} — BadgeMergeRootLogic
+    BADGE_MERGE: {0: "i", 1: "s", 2: "i"},
     OPEN_ITEM_PACKAGE: {0: "i", 1: "i", 2: "i"},   # indexId, indexId2, count
     PUT_ITEM_STORAGEPACK: {0: "i", 1: "i"},   # item id, count
     TAKE_ITEM_STORAGEPACK: {0: "i", 1: "i"},  # item id, count
@@ -765,6 +785,9 @@ REQUEST_SPECS = {
 RESPONSE_SPECS = {
     VISITOR: {0: "s", 1: "s", 2: "i"},
     VERFIY: {0: "i", 1: "i", 2: "oa", 3: "s", 4: "i", 5: "s", 6: "s", 7: "i"},
+    # facebook_link/unlink responses: {state(0), id/bindType(1)}
+    FACEBOOK_LINK: {0: "i", 1: "s"},
+    FACEBOOK_UNLINK: {0: "i", 1: "i"},
     LOGIN: {0: "i", 1: "s", 2: "s", 3: "i"},
     UPDATE_GAME_SERVER: {2: "oa"},
     CHARACTER_LIST: {0: "oa"},
@@ -797,6 +820,11 @@ RESPONSE_SPECS = {
     EQUIP_FASHION_ITEM: {0: "i"},
     UNEQUIP_FASHION_ITEM: {0: "i"},
     EQUIP_APPRAISE: {0: "i"},
+    # equip_refine.response: {state(0) i, partId(1) i, level(2) i,
+    #                         allstar(3) i optional}
+    EQUIP_REFINE: {0: "i", 1: "i", 2: "i", 3: "i"},
+    EQUIP_INHERT: {0: "i", 1: "i", 2: "i", 3: "o", 4: "o"},  # state, c1, c2, item1, item2
+    BADGE_MERGE: {0: "i"},
     RET_OPEN_ITEM_PACKAGE: {0: "i", 1: "oa"},
     RET_REQUEST_UPDATE_STORAGEPACK: {0: "oa"},
     REQUEST_RANDOM_NAME: {0: "s"},

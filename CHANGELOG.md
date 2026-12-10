@@ -1,10 +1,38 @@
 # Changelog
 
-This project follows Milestones 1-7 of the reverse-engineering plan (see
+This project follows Milestones 1-8 of the reverse-engineering plan (see
 `AGENTS.md`). Early milestones (1-6: inventory, tag extraction, asset
 catalog, handler mapping, incremental implementation, integration testing)
-are summarized from the historical working state; Milestone 7 work is listed
-per commit.
+are summarized from the historical working state; Milestones 7-8 work is
+listed per commit.
+
+## Milestone 8 — Client→server reconstruction, systems audit & asset integration
+
+### 2026-12-09 — Milestone 8 completion
+
+- **Real ItemData integration** (`server/economy.py`): `ITEMS` rebuilt from
+  the APK table — 560 real items across 8 types, `#`-separated `Price` lists
+  parsed (first value = vendor price), `h_sell_item` now pays the real price;
+  badge/fashion items (50001, 40101…) resolved from `ItemData` + `BadgeData`.
+- **New equipment/badge handlers** (`server/handlers.py`, `server/protocol.py`):
+  `equip_appraise(303)` (gold fee → roll random attrs → quality from score →
+  refresh + backpack sync), `equip_refine(183)` (cost/amount from real
+  `RefineData`), `equip_inhert(184)` (level transfer, documented
+  simplification of the EXP curve), `badge_merge(199)` (consume
+  `UpgradeCount` copies + `UpgradeCost` cash → next badge, from `BadgeData`).
+  Specs match the decompiled `*UIRootLogic.cs` request/response classes.
+- **Full RPC coverage**: `facebook_link/unlink(5,6)` no-op acks and
+  `sync_skill_info(540)` ack consumers added; handlers 140/140 client RPCs
+  (only `ask_confirm(601)`, a server→client push we never emit, is unhandled).
+- **M8 audit docs** — `docs/ASSEMBLY_AUDIT.md`, `CLIENT_SERVER_MAPPING.md`,
+  `FEATURE_COVERAGE.md`, `ASSET_INTEGRATION.md`, `DATABASE_SCHEMA.md`,
+  `IMPLEMENTATION_STATUS.md`; README updated (Milestone 8 status, schema,
+  test count).
+- **Verification** — full pytest suite: **95 passed (~27 s)** incl. new
+  `tests/test_refine.py`, `tests/test_badge_merge.py`,
+  `tests/test_equip_inhert.py`; `tools/check_protocol_specs.py`: 0 issues;
+  `tools/audit_protocol_coverage.py`: handlers 140 / req specs 96 / resp
+  specs 123.
 
 ## Milestone 7 — Repository completion, tag coverage, bug fixes, documentation
 
