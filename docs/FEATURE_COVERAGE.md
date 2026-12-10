@@ -27,6 +27,7 @@ not implemented / no evidence.
 | **Invest pack (投资)** | ✔ server | `request_invest_pack(257)`/`buy_invest_pack(271)`/`require_invest_reward(263)` on real `InvestData`; daily return claim ledged per day |
 | **Activity info (活动)** | ✔ server | `request_activity_info(225)` → `ret_request_activity_info(619)` on real activity rows (sign-in/accumulate types) with time-window gating |
 | **VIP / monthly card** | ✔ server | `require_vip_info(299)` → `ret_require_vip_info(678)` nested `vip{id,count,state}` on real `MonthlyCardData`; `require_vip_reward(300)`/679 daily claim. Purchase is platform-IAP (`ProductId`) so cards start unowned; claim machinery dormant until a card is activated |
+| **City dance** | ✔ server | `request_dance_info(227)` → `ret_request_dance_info(623)` `{curUse, map<ID,dance_info{ID,enable,useType,endTime}>, type}` from real `DanceData` (free 10001 / paid 10002 at 500 gold); `use_dance(229)` charges/persists the special dance (permanent) and pushes `start_participate_dance(624)` to trigger the dance; `pause_participate_dance(228)` clears it. `request_dance_state_info(313)` → `sync_dance_state_info(686)` with the four `CityDanceData` event rows |
 
 ## World & combat
 

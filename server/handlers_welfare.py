@@ -436,3 +436,123 @@ class WelfareHandlersMixin:
         s.push(P.RET_REQUIRE_VIP_REWARD, {0: self._vip_blob(row["id"])})
         log.info("char %s claimed monthly-card reward (%d items)",
                  row["name"], len(grants))
+
+    # -- city dance (227/623, 229, 228, 313/686) ---------------------------
+    # The gather-area "dance" button. request_dance_info(227) {type} ->
+    # push ret_request_dance_info(623) {curUse, dance_info map, type}; the
+    # map is keyed by the dance's DanceData ID string and each value carries
+    # {ID, enable, useType, endTime} (PlayerDanceData.SyncPlayerDanceInfo).
+    # The client offers the free dance (DanceData.Price==0) always and the
+    # special dance (Price>0) only when enable && endTime > serverTime
+    # (IsSpecialDanceDataEnable). Choosing one sends use_dance(229) {id};
+    # choosing the special dance while unowned pre-checks the money client-
+    # side and the server deducts the DanceData price. The main player's
+    # dance animation is triggered by the start_participate_dance(624) push
+    # (its handler calls ObjMainPlayer.StartDance). request_dance_state_info
+    # (313) -> sync_dance_state_info(686) with the CityDanceData event rows.
+    # Free/special for v1.19 (real DanceData table):
+    #   10001 price 0   free   (tiaoWu_mianFei)
+    #   10002 price 500 pt.gold (tiaoWu_fuFei)
+    DANCE_FREE = "10001"
+    DANCE_SPECIAL = "10002"
+    DANCE_OWNED_END = 4102444800  # ~2100, permanent purchase
+
+    def _dance_ledger(self, char_id: int) -> dict:
+        wf = self.server.db.get_char_data(char_id).get("welfare") or {}
+        d = wf.get("dance") or {}
+        return {"cur": str(d.get("cur") or ""),
+                "special": int(d.get("special") or 0)}
+
+    def _save_dance_ledger(self, char_id: int, d: dict) -> None:
+        db = self.server.db
+        data = db.get_char_data(char_id)
+        wf = data.setdefault("welfare", {})
+        wf["dance"] = {"cur": d["cur"], "special": d["special"]}
+        db.set_char_data(char_id, data)
+
+    def _dance_blobs(self, char_id: int) -> list:
+        """dance_info blobs (map values keyed by ID)."""
+        d = self._dance_ledger(char_id)
+        blobs = []
+        for row in GD.dance_rows():
+            rid = str(row.get("ID") or "")
+            if rid == self.DANCE_SPECIAL:
+                enable = 1 if d["special"] else 0
+                end = self.DANCE_OWNED_END if d["special"] else 0
+            else:
+                enable = 1
+                end = 0
+            blobs.append(P._enc.encode_object({
+                0: rid, 1: bool(enable), 2: int(row.get("UseType") or 0),
+                3: end}))
+        return blobs
+
+    def _dance_map(self, char_id: int) -> bytes:
+        return sproto.encode_object_array(self._dance_blobs(char_id))
+
+    async def h_request_dance_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        d = self._dance_ledger(row["id"])
+        s.push(P.RET_REQUEST_DANCE_INFO, {
+            0: d["cur"], 1: self._dance_map(row["id"]),
+            2: int(msg.body.get(0) or 0)})
+        s.respond(msg, {})
+
+    async def h_use_dance(self, s: Session, msg) -> None:
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {})
+            return
+        did = str(msg.body.get(0) or "")
+        d = self._dance_ledger(row["id"])
+        cd = GD.dance_by_id(did)
+        if cd is None:
+            s.respond(msg, {})
+            return
+        if did == self.DANCE_SPECIAL and not d["special"]:
+            price_type = int(cd.get("PriceType") or 0)
+            cost = int(cd.get("Price") or 0)
+            if cost > 0 and db.get_currency(row["id"], price_type) < cost:
+                s.respond(msg, {0: 2})          # not enough money
+                return
+            if cost > 0:
+                db.add_currency(row["id"], price_type, -cost)
+            d["special"] = 1                    # permanent purchase
+        d["cur"] = did
+        self._save_dance_ledger(row["id"], d)
+        s.respond(msg, {})
+        # trigger the main player's dance animation + refresh the picker
+        s.push(P.START_PARTICIPATE_DANCE, {
+            0: d["cur"], 1: self._dance_map(row["id"])})
+        log.info("char %s dances %s", row["name"], did)
+
+    async def h_pause_participate_dance(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is not None:
+            d = self._dance_ledger(row["id"])
+            d["cur"] = ""
+            self._save_dance_ledger(row["id"], d)
+        s.respond(msg, {})
+
+    def _dance_state_blobs(self) -> list:
+        blobs = []
+        now = int(time.time())
+        for i, row in enumerate(GD.city_dance_rows()):
+            rid = str(row.get("ID") or "")
+            dur = int(row.get("DurationTime") or 0)
+            blobs.append(P._enc.encode_object({
+                0: int(rid), 1: rid, 2: now, 3: now + dur,
+                4: 1, 5: 0, 6: dur, 7: 0, 8: 0}))
+        return blobs
+
+    async def h_request_dance_state_info(self, s: Session, msg) -> None:
+        row = self._require_char(s)
+        if row is not None:
+            s.push(P.SYNC_DANCE_STATE_INFO, {
+                0: 1, 1: 1,
+                2: sproto.encode_object_array(self._dance_state_blobs())})
+        s.respond(msg, {})

@@ -147,6 +147,23 @@ def test_generic_scenario_runner():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_dance_scenario():
+    """City dance panel (227/623, 229, 228, 313/686) driven by the ORIGINAL
+    client code. Verifies the client's read_map decodes the consecutive-
+    object dance_info map (keyed by ID) and the uuid-keyed dance_state_info
+    map, and that use_dance's start_participate_dance push decodes."""
+    r = _run(os.path.join(SCENARIOS, "dance.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push ret_request_dance_info [623] decoded=request" in out, out
+    assert "dance_info.10001.enable == True" in out, out
+    assert "dance_info.10002.enable == False" in out, out
+    assert "push start_participate_dance [624] decoded=request" in out, out
+    assert "push sync_dance_state_info [686] decoded=request" in out, out
+    assert "dance_info.10002.enable == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_daily_retrieve_scenario():
     """Daily retrieve (278/279/658/638) driven by the ORIGINAL client code.
 

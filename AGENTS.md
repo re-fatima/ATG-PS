@@ -173,6 +173,24 @@ quickstart, then read this file for the full protocol/RE notes.
 - Sim welfare scenario now: PASSED=44 FAILURES=0 PUSHES=21 against the real
   Assembly-CSharp.dll. Full suite: 141 pytest pass; protocol audit 0 issues.
 
+## Latest changes (2026-12-10, city dance panel)
+
+- **City dance (227/623, 229, 228, 313/686) implemented + pytest/db-verified.**
+  `request_dance_info(227) {type}` → push `ret_request_dance_info(623)`
+  `{curUse, map<ID, dance_info{ID,enable,useType,endTime}>, type}` from the
+  real `DanceData` table (10001 free / 10002 paid 500 gold). `use_dance(229)
+  {id}` charges the paid dance (permanent purchase, `endTime` far-future so
+  `IsSpecialDanceDataEnable` stays true) and pushes `start_participate_dance`
+  (624) which the client handler turns into `MainPlayer.StartDance`; free
+  dance is always `enable`. `pause_participate_dance(228)` clears `curUse`.
+  `request_dance_state_info(313) {detail}` → `sync_dance_state_info(686)`
+  `{state, open, map<uuid, dance_state_info>}` with the four CityDanceData
+  event rows (uuid = row id, duration = DurationTime). Dance ledger is per
+  character in `welfare.dance` (`{cur, special}`). Wire notes: 623/686 are
+  CONSECUTIVE object streams (`sproto.encode_object_array`), not
+  total-prefixed; `use_dance` reply is fire-and-forget ({0:2} when broke) —
+  the client has no response class for 229/228.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

@@ -24,6 +24,7 @@ Evidence (decompiled client):
 import datetime
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -226,6 +227,77 @@ async def test_vip_claim_active_card(server):
         assert GD.currency_item_currency(first) is economy.CURRENCY_DIAMOND
         assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
             before + int(monthly["ItemCount1"])
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_dance_panel_and_use(server):
+    """City-dance picker: 227/623, use_dance(229), 313/686."""
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "Dancer")
+
+        # request_dance_info -> push ret_request_dance_info, map keyed by ID
+        await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
+        frame = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        assert frame is not None
+        dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
+                  for b in frame.body[1]]
+        ids = sorted(d[0] for d in dances)
+        assert ids == ["10001", "10002"]
+        special = next(d for d in dances if d[0] == "10002")
+        assert special[1] is False             # not purchased yet
+        assert frame.body[0] == "" and frame.body[2] == 0
+
+        # the special dance costs 500 gold (DanceData price); with no gold the
+        # server rejects (no start_participate_dance push) and leaves it unowned
+        gold = economy.CURRENCY_GOLD
+        srv.db.add_currency(char_id, gold, -srv.db.get_currency(char_id, gold))
+        resp = await c.rpc(P.USE_DANCE, {0: "10002"})
+        assert resp.body == {0: 2}
+        assert await c.next_push(P.START_PARTICIPATE_DANCE, 0.3) is None
+        await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
+        f0 = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
+                  for b in f0.body[1]]
+        assert next(d for d in dances if d[0] == "10002")[1] is False
+
+        # fund it -> the special dance is now owned permanently (500 gold)
+        srv.db.add_currency(char_id, gold, 500)
+        await c.rpc(P.USE_DANCE, {0: "10002"})
+        assert (await c.next_push(P.START_PARTICIPATE_DANCE)).body[0] == "10002"
+        assert srv.db.get_currency(char_id, gold) == 0
+
+        # choosing the free dance -> start_participate_dance push + curUse set
+        await c.rpc(P.USE_DANCE, {0: "10001"})
+        f2 = await c.next_push(P.START_PARTICIPATE_DANCE)
+        assert f2 is not None and f2.body[0] == "10001"
+        await c.rpc(P.REQUEST_DANCE_INFO, {0: 1})
+        f3 = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        assert f3.body[0] == "10001" and f3.body[2] == 1
+        dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
+                  for b in f3.body[1]]
+        special = next(d for d in dances if d[0] == "10002")
+        assert special[1] is True and special[3] > int(time.time())
+
+        # pause_participate_dance(228) clears the current dance
+        await c.rpc(P.PAUSE_PARTICIPATE_DANCE, {})
+        await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
+        f6 = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        assert f6.body[0] == ""
+
+        # request_dance_state_info(313) -> sync(default) 686 city event rows
+        await c.rpc(P.REQUEST_DANCE_STATE_INFO, {})
+        ev = await c.next_push(P.SYNC_DANCE_STATE_INFO)
+        assert ev is not None
+        rows = [sproto.decode_typed(b, {0: "i", 1: "s", 2: "i", 3: "i",
+                                        4: "i", 5: "i", 6: "i", 7: "i",
+                                        8: "i"}) for b in ev.body[2]]
+        assert len(rows) == 4 and sorted(r[1] for r in rows) == \
+            ["101", "102", "103", "104"]
     finally:
         await c.close()
 

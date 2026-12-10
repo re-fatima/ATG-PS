@@ -1,0 +1,60 @@
+{
+  "name": "dance",
+  "timeout": 8.0,
+  "steps": [
+    {"rpc": "visitor", "request": {},
+     "save":  [{"path": "id", "var": "accountId"},
+               {"path": "key", "var": "accountKey"}],
+     "expect": {"state": 0}},
+    {"rpc": "verfiy", "request": {"id": "$accountId", "key": "$accountKey",
+                                  "versionCode": "1.012.017"},
+     "save":  [{"path": "session", "var": "sessionId"}],
+     "expect": {"state": 0, "dataVersionCode": "235"}},
+    {"rpc": "login", "request": {"session": "$sessionId", "id": "$accountId",
+                                 "logintype": 1, "version": "1.012.017",
+                                 "unityVersion": "Unity4.7", "serverId": 1},
+     "expect": {"dataVersionCode": "235"}},
+    {"rpc": "character_list"},
+    {"rpc": "character_create",
+     "request": {"character": {"name": "MonoDance", "profession": 1}},
+     "save":  [{"path": "character.id", "var": "charId"}],
+     "expect": {"errno": 0}},
+    {"rpc": "character_pick", "request": {"id": "$charId"},
+     "expect": {"errno": 1}},
+    {"wait_pushes": 5.0,
+     "see": [{"tag": "enter_map", "expect": {"mapInfoId": 11}},
+             {"tag": "main_player_create"},
+             {"tag": "sync_skill_info"}]},
+
+    {"rpc": "request_dance_info", "mode": "fb", "request": {"type": 1}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_request_dance_info",
+              "expect": {"curUse": "", "type": 1,
+                         "dance_info.10001.enable": true,
+                         "dance_info.10002.enable": false}}]},
+
+    {"rpc": "request_dance_state_info", "mode": "fb", "request": {}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "sync_dance_state_info", "expect": {"state": 1, "open": 1}}]},
+
+    {"rpc": "use_dance", "mode": "fb", "request": {"id": "10001"}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "start_participate_dance",
+              "expect": {"curUse": "10001"}}]},
+
+    {"rpc": "use_dance", "mode": "fb", "request": {"id": "10002"}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "start_participate_dance",
+              "expect": {"curUse": "10002"}}]},
+
+    {"rpc": "pause_participate_dance", "mode": "fb", "request": {}},
+
+    {"rpc": "request_dance_info", "mode": "fb", "request": {"type": 0}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_request_dance_info",
+              "expect": {"curUse": "", "type": 0,
+                         "dance_info.10002.enable": true}}]},
+
+    {"rpc": "character_list"}
+  ]
+}

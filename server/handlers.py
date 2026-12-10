@@ -196,7 +196,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # login-time info burst (client fires these right after login;
             # unanswered ones leave the corresponding UI panel waiting forever)
             P.REQUEST_ACTIVITY_INFO: self.h_request_activity_info,
-            P.REQUEST_DANCE_INFO: self.h_info_burst,
+            P.REQUEST_DANCE_INFO: self.h_request_dance_info,
+            P.USE_DANCE: self.h_use_dance,
+            P.PAUSE_PARTICIPATE_DANCE: self.h_pause_participate_dance,
             P.REQUEST_GUILD_BOSS: self.h_info_burst,
             P.REQUEST_SIGN_30_DAY_INFO: self.h_request_sign_30_day_info,
             P.REQUEST_SIGN_WEEK_INFO: self.h_request_sign_week_info,
@@ -215,7 +217,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUIRE_VIP_INFO: self.h_require_vip_info,
             P.REQUIRE_VIP_REWARD: self.h_require_vip_reward,
             P.REQUEST_DOMIN_INFO: self.h_info_burst,
-            P.REQUEST_DANCE_STATE_INFO: self.h_info_burst,
+            P.REQUEST_DANCE_STATE_INFO: self.h_request_dance_state_info,
             P.REQUEST_GUILD_MAP_INFO: self.h_info_burst,
         }
 

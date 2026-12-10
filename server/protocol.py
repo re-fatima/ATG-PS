@@ -302,6 +302,9 @@ REQUEST_ACTIVITY_INFO = 225
 RET_REQUEST_ACTIVITY_INFO = 619
 REQUEST_DANCE_INFO = 227
 RET_REQUEST_DANCE_INFO = 623
+PAUSE_PARTICIPATE_DANCE = 228
+USE_DANCE = 229
+START_PARTICIPATE_DANCE = 624
 REQUEST_GUILD_BOSS = 195
 RET_REQUEST_GUILD_BOSS = 599
 REQUEST_SIGN_30_DAY_INFO = 252
@@ -562,6 +565,9 @@ TAG_NAMES = {
     RET_REQUEST_ACTIVITY_INFO: "ret_request_activity_info",
     REQUEST_DANCE_INFO: "request_dance_info",
     RET_REQUEST_DANCE_INFO: "ret_request_dance_info",
+    PAUSE_PARTICIPATE_DANCE: "pause_participate_dance",
+    USE_DANCE: "use_dance",
+    START_PARTICIPATE_DANCE: "start_participate_dance",
     REQUEST_GUILD_BOSS: "request_guild_boss",
     RET_REQUEST_GUILD_BOSS: "ret_request_guild_boss",
     REQUEST_SIGN_30_DAY_INFO: "request_sign_30_day_info",
@@ -968,7 +974,7 @@ RESPONSE_SPECS = {
     # login-time info burst — list/object payloads matching the client's
     # SprotoType decode switch order (see handlers.h_info_burst)
     RET_REQUEST_ACTIVITY_INFO: {0: "oa"},
-    RET_REQUEST_DANCE_INFO: {0: "oa"},
+    RET_REQUEST_DANCE_INFO: {0: "s", 1: "oa", 2: "i"},
     RET_REQUEST_GUILD_BOSS: {0: "i", 1: "i"},
     RET_REQUEST_30_DAY_INFO: {0: "i", 1: "i", 2: "i", 3: "b", 4: "b", 5: "i",
                               6: "s"},
@@ -984,7 +990,9 @@ RESPONSE_SPECS = {
     RET_REQUIRE_VIP_INFO: {0: "o"},
     RET_REQUIRE_VIP_REWARD: {0: "o"},
     RET_DOMIN_INFO: {0: "i"},
-    SYNC_DANCE_STATE_INFO: {0: "oa"},
+    SYNC_DANCE_STATE_INFO: {0: "i", 1: "i", 2: "oa"},
+    START_PARTICIPATE_DANCE: {0: "s", 1: "oa"},
+    USE_DANCE: {0: "i"},
     RET_REQUEST_GUILD_MAP_INFO: {0: "oa"},
 }
 
