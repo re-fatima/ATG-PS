@@ -119,6 +119,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQ_SETING_GUILD_APPRO: self.h_req_seting_guild_appro,
             P.GUILD_LOG: self.h_guild_log,
             P.GUILD_DONATE: self.h_guild_donate,
+            P.GUILD_SKILL_LEVEL: self.h_guild_skill_level,
+            P.REQ_GUILD_SKILL: self.h_req_guild_skill,
+            P.REQ_GUILD_STAR: self.h_req_guild_star,
+            P.UPDATE_GUILD_STAR: self.h_update_guild_star,
             P.SEARCH_GUILD: self.h_search_guild,
             # friends
             P.ADD_FRIEND: self.h_add_friend,
@@ -2664,9 +2668,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     def _push_guild_info(self, s: Session, g, job: int, row=None) -> None:
         """Push ret_guild_req_info(563) exactly as the client's ret handler
         expects: guild_info + donate_records + all_contribute + exist +
-        contribute."""
+        contribute. `row` may be a characters row (has `id`) or a
+        guild_members row (has `char_id`)."""
         db = self.server.db
-        me = db.get_guild_member(g["id"], row["id"]) if row else None
+        char_id = None
+        if row is not None:
+            char_id = row["id"] if "id" in row.keys() else row["char_id"]
+        me = db.get_guild_member(g["id"], char_id) if char_id else None
         used = db.guild_donate_counts(g["id"])
         records = [
             P.encode_donate_record(
@@ -3033,6 +3041,152 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             other = self.server.world.get_player_anywhere(m["char_id"])
             if other is not None:
                 self._push_guild_info(other.conn, g2, m["job"], m)
+
+    async def h_req_guild_skill(self, s: Session, msg) -> None:
+        """req_guild_skill {}: pushes ret_req_guild_skill {0: map<guild_skill>}
+        — every skill type with its current guild level (GuildSkillRootLogic
+        renders the list from the map values)."""
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None or g is None:
+            s.respond(msg, {0: 1})
+            return
+        blobs = [P.encode_guild_skill(t, db.get_guild_skill(g["id"], t))
+                 for t in GD.guild_skill_types()]
+        s.push(P.RET_REQ_GUILD_SKILL,
+               {0: sproto.encode_object_array(blobs)})
+        s.respond(msg, {})
+
+    async def h_guild_skill_level(self, s: Session, msg) -> None:
+        """guild_skill_level {guildSkillType}: spend SkillCost CASH +
+        SKILLCost CONTRIBUTION to raise the skill by one level (capped at the
+        guild level). Push ret_guild_skill_level {state, type, contribute,
+        level}; the session response is a plain ack."""
+        def fail(state: int) -> None:
+            s.respond(msg, {0: state})
+            s.push(P.RET_GUILD_SKILL_LEVEL,
+                   {0: state, 1: skill_type, 2: 0, 3: cur})
+        db = self.server.db
+        row, g = self._require_guild(s)
+        skill_type = self._int(msg.body.get(0))
+        cur = db.get_guild_skill(g["id"], skill_type) if g else 0
+        if row is None or g is None:
+            fail(1)
+            return
+        me = db.get_guild_member(g["id"], row["id"])
+        if me is None or me["job"] == self._G_JOB_CANDIDATE:
+            fail(1)
+            return
+        nxt = GD.guild_skill_by_type_level(skill_type, cur + 1)
+        if not nxt:
+            fail(2)
+            return
+        # skill level can never exceed the guild level (client blocks this)
+        if g["level"] < cur + 1:
+            fail(3)
+            return
+        if g["level"] < int(nxt.get("LevelLimit") or 0):
+            fail(3)
+            return
+        cost = int(nxt.get("SkillCost") or 0)
+        if db.get_currency(row["id"], economy.CURRENCY_CASH) < cost \
+                or db.get_currency(row["id"], economy.CURRENCY_CONTRIBUTE) \
+                < cost:
+            fail(4)
+            return
+        db.add_currency(row["id"], economy.CURRENCY_CASH, -cost)
+        db.add_currency(row["id"], economy.CURRENCY_CONTRIBUTE, -cost)
+        db.add_guild_member_contribute(g["id"], row["id"], -cost)
+        db.set_guild_skill(g["id"], skill_type, cur + 1)
+        db.add_guild_log(g["id"], "%s upgraded guild skill %d to Lv.%d"
+                         % (row["name"], skill_type, cur + 1))
+        s.respond(msg, {})
+        s.push(P.RET_GUILD_SKILL_LEVEL,
+               {0: 0, 1: skill_type,
+                2: db.get_currency(row["id"], economy.CURRENCY_CONTRIBUTE),
+                3: cur + 1})
+
+    async def h_req_guild_star(self, s: Session, msg) -> None:
+        """req_guild_star {}: pushes ret_guild_star {0: map<guild_star>} — the
+        full star chart with this guild's activation state per star."""
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None or g is None:
+            s.respond(msg, {0: 1})
+            return
+        states = db.get_guild_star_states(g["id"])
+        blobs = [P.encode_guild_star(r["ID"], states.get(r["ID"], 0))
+                 for r in GD.guild_star_rows()]
+        s.push(P.RET_GUILD_STAR, {0: sproto.encode_object_array(blobs)})
+        s.respond(msg, {})
+
+    async def h_update_guild_star(self, s: Session, msg) -> None:
+        """update_guild_star {ID}: activate the star (spend the row's
+        CostID1/CostID2 from the member's personal currencies). Stars must be
+        activated in chart order (the client's GuildStarRootLogic only offers
+        the first inactive star). Push ret_update_guild_star with the new
+        chart."""
+        db = self.server.db
+        row, g = self._require_guild(s)
+        star_id = str(msg.body.get(0) or "")
+
+        def fail(state: int) -> None:
+            # ret_update_guild_star has NO state field: tag 0 is the whole
+            # star map, so a failure push must be empty or the client would
+            # read the state int as a map length and desync.
+            s.respond(msg, {0: state})
+            s.push(P.RET_UPDATE_GUILD_STAR, {})
+
+        if row is None or g is None:
+            fail(1)
+            return
+        info = GD.guild_star_by_id(star_id)
+        if not info:
+            fail(2)
+            return
+        states = db.get_guild_star_states(g["id"])
+        if states.get(star_id, 0):
+            fail(3)
+            return
+        # the client only offers the FIRST inactive star (chart order), so a
+        # star whose predecessor is still locked is invalid here
+        first_open = next((r["ID"] for r in GD.guild_star_rows()
+                           if not states.get(r["ID"], 0)), None)
+        if first_open is None or str(first_open) != star_id:
+            fail(4)
+            return
+        if g["level"] < int(info.get("UnlockLevel") or 0):
+            fail(5)
+            return
+        costs = []
+        for col, currency in ((("CostID1", "Cost1"), economy.CURRENCY_CONTRIBUTE),
+                              (("CostID2", "Cost2"), economy.CURRENCY_CASH)):
+            id_col, cost_col = col
+            if not info.get(id_col):
+                continue
+            cost = int(info.get(cost_col) or 0)
+            if db.get_currency(row["id"], currency) < cost:
+                fail(6)
+                return
+            costs.append((currency, cost))
+        for currency, cost in costs:
+            db.add_currency(row["id"], currency, -cost)
+        db.set_guild_star_state(g["id"], star_id, 1)
+        states[star_id] = 1
+        db.add_guild_log(g["id"], "%s unlocked guild star %s"
+                         % (row["name"], star_id))
+        g2 = db.get_guild(g["id"])
+        for m in db.list_guild_members(g["id"]):
+            if m["char_id"] == row["id"]:
+                continue
+            other = self.server.world.get_player_anywhere(m["char_id"])
+            if other is not None:
+                self._push_guild_info(other.conn, g2, m["job"], m)
+        s.respond(msg, {})
+        blobs = [P.encode_guild_star(r["ID"], states.get(r["ID"], 0))
+                 for r in GD.guild_star_rows()]
+        s.push(P.RET_UPDATE_GUILD_STAR,
+               {0: sproto.encode_object_array(blobs)})
 
     async def h_search_guild(self, s: Session, msg) -> None:
         db = self.server.db

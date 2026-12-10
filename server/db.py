@@ -164,6 +164,20 @@ CREATE TABLE IF NOT EXISTS guild_log (
     created_at  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS guild_skill (
+    guild_id    INTEGER NOT NULL REFERENCES guilds(id),
+    skill_type  INTEGER NOT NULL,               -- GuildSkillData.GuildSkillType
+    level       INTEGER NOT NULL DEFAULT 0,     -- current level (log-scaled)
+    PRIMARY KEY (guild_id, skill_type)
+);
+
+CREATE TABLE IF NOT EXISTS guild_star (
+    guild_id    INTEGER NOT NULL REFERENCES guilds(id),
+    star_id     TEXT NOT NULL,                  -- GuildStarData.ID
+    state       INTEGER NOT NULL DEFAULT 0,     -- 0 locked, 1 active
+    PRIMARY KEY (guild_id, star_id)
+);
+
 CREATE TABLE IF NOT EXISTS friends (
     char_id     INTEGER NOT NULL REFERENCES characters(id),
     friend_id   INTEGER NOT NULL REFERENCES characters(id),
@@ -1038,6 +1052,33 @@ class Database:
     def set_guild_level(self, guild_id: int, level: int) -> None:
         self._conn.execute(
             "UPDATE guilds SET level = ? WHERE id = ?", (level, guild_id))
+        self._conn.commit()
+
+    def get_guild_skill(self, guild_id: int, skill_type: int) -> int:
+        """Current level of a guild skill (0 = unlearned)."""
+        row = self._conn.execute(
+            "SELECT level FROM guild_skill WHERE guild_id = ?"
+            " AND skill_type = ?", (guild_id, skill_type)).fetchone()
+        return row["level"] if row else 0
+
+    def set_guild_skill(self, guild_id: int, skill_type: int, level: int) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO guild_skill (guild_id, skill_type, level)"
+            " VALUES (?, ?, ?)", (guild_id, skill_type, level))
+        self._conn.commit()
+
+    def get_guild_star_states(self, guild_id: int):
+        """{star_id: state} for every star this guild has touched."""
+        rows = self._conn.execute(
+            "SELECT star_id, state FROM guild_star WHERE guild_id = ?",
+            (guild_id,)).fetchall()
+        return {r["star_id"]: r["state"] for r in rows}
+
+    def set_guild_star_state(self, guild_id: int, star_id: str,
+                             state: int) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO guild_star (guild_id, star_id, state)"
+            " VALUES (?, ?, ?)", (guild_id, star_id, state))
         self._conn.commit()
 
     def guild_donate_counts(self, guild_id: int):

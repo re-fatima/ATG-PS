@@ -215,7 +215,8 @@ def _build_localization(tables: dict) -> dict:
     return out
 
 
-def _build_named_rows(tables: dict, name: str, header_idx: int = 2) -> list:
+def _build_named_rows(tables: dict, name: str, header_idx: int = 2,
+                      require_id: bool = True) -> list:
     """Parse a table whose usable English header is at `header_idx`.
 
     Some bundle tables carry their column names further down (the first rows
@@ -238,9 +239,20 @@ def _build_named_rows(tables: dict, name: str, header_idx: int = 2) -> list:
         if len(vals) < len(names):
             vals = vals + [""] * (len(names) - len(vals))
         d = {n: (vals[i] or "").strip() for i, n in enumerate(names) if n}
-        if d.get("ID"):
-            out.append(d)
+        if require_id and not d.get("ID"):
+            continue
+        out.append(d)
     return out
+
+
+def _build_guild_skill(tables: dict) -> list:
+    """GuildSkillData cards a Chinese-label header + type row above the
+    usable English header (row index 2) and has NO `ID` column, so the
+    generic parsers drop every row. Key rows by the `GuildSkillType`/level
+    identity instead."""
+    rows = _build_named_rows(tables, "GuildSkillData", header_idx=2,
+                             require_id=False)
+    return [r for r in rows if r.get("GuildSkillType") and r.get("SkillLevel")]
 
 
 def _build_level_package(tables: dict) -> list:
@@ -268,6 +280,11 @@ def _build_game_tables(tables: dict) -> dict:
             continue
         if name == "LevelPackageData":
             out[name] = _build_level_package(tables)
+            continue
+        if name == "GuildSkillData":
+            # Chinese-label header + type row precede the usable English
+            # header (row index 2) and there is no `ID` column.
+            out[name] = _build_guild_skill(tables)
             continue
         if name not in tables:
             continue

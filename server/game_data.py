@@ -984,6 +984,70 @@ def guild_level_for_exp(exp: int) -> int:
     return max(1, level)
 
 
+_GUILD_SKILL_ROWS = None
+_GUILD_STAR_ROWS = None
+
+
+def guild_skill_rows() -> list:
+    """GuildSkillData rows: {GuildSkillType, LevelLimit, GuildSkillID, Desc,
+    SkillLevel, SkillCost, Parm1, Parm2, icon, name}."""
+    global _GUILD_SKILL_ROWS
+    if _GUILD_SKILL_ROWS is None:
+        rows = game_tables().get("GuildSkillData") or []
+        rows = [r for r in rows
+                if r.get("GuildSkillType") not in (None, "")
+                and r.get("SkillLevel") not in (None, "")]
+        rows.sort(key=lambda r: (int(r["GuildSkillType"]),
+                                 int(r["SkillLevel"])))
+        _GUILD_SKILL_ROWS = rows
+    return _GUILD_SKILL_ROWS
+
+
+def guild_skill_types() -> list:
+    """Distinct skill types in ascending order."""
+    types = []
+    for r in guild_skill_rows():
+        t = int(r["GuildSkillType"])
+        if not types or types[-1] != t:
+            types.append(t)
+    return types
+
+
+def guild_skill_list_by_type(skill_type: int) -> list:
+    """All levels of a skill type, sorted ascending by SkillLevel."""
+    return [r for r in guild_skill_rows()
+            if int(r["GuildSkillType"]) == skill_type]
+
+
+def guild_skill_by_type_level(skill_type: int, level: int) -> dict:
+    for r in guild_skill_rows():
+        if int(r["GuildSkillType"]) == skill_type \
+                and int(r["SkillLevel"]) == level:
+            return r
+    return {}
+
+
+def guild_star_rows() -> list:
+    """GuildStarData rows (zodiac star chart): {ID, MapID, Lv, MapName,
+    Status1/Value1, Status2/Value2, CostID1/Cost1, CostID2/Cost2,
+    UnlockLevel, PosX, PosY, PicName}."""
+    global _GUILD_STAR_ROWS
+    if _GUILD_STAR_ROWS is None:
+        rows = game_tables().get("GuildStarData") or []
+        rows = [r for r in rows if r.get("ID") not in (None, "")]
+        rows.sort(key=lambda r: (int(r.get("MapID") or 0),
+                                 int(r.get("Lv") or 0)))
+        _GUILD_STAR_ROWS = rows
+    return _GUILD_STAR_ROWS
+
+
+def guild_star_by_id(star_id) -> dict:
+    for r in guild_star_rows():
+        if str(r["ID"]) == str(star_id):
+            return r
+    return {}
+
+
 def guild_max_player(level: int) -> int:
     """GuildLevelData.MaxPlayer for the guild's level (next tier's threshold
     otherwise)."""

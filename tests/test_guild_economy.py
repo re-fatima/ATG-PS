@@ -175,6 +175,131 @@ async def test_guild_donate_and_limits(server):
     await member.close()
 
 
+GUILD_SKILL_SPEC = {0: "i", 1: "i"}
+GUILD_STAR_SPEC = {0: "s", 1: "i"}
+
+
+@pytest.mark.asyncio
+async def test_guild_skill_list_and_level(server):
+    """req_guild_skill pushes all skill types (level 0); guild_skill_level
+    spends cash + contribution and caps at the guild level."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Skil")
+
+    resp = await leader.rpc(P.REQ_GUILD_SKILL)
+    skills = await leader.next_push(P.RET_REQ_GUILD_SKILL)
+    assert resp.body == {}
+    rows = [sproto.decode_typed(g, GUILD_SKILL_SPEC)
+            for g in decode_object_array(skills.body[0])]
+    assert sorted(int(r[0]) for r in rows) == \
+        sorted(int(t) for t in __import__("server.game_data",
+                                          fromlist=["guild_skill_types"])
+               .guild_skill_types())
+    assert all(r[1] == 0 for r in rows), "fresh guild has no skill levels"
+
+    # level 1 takes cost 10000 cash + 10000 contribution (guild level 1 ok)
+    cash0 = srv.db.get_currency(member_id, economy.CURRENCY_CASH)
+    srv.db.add_currency(member_id, economy.CURRENCY_CASH, 1000000)
+    srv.db.add_currency(member_id, economy.CURRENCY_CONTRIBUTE, 1000000)
+    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
+    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    assert resp.body == {}
+    assert out.body[0] == 0, "state ok"
+    assert out.body[1] == 0
+    assert out.body[3] == 1
+    assert srv.db.get_guild_skill(guild_id, 0) == 1
+    assert srv.db.get_currency(member_id, economy.CURRENCY_CASH) == cash0 + 990000
+
+    # level 2 is blocked: skill level may never exceed the guild level (1)
+    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
+    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    assert out.body[0] == 3
+    assert srv.db.get_guild_skill(guild_id, 0) == 1
+
+    # unknown skill type fails without spending
+    cash = srv.db.get_currency(member_id, economy.CURRENCY_CASH)
+    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 99})
+    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    assert out.body[0] == 2
+    assert srv.db.get_currency(member_id, economy.CURRENCY_CASH) == cash
+
+    # insufficient cash -> state 4, no level change (contribution still high)
+    srv.db.set_guild_level(guild_id, 10)
+    srv.db.add_currency(member_id, economy.CURRENCY_CASH, -cash0 - 970000)
+    srv.db.add_currency(member_id, economy.CURRENCY_CASH, -100)
+    assert srv.db.get_currency(member_id, economy.CURRENCY_CASH) == 19900
+    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
+    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    assert out.body[0] == 4
+    assert srv.db.get_guild_skill(guild_id, 0) == 1
+
+    await leader.close()
+    await member.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_star_chart_and_upgrade(server):
+    """req_guild_star pushes the full 102-star chart (fresh = all locked);
+    update_guild_star spends contribution+cash to activate the first open
+    star and rejects out-of-order / repeated / unaffordable upgrades."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Star")
+    gd = __import__("server.game_data", fromlist=["guild_star_rows"])
+
+    resp = await leader.rpc(P.REQ_GUILD_STAR)
+    chart = await leader.next_push(P.RET_GUILD_STAR)
+    assert resp.body == {}
+    stars = [sproto.decode_typed(g, GUILD_STAR_SPEC)
+             for g in decode_object_array(chart.body[0])]
+    assert len(stars) == len(gd.guild_star_rows())
+    assert all(r[1] == 0 for r in stars), "fresh guild has no stars"
+
+    first = gd.guild_star_rows()[0]
+    cost1 = int(first["Cost1"])
+    cost2 = int(first["Cost2"])
+    srv.db.add_currency(leader_id, economy.CURRENCY_CONTRIBUTE, cost1)
+    srv.db.add_currency(leader_id, economy.CURRENCY_CASH, cost2)
+
+    # out-of-order upgrade (a later star) is rejected before any spend
+    later = gd.guild_star_rows()[1]
+    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: later["ID"]})
+    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
+    assert out is not None and out.body == {}, "failure push carries no map"
+    assert srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE) == cost1
+
+    # locking the first star succeeds and spends both currencies
+    cash0 = srv.db.get_currency(leader_id, economy.CURRENCY_CASH)
+    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: first["ID"]})
+    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
+    assert resp.body == {}
+    assert out is not None, "success push carries the refreshed chart"
+    assert srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE) == 0
+    assert srv.db.get_currency(leader_id, economy.CURRENCY_CASH) == cash0 - cost2
+    assert srv.db.get_guild_star_states(guild_id)[first["ID"]] == 1
+    # the pushed chart reflects the new state
+    stars2 = [sproto.decode_typed(g, GUILD_STAR_SPEC)
+              for g in decode_object_array(out.body[0])]
+    assert dict((r[0], r[1]) for r in stars2)[first["ID"]] == 1
+
+    # repeated activation is rejected (empty chart push, no state change)
+    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: first["ID"]})
+    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
+    assert out is not None and out.body == {}
+    assert srv.db.get_guild_star_states(guild_id)[first["ID"]] == 1
+
+    # unknown star rejected
+    acont = srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE)
+    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: "9999"})
+    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
+    assert out is not None and out.body == {}
+    assert srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE) == acont
+
+    await leader.close()
+    await member.close()
+
+
 @pytest.mark.asyncio
 async def test_guild_member_info_and_logs(server):
     """req_guild_member_info pushes full member rows (vip/profession/level/

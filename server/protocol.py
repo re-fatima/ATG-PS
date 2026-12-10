@@ -142,6 +142,10 @@ REQ_SETING_GUILD_APPRO = 173
 GUILD_LOG = 174
 GUILD_DONATE = 175
 SEARCH_GUILD = 176
+GUILD_SKILL_LEVEL = 151
+REQ_GUILD_SKILL = 212
+REQ_GUILD_STAR = 293
+UPDATE_GUILD_STAR = 294
 RET_GUILD_CREATE = 567
 RET_GUILD_JOIN = 566
 RET_GUILD_LEAVE = 565
@@ -156,6 +160,10 @@ RET_BUY_GUILD_GOODS = 583
 RET_GUILD_LOG = 584
 RET_GUILD_DONATE = 585
 RET_SEARCH_GUILD = 586
+RET_REQ_GUILD_SKILL = 609
+RET_GUILD_SKILL_LEVEL = 564
+RET_GUILD_STAR = 671
+RET_UPDATE_GUILD_STAR = 672
 SYNC_GUILD_NEW_MEMBER = 580
 
 # --- friends / social ------------------------------------------------------
@@ -820,6 +828,10 @@ REQUEST_SPECS = {
     REQ_GUILD_MEMBER_INFO: {0: "i"},              # guildId
     REQ_SETING_GUILD_APPRO: {0: "i", 1: "b"},     # guildId, isNeedAppro
     GUILD_DONATE: {0: "s"},                        # GuildDonateData.ID (string)
+    GUILD_SKILL_LEVEL: {0: "i"},                   # guildSkillType
+    REQ_GUILD_SKILL: {},
+    REQ_GUILD_STAR: {},
+    UPDATE_GUILD_STAR: {0: "s"},                   # GuildStarData.ID (string)
     SEARCH_GUILD: {0: "s", 1: "i", 2: "i"},        # name, guildId, rank
     # friends (provisional)
     ADD_FRIEND: {0: "i", 1: "i"},          # characterId, type
@@ -965,6 +977,10 @@ RESPONSE_SPECS = {
     RET_GUILD_LOG: {0: "sa"},
     RET_GUILD_DONATE: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i"},
     RET_SEARCH_GUILD: {0: "o", 1: "i"},
+    RET_REQ_GUILD_SKILL: {0: "oa"},
+    RET_GUILD_SKILL_LEVEL: {0: "i", 1: "i", 2: "i", 3: "i"},
+    RET_GUILD_STAR: {0: "oa"},
+    RET_UPDATE_GUILD_STAR: {0: "oa"},
     SYNC_GUILD_NEW_MEMBER: {0: "s"},
     # ret_add_friend / notice_add_friend: ONE friend_info object at tag 0
     RET_ADD_FRIEND: {0: "o"},
@@ -1068,8 +1084,12 @@ RESPONSE_ALIASES = {
     GUILD_KICK: RET_GUILD_KICK,
     GUILD_JOB_CHANGE: RET_GUILD_JOB_CHANGE,
     GUILD_DONATE: RET_GUILD_DONATE,
+    GUILD_SKILL_LEVEL: RET_GUILD_SKILL_LEVEL,
+    REQ_GUILD_SKILL: RET_REQ_GUILD_SKILL,
     REQ_OPEN_GUILD_SHOP: RET_OPEN_GUILD_SHOP,
     REQ_BUY_GUILD_GOODS: RET_BUY_GUILD_GOODS,
+    REQ_GUILD_STAR: RET_GUILD_STAR,
+    UPDATE_GUILD_STAR: RET_UPDATE_GUILD_STAR,
     SEARCH_GUILD: RET_SEARCH_GUILD,
     ADD_FRIEND: RET_ADD_FRIEND,
     DEL_FRIEND: RET_DEL_FRIEND,
@@ -1641,6 +1661,18 @@ def encode_guild_member_info(guild_id: int, character_id: int, name: str,
         5: level, 6: contribute, 7: last_logout, 8: state, 9: job,
         10: comb_value, 11: all_contribute, 12: battle,
     })
+
+
+def encode_guild_skill(skill_type: int, level: int) -> bytes:
+    """REAL GuildSkillRootLogic data shape: SprotoType.guild_skill
+    {skillType(0 int), level(1 int)}."""
+    return _enc.encode_object({0: skill_type, 1: level})
+
+
+def encode_guild_star(star_id: str, state: int) -> bytes:
+    """REAL GuildStarRootLogic data shape: SprotoType.guild_star
+    {ID(0 string), state(1 int)}."""
+    return _enc.encode_object({0: star_id, 1: state})
 
 
 def encode_donate_record(donate_id: str, left: int) -> bytes:

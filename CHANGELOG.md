@@ -6,6 +6,51 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## Milestone 12 — Guild star chart + guild skills
+
+### 2026-12-10 — Star chart activation + skill research against the real client
+
+- **`GuildSkillData` is now real.** The raw `Data.bundle` text asset holds 70
+  rows (7 skill types × 10 levels: 攻击强化 / 生命强化 / 会心强化 / …), but the
+  generic table parser dropped every row — the table has no `ID` column and
+  the English header sits at row index 2 under a Chinese label + type row.
+  `tools/extract_data_tables.py` gained `_build_guild_skill`
+  (`_build_named_rows(..., require_id=False)`) and `server/data/game_tables.json`
+  now ships the full table (re-running the extractor is the only change to
+  the JSON).
+- **`req_guild_skill(212) → ret_req_guild_skill(609)` PUSH.** `{0: oa
+  guild_skill}` map keyed by `skillType`; each `guild_skill` = `{skillType(0),
+  level(1)}`. Returns all 7 types at their current guild level (0 for a fresh
+  guild).
+- **`guild_skill_level(151) → ret_guild_skill_level(564)` PUSH.**
+  `{guildSkillType}` spends the next level's `SkillCost` (equal parts CASH +
+  CONTRIBUTION, e.g. Lv1 = 10000/10000) and pushes `{state, guildSkillType,
+  contribute, level}`. Level is capped by the guild level (`g["level"] <
+  level` and the row's `LevelLimit`); error states: 1 no guild/member,
+  2 max level, 3 guild-level cap, 4 insufficient funds.
+- **`req_guild_star(293) → ret_guild_star(671)` PUSH.** `{0: oa guild_star}`
+  map keyed by `ID` over all 102 stars (12 maps × ~10 lv), state 0/1 per
+  guild's `guild_star` table (fresh = all 0).
+- **`update_guild_star(294) → ret_update_guild_star(672)` PUSH.** `{ID}`
+  activates the star: must be the FIRST inactive star (the client only offers
+  `NeedMapIndex`'s star and blocks otherwise), guild level `>= UnlockLevel`,
+  then spends `Cost1` (ItemID 1004 → personal contribution) + `Cost2`
+  (1001 → gold). Success pushes the refreshed full chart; **failure pushes an
+  EMPTY body** because the ret class has NO state field (tag 0 is the whole
+  map — an int there would be read as a body length and desync the stream).
+  The session response carries the state int for logs/testing.
+- **DB:** `guild_skill(guild_id, skill_type, level)` and
+  `guild_star(guild_id, star_id, state)` tables (already bootstrapped via
+  `CREATE TABLE IF NOT EXISTS`), with `get_guild_skill/set_guild_skill` /
+  `get_guild_star_states/set_guild_star_state` helpers.
+- **Fixed a latent broadcast bug:** `_push_guild_info` did
+  `row["id"]` on its `row` arg; the member-refresh callsites pass a
+  `guild_members` row (which has `char_id`, not `id`), so every online-member
+  broadcast after donate/star-unlock logged `IndexError`. It now accepts
+  either row shape.
+- Tests: `tests/test_guild_economy.py` +2 (`test_guild_skill_list_and_level`,
+  `test_guild_star_chart_and_upgrade`); full suite 153 passed.
+
 ## Milestone 11 — Guild economy (shop, donate, contribution, logs)
 
 ### 2026-12-10 — Guild shop / donate / contribution wired against the real client

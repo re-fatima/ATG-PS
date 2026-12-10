@@ -11,6 +11,37 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Milestone 12 (2026-12-10) — guild star chart + guild skills done
+
+- **GuildSkillData was extracted but EMPTY.** The raw `Data.bundle` text asset
+  has 70 real rows across 7 skill types (0-6) × 10 levels; the generic parser
+  dropped them because the table carries a Chinese-label header + type row
+  above the English header (row index 2), has NO `ID` column, and is keyed by
+  `GuildSkillType`/`SkillLevel`. `tools/extract_data_tables.py` now routes it
+  through `_build_named_rows(..., require_id=False)` via `_build_guild_skill`.
+- **`guild_star(293)` / `guild_skill(212)` / `guild_skill_level(151)` /
+  `update_guild_star(294)` implemented.** `req_guild_skill` pushes
+  `ret_req_guild_skill(609)` {0: map<guild_skill>{skillType,level}} for all 7
+  types; `guild_skill_level` spends `SkillCost` CASH + CONTRIBUTION and pushes
+  `ret_guild_skill_level(564)` {state,guildSkillType,contribute,level}, capped
+  at the guild level (`LevelLimit` row + the client's guild-level block).
+  `req_guild_star` pushes `ret_guild_star(671)` with the full 102-star chart;
+  `update_guild_star` validates the star is the FIRST inactive one (the client
+  only offers that), the guild level is `>= UnlockLevel`, spends the row's
+  Cost1/Cost2 (contribute 1004 + gold 1001), and pushes `ret_update_guild_star`
+  (672). **`ret_update_guild_star` has NO state field** — tag 0 is the whole
+  star map, so failure pushes are EMPTY (an int would be read as a map length
+  → client desync); the response session carries the state int instead.
+- **DB:** `guild_skill(guild_id, skill_type, level)` +
+  `guild_star(guild_id, star_id, state)` tables; db helpers
+  `get_guild_skill/set_guild_skill`, `get_guild_star_states/set_guild_star_state`.
+- **Latent bug fixed:** `_push_guild_info` crashed (`row["id"]` IndexError)
+  when passed a `guild_members` row (has `char_id`, not `id`) — this happens
+  every time the guild-info broadcast to other online members fires (donate,
+  star unlock). It now accepts either row shape.
+- Tests: `tests/test_guild_economy.py` +2 (skill list/level + star chart/
+  upgrade); full suite 153 passed (~83 s).
+
 ## Milestone 11 (2026-12-10) — guild economy done: shop, donate, contribution, logs
 
 - **Guild shop via dedicated RPCs (client-real push pattern).**
