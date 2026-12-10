@@ -75,19 +75,24 @@ async def test_shop_list_and_buy(server):
 
     good = economy.SHOPS[1]["goods"][0]   # 101: 1x item 1, 500 gold
 
-    # ask shop list
+    # ask shop list: ret_ask_shop_list {type(0), curPage(1), maxPage(2),
+    # shop_list(3), subType(4)} (SprotoType.ret_ask_shop_list.request)
     resp = await c.rpc(P.ASK_SHOP_LIST, {0: 1})
-    assert resp.body[0] == 0
-    goods = [sproto.decode_typed(g, {0: "i", 1: "i", 2: "i", 3: "i", 4: "i"})
-             for g in decode_object_array(resp.body[1])]
-    assert any(g[0] == good["goods_id"] for g in goods)
+    assert resp.body[0] == 1
+    assert resp.body[1] == 1
+    goods = [sproto.decode_typed(g, {0: "s", 1: "s", 2: "i", 3: "i",
+                                     4: "i", 5: "i", 6: "i", 7: "i",
+                                     8: "i"})
+             for g in decode_object_array(resp.body[3])]
+    assert any(int(g[0]) == good["goods_id"] for g in goods)
 
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
     item_before = srv.db.get_item_count(char_id, good["item_id"])
 
-    # buy
+    # buy: the result is pushed as ret_buy_shop_item(652) with state(0)
     resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 1})
-    assert resp.body[0] == 0, "purchase must succeed"
+    push = await c.next_push(P.RET_BUY_SHOP_ITEM)
+    assert push is not None and push.body[0] == 0, "purchase must succeed"
 
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
         gold_before - good["price"]
@@ -96,7 +101,8 @@ async def test_shop_list_and_buy(server):
 
     # buying more than the balance can afford must fail with errno 3
     resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 100000})
-    assert resp.body[0] == 3
+    push = await c.next_push(P.RET_BUY_SHOP_ITEM)
+    assert push is not None and push.body[0] == 3
 
     await c.close()
 
@@ -127,7 +133,8 @@ async def test_mission_accept_buy_complete_flow(server):
     # buy enough to satisfy the mission (2x item 1 -> two purchases)
     for _ in range(mdef["count"] // good["count"] + mdef["count"] % good["count"]):
         resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 1})
-        assert resp.body[0] == 0
+        push = await c.next_push(P.RET_BUY_SHOP_ITEM)
+        assert push is not None and push.body[0] == 0
 
     mrow = srv.db.get_mission(char_id, mission_id)
     assert mrow["progress"] >= mdef["count"]

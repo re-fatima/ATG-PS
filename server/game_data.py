@@ -931,7 +931,68 @@ def currency_item_currency(item_id: int):
         return economy.CURRENCY_INGOT
     if item_id == 1003:
         return economy.CURRENCY_DIAMOND
+    if item_id == 1004:
+        return economy.CURRENCY_CONTRIBUTE   # GameDefine.ITEM_ID[GUILD_CONTRIBUTE]
     return None
+
+
+_GUILD_DONATE_ROWS = None
+_GUILD_LEVEL_ROWS = None
+
+
+def guild_donate_rows() -> list:
+    """GuildDonateData: [{ID, ItemID, ItemCount, Contribute, GuildExp,
+    DonateCount}] — the donate options (cash/gold/diamond tiers)."""
+    global _GUILD_DONATE_ROWS
+    if _GUILD_DONATE_ROWS is None:
+        rows = game_tables().get("GuildDonateData") or []
+        out = []
+        for r in rows:
+            out.append({k: r.get(k, "") for k in
+                        ("ID", "ItemID", "ItemCount", "Contribute",
+                         "GuildExp", "DonateCount")})
+        _GUILD_DONATE_ROWS = out
+    return _GUILD_DONATE_ROWS
+
+
+def guild_donate_by_id(donate_id) -> dict:
+    for row in guild_donate_rows():
+        if str(row["ID"]) == str(donate_id):
+            return row
+    return {}
+
+
+def guild_level_data() -> list:
+    """GuildLevelData rows in Lv order; GuildExp is the CUMULATIVE exp needed
+    to hold that level (the client's progress-bar math uses two adjacent
+    rows)."""
+    global _GUILD_LEVEL_ROWS
+    if _GUILD_LEVEL_ROWS is None:
+        rows = game_tables().get("GuildLevelData") or []
+        rows = [r for r in rows if r.get("Lv") not in (None, "")]
+        rows.sort(key=lambda r: int(r["Lv"]))
+        _GUILD_LEVEL_ROWS = rows
+    return _GUILD_LEVEL_ROWS
+
+
+def guild_level_for_exp(exp: int) -> int:
+    """Highest guild level whose cumulative exp threshold is met."""
+    level = 1
+    for row in guild_level_data():
+        if exp >= int(row.get("GuildExp") or 0):
+            level = int(row["Lv"])
+    return max(1, level)
+
+
+def guild_max_player(level: int) -> int:
+    """GuildLevelData.MaxPlayer for the guild's level (next tier's threshold
+    otherwise)."""
+    rows = guild_level_data()
+    best = 30
+    for row in rows:
+        if int(row["Lv"]) <= max(1, level):
+            best = int(row.get("MaxPlayer") or best)
+    return best
 
 
 _REFINE_BY_KEY = None

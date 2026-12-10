@@ -196,14 +196,50 @@ CURRENCY_CASH = 1      # ItemData 1001 (db column: gold)
 CURRENCY_GOLD = 1      # legacy alias for cash (item 1001)
 CURRENCY_INGOT = 3     # ItemData 1002 (db column: gold2)
 CURRENCY_DIAMOND = 2   # ItemData 1003
+CURRENCY_CONTRIBUTE = 4  # ItemData 1004 (db column: contribute)
 
-# guild shop (bought with guild-donated gold via req_buy_guild_goods)
-GUILD_SHOP = [
-    {"goods_id": 801, "item_id": 1, "count": 5, "price": 500},
-    {"goods_id": 802, "item_id": 2, "count": 10, "price": 800},
-    {"goods_id": 803, "item_id": 20, "count": 1, "price": 4000},
-    {"goods_id": 804, "item_id": 40, "count": 1, "price": 2500},
-]
+# client MONEY_TYPE.PriceType column ids -> server currency constant
+CURRENCY_BY_PRICE_TYPE = {
+    0: CURRENCY_CASH,       # MONEY_TYPE.CASH
+    1: CURRENCY_INGOT,      # MONEY_TYPE.GOLD (gold bars)
+    2: CURRENCY_DIAMOND,    # MONEY_TYPE.DIAMOND
+    3: CURRENCY_CONTRIBUTE, # MONEY_TYPE.GUILD_CONTRIBUTE
+}
+PRICE_TYPE_BY_CURRENCY = {v: k for k, v in CURRENCY_BY_PRICE_TYPE.items()}
+
+# guild shop (SHOP_TYPE.GUILD_SHOP tab, bought with guild contribution — the
+# real ShopData Shop=3 rows). Most goods cost GUILD_CONTRIBUTE (PriceType 3);
+# the exp-packs 5011/5012/5013 cost DIAMOND (PriceType 2) and are level-gated.
+def _build_guild_shop():
+    rows = GD.game_tables().get("ShopData") or []
+    goods = []
+    for r in rows:
+        if str(r.get("Shop")) != "3":
+            continue
+        goods_id = int(r.get("ID") or 0)
+        item_id = int(r.get("ItemID") or 0)
+        if not goods_id or not item_id:
+            continue
+        price_type = int(r.get("PriceType") or 0)
+        goods.append({
+            "goods_id": goods_id,
+            "item_id": item_id,
+            "count": 1,
+            "currency": CURRENCY_BY_PRICE_TYPE.get(price_type,
+                                                   CURRENCY_CONTRIBUTE),
+            "price": int(r.get("Price") or 0),
+            "price_type": price_type,
+            "limit": int(r.get("Limit") or 0),
+            "min_level": int(r.get("MinLevel") or 0),
+            "max_level": int(r.get("MaxLevel") or 0),
+        })
+    return goods
+
+
+GUILD_SHOP = _build_guild_shop()
+
+# SHOP_TYPE.GUILD_SHOP (client ShopTabRootLogic type 3) served by ask_shop_list
+SHOPS[3] = {"name": "Guild Store", "goods": GUILD_SHOP}
 
 # --- missions ---------------------------------------------------------------
 MISSIONS = {

@@ -1,0 +1,211 @@
+"""Guild economy (M11): guild shop (req_open_guild_shop / req_buy_guild_goods,
+generic ask_shop_list/buy_shop_item with type 3), guild donate, guild logs and
+the DB/currency changes they exercise."""
+
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest
+
+from server import economy
+from server import protocol as P
+from server import sproto
+
+from tests.test_e2e import server  # noqa: F401  (pytest fixture)
+from tests.test_economy import (decode_object_array, fresh_account,
+                                login_and_pick)
+
+SHOP_ITEM_SPEC = {0: "s", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i",
+                  6: "i", 7: "i", 8: "i"}
+GUILD_INFO_SPEC = {0: "i", 1: "s", 2: "s", 3: "i", 4: "i", 5: "i",
+                   6: "i", 7: "i", 8: "i", 9: "i", 10: "i", 11: "i",
+                   12: "s", 13: "b", 14: "i", 15: "b", 16: "b",
+                   17: "i", 18: "i", 19: "i", 20: "i", 21: "i"}
+MEMBER_INFO_SPEC = {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i",
+                    6: "i", 7: "i", 8: "i", 9: "i", 10: "i", 11: "i",
+                    12: "i"}
+
+
+def _decode_string_list(blob) -> list:
+    """A `sa` field arrives pre-decoded as a list; a raw blob still needs the
+    u32 total prefix read_string_list expects."""
+    if isinstance(blob, list):
+        return list(blob)
+    raw = sproto.as_bytes(blob)
+    return sproto.Decoder(struct.pack("<I", len(raw)) + raw).read_string_list()
+
+
+async def _new_guild(srv, game_port, name):
+    """Create a guild with a leader and one member, return (leader, member,
+    guild_id, leader_id, member_id)."""
+    leader, leader_id = await login_and_pick(game_port, name + "L")
+    member, member_id = await login_and_pick(
+        game_port, name + "M", account=fresh_account(srv))
+    resp = await leader.rpc(P.GUILD_CREATE, {0: name, 1: 1})
+    assert resp.body[0] == 0
+    guild_id = resp.body[1]
+    resp = await member.rpc(P.GUILD_JOIN, {0: guild_id})
+    assert resp.body[0] == 0
+    await member.next_push(P.RET_GUILD_JOIN)
+    return leader, member, guild_id, leader_id, member_id
+
+
+@pytest.mark.asyncio
+async def test_guild_shop_dedicated_handlers(server):
+    """req_open_guild_shop (171) lists all GUILD_SHOP goods with the right
+    price types; req_buy_guild_goods (172) spends the matching currency."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Shop")
+
+    resp = await member.rpc(P.REQ_OPEN_GUILD_SHOP)
+    assert resp.body == {}
+    shop = await member.next_push(P.RET_OPEN_GUILD_SHOP)
+    assert shop is not None and shop.body[0] == 3
+    goods = [sproto.decode_typed(g, SHOP_ITEM_SPEC)
+             for g in decode_object_array(shop.body[1])]
+    assert sorted(int(g[0]) for g in goods) == \
+        sorted(g["goods_id"] for g in economy.GUILD_SHOP)
+    for g in goods:
+        item = next(x for x in economy.GUILD_SHOP
+                    if x["goods_id"] == int(g[0]))
+        assert g[3] == economy.PRICE_TYPE_BY_CURRENCY[item["currency"]]
+        assert g[4] == item["price"]
+
+    # buy one item with guild contribution
+    good = next(x for x in economy.GUILD_SHOP
+                if x["currency"] == economy.CURRENCY_CONTRIBUTE)
+    srv.db.add_currency(member_id, economy.CURRENCY_CONTRIBUTE, good["price"])
+    resp = await member.rpc(P.REQ_BUY_GUILD_GOODS,
+                            {0: str(good["goods_id"]), 1: 1})
+    buy = await member.next_push(P.RET_BUY_GUILD_GOODS)
+    assert resp.body == {}
+    assert buy is not None and buy.body[0] == str(good["item_id"])
+    assert buy.body[2] == good["price"]
+    assert srv.db.get_item_count(member_id, good["item_id"]) >= good["count"]
+    assert srv.db.get_currency(member_id, economy.CURRENCY_CONTRIBUTE) == 0
+
+    # insufficient balance: push still reports cost, nothing is granted
+    other = next(x for x in economy.GUILD_SHOP
+                 if x["currency"] == economy.CURRENCY_CONTRIBUTE
+                 and x["goods_id"] != good["goods_id"])
+    resp = await member.rpc(P.REQ_BUY_GUILD_GOODS,
+                            {0: str(other["goods_id"]), 1: 1})
+    buy = await member.next_push(P.RET_BUY_GUILD_GOODS)
+    assert buy is not None and buy.body[2] == other["price"]
+    assert srv.db.get_item_count(member_id, other["item_id"]) == 0
+
+    await leader.close()
+    await member.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_shop_via_generic_shop_type3(server):
+    """ask_shop_list(3) + buy_shop_item(type 3) reach the same GUILD_SHOP
+    catalog through the generic shop path."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Gen")
+
+    resp = await member.rpc(P.ASK_SHOP_LIST, {0: 3})
+    assert resp.body[0] == 3
+    goods = [sproto.decode_typed(g, SHOP_ITEM_SPEC)
+             for g in decode_object_array(resp.body[3])]
+    assert any(int(g[0]) == economy.GUILD_SHOP[0]["goods_id"]
+               for g in goods)
+
+    good = next(x for x in economy.GUILD_SHOP
+                if x["currency"] == economy.CURRENCY_CONTRIBUTE)
+    srv.db.add_currency(member_id, economy.CURRENCY_CONTRIBUTE, good["price"])
+    resp = await member.rpc(P.BUY_SHOP_ITEM,
+                            {0: str(good["goods_id"]), 1: 1, 2: 3})
+    buy = await member.next_push(P.RET_BUY_SHOP_ITEM)
+    assert buy is not None and buy.body[0] == 0
+    assert srv.db.get_item_count(member_id, good["item_id"]) >= good["count"]
+
+    await leader.close()
+    await member.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_donate_and_limits(server):
+    """guild_donate spends currency, credits member + guild all_contribute,
+    grows guild exp/level and enforces the per-option daily count."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Dona")
+
+    opt = "1"  # 200k cash -> +60 contribute, +600 guild exp, 10/day
+    # mint enough cash for the daily cap plus one failure
+    srv.db.add_currency(leader_id, economy.CURRENCY_CASH, 20)
+    cash0 = srv.db.get_currency(leader_id, economy.CURRENCY_CASH)
+    srv.db.add_currency(leader_id, economy.CURRENCY_CASH, 200000 * 10)
+
+    for i in range(10):
+        resp = await leader.rpc(P.GUILD_DONATE, {0: opt})
+        donate = await leader.next_push(P.RET_GUILD_DONATE)
+        assert resp.body[0] == 0
+        assert donate is not None and donate.body[0] == 0
+        assert donate.body[2] == 60 * (i + 1)
+        assert donate.body[3] == 60 * (i + 1)
+        assert donate.body[5] == 600 * (i + 1)
+
+    # 11th effort within the same day must fail (daily cap reached)
+    resp = await leader.rpc(P.GUILD_DONATE, {0: opt})
+    donate = await leader.next_push(P.RET_GUILD_DONATE)
+    assert donate is not None and donate.body[0] == 3
+
+    # an unknown donate id fails with state 2 and spends nothing
+    cash_now = srv.db.get_currency(leader_id, economy.CURRENCY_CASH)
+    resp = await leader.rpc(P.GUILD_DONATE, {0: "999"})
+    donate = await leader.next_push(P.RET_GUILD_DONATE)
+    assert donate is not None and donate.body[0] == 2
+    assert srv.db.get_currency(leader_id, economy.CURRENCY_CASH) == cash_now
+
+    # guild exp/level persisted in the guilds table
+    g = srv.db.get_guild(guild_id)
+    assert g["exp"] == 6000
+    assert g["level"] >= 1
+    assert g["all_contribute"] == 600
+
+    await leader.close()
+    await member.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_member_info_and_logs(server):
+    """req_guild_member_info pushes full member rows (vip/profession/level/
+    contribute/all_contribute/combValue/battle); guild_log returns the
+    recorded entries as a string array."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Info")
+
+    srv.db.add_currency(leader_id, economy.CURRENCY_CASH, 200000)
+    await leader.rpc(P.GUILD_DONATE, {0: "1"})
+    await leader.next_push(P.RET_GUILD_DONATE)
+
+    resp = await leader.rpc(P.REQ_GUILD_MEMBER_INFO, {0: guild_id})
+    mlist = await leader.next_push(P.RET_GUILD_MEMBER_INFO)
+    members = {sproto.decode_typed(m, MEMBER_INFO_SPEC)[1]:
+               sproto.decode_typed(m, MEMBER_INFO_SPEC)
+               for m in decode_object_array(mlist.body[0])}
+    assert leader_id in members and member_id in members
+    me = members[leader_id]
+    assert me[6] == 60, "member contribute after donation"
+    assert me[11] == 60, "all_contribute"
+    assert me[9] == 0, "chief job"
+    assert me[12] == 0
+
+    resp = await leader.rpc(P.GUILD_LOG)
+    log = await leader.next_push(P.RET_GUILD_LOG)
+    assert log is not None
+    lines = _decode_string_list(log.body[0])
+    text = "\n".join(lines)
+    assert "founded" in text and "joined" in text and "donated" in text
+
+    await leader.close()
+    await member.close()

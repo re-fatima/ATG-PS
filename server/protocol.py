@@ -10,6 +10,8 @@ and arrays) are pre-encoded with the helpers in `sproto.py` and passed as
 from . import game_data as GD
 from . import sproto as _enc
 
+import time
+
 # --- protocol tags (from Protocol.*.cs) ------------------------------------
 VISITOR = 2
 VERFIY = 3
@@ -133,8 +135,10 @@ GUILD_REQ_LIST = 152
 GUILD_REQ_INFO = 153
 GUILD_APPROVE_RESVERVE = 154
 REQ_GUILD_NOTICE = 169
+REQ_GUILD_MEMBER_INFO = 170
 REQ_OPEN_GUILD_SHOP = 171
 REQ_BUY_GUILD_GOODS = 172
+REQ_SETING_GUILD_APPRO = 173
 GUILD_LOG = 174
 GUILD_DONATE = 175
 SEARCH_GUILD = 176
@@ -144,6 +148,7 @@ RET_GUILD_LEAVE = 565
 RET_GUILD_KICK = 590
 RET_GUILD_REQ_LIST = 562
 RET_GUILD_REQ_INFO = 563
+RET_GUILD_APPROVE_RESVERVE = 591
 RET_GUILD_JOB_CHANGE = 589
 RET_GUILD_MEMBER_INFO = 581
 RET_OPEN_GUILD_SHOP = 582
@@ -442,8 +447,10 @@ TAG_NAMES = {
     GUILD_REQ_INFO: "guild_req_info",
     GUILD_APPROVE_RESVERVE: "guild_approve_resverve",
     REQ_GUILD_NOTICE: "req_guild_notice",
+    REQ_GUILD_MEMBER_INFO: "req_guild_member_info",
     REQ_OPEN_GUILD_SHOP: "req_open_guild_shop",
     REQ_BUY_GUILD_GOODS: "req_buy_guild_goods",
+    REQ_SETING_GUILD_APPRO: "req_seting_guild_appro",
     GUILD_LOG: "guild_log",
     GUILD_DONATE: "guild_donate",
     SEARCH_GUILD: "search_guild",
@@ -453,6 +460,7 @@ TAG_NAMES = {
     RET_GUILD_KICK: "ret_guild_kick",
     RET_GUILD_REQ_LIST: "ret_guild_req_list",
     RET_GUILD_REQ_INFO: "ret_guild_req_info",
+    RET_GUILD_APPROVE_RESVERVE: "ret_guild_approve_resverve",
     RET_GUILD_JOB_CHANGE: "ret_guild_job_change",
     RET_GUILD_MEMBER_INFO: "ret_guild_member_info",
     RET_OPEN_GUILD_SHOP: "ret_open_guild_shop",
@@ -806,8 +814,12 @@ REQUEST_SPECS = {
     GUILD_KICK: {0: "i"},                          # member characterId
     GUILD_JOB_CHANGE: {0: "i", 1: "i"},           # member id, job
     GUILD_APPROVE_RESVERVE: {0: "i", 1: "i"},     # char id, approve(1)/deny(0)
-    REQ_GUILD_NOTICE: {0: "s"},                    # notice text
-    GUILD_DONATE: {0: "s"},                        # amount (string)
+    GUILD_REQ_LIST: {0: "i", 1: "i"},             # characterId, curPage
+    GUILD_REQ_INFO: {0: "i"},                     # characterId
+    REQ_GUILD_NOTICE: {0: "s"},                    # notice text (setter)
+    REQ_GUILD_MEMBER_INFO: {0: "i"},              # guildId
+    REQ_SETING_GUILD_APPRO: {0: "i", 1: "b"},     # guildId, isNeedAppro
+    GUILD_DONATE: {0: "s"},                        # GuildDonateData.ID (string)
     SEARCH_GUILD: {0: "s", 1: "i", 2: "i"},        # name, guildId, rank
     # friends (provisional)
     ADD_FRIEND: {0: "i", 1: "i"},          # characterId, type
@@ -907,8 +919,8 @@ RESPONSE_SPECS = {
     # update_item push body: {containertype(0) i, indexId(1) i, gameitem(2) o}
     UPDATE_ITEM: {0: "i", 1: "i", 2: "o"},
     SYNC_BACKPACK_ITEM: {0: "oa"},
-    RET_ASK_SHOP_LIST: {0: "i", 1: "oa"},
-    RET_BUY_SHOP_ITEM: {0: "i", 1: "i"},
+    RET_ASK_SHOP_LIST: {0: "i", 1: "i", 2: "i", 3: "oa", 4: "i"},
+    RET_BUY_SHOP_ITEM: {0: "i", 1: "o", 2: "i", 3: "i"},
     EQUIP_ITEM: {0: "i"},
     UNEQUIP_ITEM: {0: "i"},
     EQUIP_BADGE: {0: "i"},
@@ -943,15 +955,16 @@ RESPONSE_SPECS = {
     RET_GUILD_JOIN: {0: "i", 1: "i"},
     RET_GUILD_LEAVE: {0: "i"},
     RET_GUILD_KICK: {0: "i"},
-    RET_GUILD_REQ_LIST: {0: "oa"},
-    RET_GUILD_REQ_INFO: {0: "o"},
+    RET_GUILD_REQ_LIST: {0: "oa", 1: "ia", 2: "i", 3: "i", 4: "i"},
+    RET_GUILD_REQ_INFO: {0: "o", 1: "oa", 2: "i", 3: "b", 4: "i"},
+    RET_GUILD_APPROVE_RESVERVE: {0: "i", 1: "i", 2: "b"},
     RET_GUILD_JOB_CHANGE: {0: "i"},
-    RET_GUILD_MEMBER_INFO: {0: "o"},
+    RET_GUILD_MEMBER_INFO: {0: "oa"},
     RET_OPEN_GUILD_SHOP: {0: "i", 1: "oa"},
-    RET_BUY_GUILD_GOODS: {0: "i"},
-    RET_GUILD_LOG: {0: "oa"},
-    RET_GUILD_DONATE: {0: "i", 1: "i"},
-    RET_SEARCH_GUILD: {0: "oa"},
+    RET_BUY_GUILD_GOODS: {0: "s", 1: "i", 2: "i", 3: "i"},
+    RET_GUILD_LOG: {0: "sa"},
+    RET_GUILD_DONATE: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i"},
+    RET_SEARCH_GUILD: {0: "o", 1: "i"},
     SYNC_GUILD_NEW_MEMBER: {0: "s"},
     # ret_add_friend / notice_add_friend: ONE friend_info object at tag 0
     RET_ADD_FRIEND: {0: "o"},
@@ -1055,6 +1068,8 @@ RESPONSE_ALIASES = {
     GUILD_KICK: RET_GUILD_KICK,
     GUILD_JOB_CHANGE: RET_GUILD_JOB_CHANGE,
     GUILD_DONATE: RET_GUILD_DONATE,
+    REQ_OPEN_GUILD_SHOP: RET_OPEN_GUILD_SHOP,
+    REQ_BUY_GUILD_GOODS: RET_BUY_GUILD_GOODS,
     SEARCH_GUILD: RET_SEARCH_GUILD,
     ADD_FRIEND: RET_ADD_FRIEND,
     DEL_FRIEND: RET_DEL_FRIEND,
@@ -1337,12 +1352,18 @@ def encode_drop_item_info(server_id: int, item_id: int, count: int,
     }
 
 
-def encode_shop_good(goods_id: int, item_id: int, count: int,
-                     currency: int, price: int) -> bytes:
-    """ret_ask_shop_list element: {goods_id(0), item_id(1), count(2),
-    currency(3), price(4)}."""
+def encode_shop_item(goods_id, item_id, price_type: int, price: int,
+                     count: int = 1, limit: int = 0, cur_num: int = 0,
+                     discount: int = 0, quality: int = 0,
+                     class0: int = 0) -> bytes:
+    """REAL SprotoType.shop_item layout (ShopTabRootLogic rounds from
+    shop_item.ID / ItemID): ID(0 STRING) ItemID(1 STRING) Quality(2)
+    PriceType(3) Price(4) Limit(5) curNum(6) Discount(7) Class(8).
+    `price_type` is the client's MONEY_TYPE id (0 cash, 1 gold, 2 diamond,
+    3 guild contribute)."""
     return _enc.encode_object({
-        0: goods_id, 1: item_id, 2: count, 3: currency, 4: price,
+        0: str(goods_id), 1: str(item_id), 2: quality, 3: price_type,
+        4: price, 5: limit, 6: cur_num, 7: discount, 8: class0,
     })
 
 
@@ -1582,24 +1603,50 @@ def encode_mail(mail_id: int, sender: str, title: str, body: str,
     })
 
 
-def encode_guild_info(guild_id: int, name: str, leader: str,
-                      members: int = 1, notice: str = "", gold: int = 0,
-                      level: int = 1) -> bytes:
-    """Guild object: {guild_id(0), name(1), leader(2), members(3), notice(4),
-    gold(5), level(6)}."""
+def encode_guild_info(guild_id: int, name: str, chief_name: str,
+                      chief_id: int = 0, exp: int = 0, skill_point: int = 0,
+                      level: int = 1, member_num: int = 1, combo: int = 0,
+                      apply_num: int = 0, apply_max: int = 0,
+                      max_player: int = 0, notice: str = "",
+                      is_need_appro: bool = True, state: int = 0,
+                      job: int = 2, vice_num: int = 0, elder_num: int = 0,
+                      icon: int = 0) -> bytes:
+    """REAL SprotoType.guild_info layout (Guild.cs Init + ret handlers):
+    guildId(0) guildName(1) guildChiefName(2) guildChiefId(3) guildExp(4)
+    guildSkillPoint(5) guildLevel(6) guildMemberNum(7) guildCombo(8)
+    guildApplyNum(9) guildApplyMaxNum(10) guildMaxPlayer(11) notice(12)
+    isNeedAppro(13) createTime(14) guildBoss(15) guildBattle(16) viceNum(17)
+    elderNum(18) playerJob(19) icon(20) disactiveState(21)."""
     return _enc.encode_object({
-        0: guild_id, 1: name, 2: leader, 3: members, 4: notice,
-        5: gold, 6: level,
+        0: guild_id, 1: name, 2: chief_name, 3: chief_id,
+        4: exp, 5: skill_point, 6: level, 7: member_num, 8: combo,
+        9: apply_num, 10: apply_max, 11: max_player, 12: notice,
+        13: is_need_appro, 14: int(time.time()), 15: False, 16: False,
+        17: vice_num, 18: elder_num, 19: job, 20: icon, 21: state,
     })
 
 
-def encode_guild_member(name: str, job: int, level: int = 1,
-                        online: bool = False) -> bytes:
-    """Guild member: {name(0), job(1), level(2), online(3)}
-    job: 0 leader, 1 officer, 2 member."""
+def encode_guild_member_info(guild_id: int, character_id: int, name: str,
+                             vip: int = 0, profession: int = 0,
+                             level: int = 1, contribute: int = 0,
+                             last_logout: int = 0, state: int = 0,
+                             job: int = 2, comb_value: int = 0,
+                             all_contribute: int = 0, battle: int = 0) -> bytes:
+    """REAL SprotoType.guild_member_info layout (map keyed by characterId):
+    guildId(0) characterId(1) name(2) vip(3) profession(4) level(5)
+    contribute(6) lastLogout(7) state(8) job(9) combValue(10)
+    all_contribute(11) battle(12)."""
     return _enc.encode_object({
-        0: name, 1: job, 2: level, 3: 1 if online else 0,
+        0: guild_id, 1: character_id, 2: name, 3: vip, 4: profession,
+        5: level, 6: contribute, 7: last_logout, 8: state, 9: job,
+        10: comb_value, 11: all_contribute, 12: battle,
     })
+
+
+def encode_donate_record(donate_id: str, left: int) -> bytes:
+    """REAL donate_record: {id(0) string, DonateCount(1) — remaining daily
+    donations for the option}."""
+    return _enc.encode_object({0: donate_id, 1: left})
 
 
 def encode_mount_info(car_id: int, equipped: bool = False,

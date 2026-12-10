@@ -113,8 +113,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.GUILD_REQ_INFO: self.h_guild_req_info,
             P.GUILD_APPROVE_RESVERVE: self.h_guild_approve,
             P.REQ_GUILD_NOTICE: self.h_req_guild_notice,
+            P.REQ_GUILD_MEMBER_INFO: self.h_req_guild_member_info,
             P.REQ_OPEN_GUILD_SHOP: self.h_req_open_guild_shop,
             P.REQ_BUY_GUILD_GOODS: self.h_req_buy_guild_goods,
+            P.REQ_SETING_GUILD_APPRO: self.h_req_seting_guild_appro,
             P.GUILD_LOG: self.h_guild_log,
             P.GUILD_DONATE: self.h_guild_donate,
             P.SEARCH_GUILD: self.h_search_guild,
@@ -1556,41 +1558,74 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # shop
     # ------------------------------------------------------------------
     async def h_ask_shop_list(self, s: Session, msg) -> None:
-        shop_id = msg.body.get(0, 1)
-        shop = economy.SHOPS.get(shop_id)
-        if shop is None:
-            s.respond(msg, {0: 1})   # unknown shop
+        shop_type = msg.body.get(0, 0)
+        cur_page = max(1, int(msg.body.get(1, 1)))
+        if shop_type == 3:
+            goods = economy.GUILD_SHOP
+        else:
+            shop = economy.SHOPS.get(shop_type)
+            goods = shop["goods"] if shop else None
+        if goods is None:
+            s.respond(msg, {0: shop_type, 1: 1, 2: 1, 3: None, 4: 0})
             return
-        goods = [P.encode_shop_good(g["goods_id"], g["item_id"], g["count"],
-                                    g["currency"], g["price"])
-                 for g in shop["goods"]]
-        s.respond(msg, {0: 0, 1: sproto.encode_object_array(goods)})
+        page_size = 20
+        start = (cur_page - 1) * page_size
+        page = goods[start:start + page_size]
+        blobs = [P.encode_shop_item(
+                    g["goods_id"], g["item_id"],
+                    economy.PRICE_TYPE_BY_CURRENCY.get(g["currency"], 0),
+                    g["price"], limit=g.get("limit", 0))
+                 for g in page]
+        max_page = max(1, -(-len(goods) // page_size))
+        s.respond(msg, {
+            0: shop_type, 1: cur_page, 2: max_page,
+            3: sproto.encode_object_array(blobs), 4: 0,
+        })
 
     async def h_buy_shop_item(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            s.respond(msg, {})
             return
         char_id = row["id"]
         # client sends goods "ID" as a STRING (SprotoType.buy_shop_item)
         goods_id = self._int(msg.body.get(0))
-        count = msg.body.get(1, 1)
-        good = None
-        for shop in economy.SHOPS.values():
-            for g in shop["goods"]:
-                if g["goods_id"] == goods_id:
-                    good = g
+        count = max(1, msg.body.get(1, 1))
+        shop_type = msg.body.get(2, 0)
+        if shop_type == 3:
+            goods = economy.GUILD_SHOP
+        else:
+            shop = economy.SHOPS.get(shop_type)
+            goods = shop["goods"] if shop else []
+        good = next((g for g in goods if g["goods_id"] == goods_id), None)
+        if good is None:
+            # fall back to a global search (buy_shop_item may omit field 2)
+            all_ = (economy.GUILD_SHOP if shop_type == 3 else [])
+            for sh in economy.SHOPS.values():
+                all_ += sh["goods"]
+            good = next((g for g in all_ if g["goods_id"] == goods_id), None)
         if good is None or "item_id" not in good:
-            s.respond(msg, {0: 2})   # unknown goods
+            s.respond(msg, {})
+            s.push(P.RET_BUY_SHOP_ITEM, {0: 2, 2: shop_type, 3: count})
+            return
+        if row["level"] < good.get("min_level", 0) or \
+                (good.get("max_level", 0) and row["level"] > good["max_level"]):
+            s.respond(msg, {})
+            s.push(P.RET_BUY_SHOP_ITEM, {0: 6, 2: shop_type, 3: count})
             return
         total = good["price"] * count
         db = self.server.db
         if db.get_currency(char_id, good["currency"]) < total:
-            s.respond(msg, {0: 3})   # not enough currency
+            s.respond(msg, {})
+            s.push(P.RET_BUY_SHOP_ITEM, {0: 3, 2: shop_type, 3: count})
             return
         db.add_currency(char_id, good["currency"], -total)
+        if good["currency"] == economy.CURRENCY_CONTRIBUTE:
+            # guild-shop buys spend the member's contribution balance too
+            g = db.get_guild_by_member(char_id)
+            if g is not None:
+                db.add_guild_member_contribute(g["id"], char_id, -total)
         new_count = db.add_item(char_id, good["item_id"], good["count"] * count)
-        s.respond(msg, {0: 0})
         idx = db.get_item_index(char_id, good["item_id"])
         idef = economy.ITEMS.get(good["item_id"], {})
         container = 0 if idef.get("type") == "equipment" \
@@ -1599,7 +1634,19 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             container, idx,
             P.encode_gameitem(idx, good["item_id"], stack=new_count)))
         self._sync_backpack(s, char_id)
-        self._progress_buy_missions(s, char_id, good["item_id"], good["count"] * count)
+        self._progress_buy_missions(s, char_id, good["item_id"],
+                                    good["count"] * count)
+        # the client consumes ret_buy_shop_item(652): state + updated item
+        s.respond(msg, {})
+        s.push(P.RET_BUY_SHOP_ITEM, {
+            0: 0,
+            1: P.encode_shop_item(
+                good["goods_id"], good["item_id"],
+                economy.PRICE_TYPE_BY_CURRENCY.get(good["currency"], 0),
+                good["price"], limit=good.get("limit", 0)),
+            2: shop_type,
+            3: count,
+        })
         log.info("char %d bought goods %d x%d for %d", char_id, goods_id,
                  count, total)
 
@@ -2554,10 +2601,58 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     # guilds
     # ------------------------------------------------------------------
-    def _guild_blob(self, g) -> bytes:
-        members = self.server.db.guild_member_count(g["id"])
-        return P.encode_guild_info(g["id"], g["name"], g["leader"],
-                                   members, g["notice"], g["gold"], g["level"])
+    # Guild_JOB (client Guild_JOB.cs): NO_JOB=-1 Chief=0 VicePresident=1
+    # Elder=2 Member=3 Candidate=4
+    _G_JOB_LEADER = 0
+    _G_JOB_VICE = 1
+    _G_JOB_ELDER = 2
+    _G_JOB_MEMBER = 3
+    _G_JOB_CANDIDATE = 4
+
+    def _guild_member_blob(self, m, online: bool, char=None) -> bytes:
+        db = self.server.db
+        char = char or db.get_character(m["char_id"])
+        level = char["level"] if char else 1
+        prof = char["profession"] if char else 0
+        try:
+            power = (db.get_char_data(m["char_id"]).get("power")
+                     or W.compute_power(level,
+                                        db.list_equipped_quality(m["char_id"]),
+                                        profession=prof)[0])
+        except Exception:
+            power = 0
+        return P.encode_guild_member_info(
+            m["guild_id"], m["char_id"], m["name"],
+            vip=0, profession=prof, level=level,
+            contribute=m["contribute"] if "contribute" in m.keys() else 0,
+            state=1 if online else 0, job=m["job"],
+            comb_value=power,
+            all_contribute=(m["all_contribute"] if "all_contribute" in m.keys()
+                            else 0),
+            battle=0)
+
+    def _guild_blob(self, g, job: int = 3) -> bytes:
+        """REAL SprotoType.guild_info with all 22 fields; `job` is the
+        requesting player's Guild_JOB (playerJob field 19)."""
+        db = self.server.db
+        members = db.list_guild_members(g["id"])
+        chief = next((m for m in members if m["job"] == 0), None)
+        vice = sum(1 for m in members if m["job"] == self._G_JOB_VICE)
+        elder = sum(1 for m in members if m["job"] == self._G_JOB_ELDER)
+        applies = len(db.list_guild_requests(g["id"]))
+        level = g["level"]
+        return P.encode_guild_info(
+            g["id"], g["name"],
+            chief["name"] if chief else g["leader"],
+            chief["char_id"] if chief else 0,
+            exp=g["exp"], skill_point=0, level=level,
+            member_num=len(members) + applies, combo=0,
+            apply_num=applies, apply_max=20,
+            max_player=GD.guild_max_player(level),
+            notice=g["notice"],
+            is_need_appro=bool(g["is_need_appro"]),
+            state=0, job=job, vice_num=vice, elder_num=elder,
+            icon=g["icon"] if "icon" in g.keys() else 0)
 
     def _require_guild(self, s: Session):
         row = self._require_char(s)
@@ -2565,6 +2660,28 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return None, None
         g = self.server.db.get_guild_by_member(row["id"])
         return row, g
+
+    def _push_guild_info(self, s: Session, g, job: int, row=None) -> None:
+        """Push ret_guild_req_info(563) exactly as the client's ret handler
+        expects: guild_info + donate_records + all_contribute + exist +
+        contribute."""
+        db = self.server.db
+        me = db.get_guild_member(g["id"], row["id"]) if row else None
+        used = db.guild_donate_counts(g["id"])
+        records = [
+            P.encode_donate_record(
+                str(dr["ID"]),
+                max(0, int(dr.get("DonateCount") or 1)
+                    - used.get(str(dr["ID"]), 0)))
+            for dr in GD.guild_donate_rows()
+        ]
+        s.push(P.RET_GUILD_REQ_INFO, {
+            0: self._guild_blob(g, job),
+            1: sproto.encode_object_array(records),
+            2: g["all_contribute"],
+            3: True,
+            4: me["contribute"] if me else 0,
+        })
 
     async def h_guild_create(self, s: Session, msg) -> None:
         db = self.server.db
@@ -2576,7 +2693,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 2})   # already in a guild
             return
         name = msg.body.get(0, "")
-        g = db.create_guild(name, row["name"])
+        icon = msg.body.get(1, 0)
+        notice = msg.body.get(2, "")
+        g = db.create_guild(name, row["name"], icon=icon, notice=notice)
         if g is None:
             s.respond(msg, {0: 3})   # name taken
             return
@@ -2598,15 +2717,27 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if g is None:
             s.respond(msg, {0: 3})
             return
-        db.add_guild_request(guild_id, row["id"], row["name"])
-        s.respond(msg, {0: 0})
-        # notify online officers/leader
+        if db.guild_member_count(guild_id) >= GD.guild_max_player(g["level"]):
+            s.respond(msg, {0: 4})   # guild full
+            return
+        # approval-needed guilds admit the player as a Candidate (job 4);
+        # open guilds make them a Member (job 3) right away.
+        job = (self._G_JOB_CANDIDATE if g["is_need_appro"]
+               else self._G_JOB_MEMBER)
+        db.add_guild_member(guild_id, row["id"], row["name"], job=job)
+        db.add_guild_log(guild_id, "%s joined the guild" % row["name"])
+        s.respond(msg, {0: 0, 1: guild_id})
+        s.push(P.RET_GUILD_JOIN, {0: guild_id})
+        me = db.get_guild_member(guild_id, row["id"])
+        self._push_guild_info(s, db.get_guild(guild_id), me["job"], row)
+        # notify online leaders of the new (candidate) member so their UI shows
+        # a pending application / new member
         for m in db.list_guild_members(guild_id):
-            if m["job"] in (0, 1):
-                other = self.server.world.get_player_anywhere(m["char_id"])
-                if other is not None:
-                    other.conn.push(P.SYNC_GUILD_NEW_MEMBER,
-                                    {0: row["name"]})
+            if m["char_id"] == row["id"]:
+                continue
+            other = self.server.world.get_player_anywhere(m["char_id"])
+            if other is not None:
+                other.conn.push(P.SYNC_GUILD_NEW_MEMBER, {0: row["name"]})
 
     async def h_guild_leave(self, s: Session, msg) -> None:
         db = self.server.db
@@ -2666,14 +2797,28 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.respond(msg, {0: 3})
 
     async def h_guild_req_list(self, s: Session, msg) -> None:
+        """Guild LIST for players without a guild: ret_guild_req_list
+        {guild_info map, applyGuildId list, curPage, maxPage, leave_time}."""
         db = self.server.db
-        row, g = self._require_guild(s)
-        if row is None or g is None:
+        row = self._require_char(s)
+        if row is None:
             s.respond(msg, {0: 1})
             return
-        reqs = db.list_guild_requests(g["id"])
-        blobs = [P.encode_guild_member(r["name"], 2) for r in reqs]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        cur_page = max(1, int(msg.body.get(1, 1)))
+        guilds = db.list_guilds()
+        page_size = 20
+        start = (cur_page - 1) * page_size
+        page = guilds[start:start + page_size]
+        applied = db.list_guild_ids_for_char(row["id"])
+        blobs = [self._guild_blob(g) for g in page]
+        max_page = max(1, -(-len(guilds) // page_size))
+        s.respond(msg, {
+            0: sproto.encode_object_array(blobs),
+            1: sproto.encode_integer_array(applied),
+            2: cur_page,
+            3: max_page,
+            4: 0,
+        })
 
     async def h_guild_req_info(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
@@ -2681,9 +2826,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         if g is None:
-            s.respond(msg, {0: 2})
+            s.respond(msg, {0: 0})
             return
-        s.respond(msg, {0: self._guild_blob(g)})
+        db = self.server.db
+        me = db.get_guild_member(g["id"], row["id"])
+        job = me["job"] if me else self._G_JOB_MEMBER
+        self._push_guild_info(s, g, job, row)
+        s.respond(msg, {})
 
     async def h_guild_approve(self, s: Session, msg) -> None:
         db = self.server.db
@@ -2692,26 +2841,39 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         me = db.get_guild_member(g["id"], row["id"])
-        if me is None or me["job"] not in (0, 1):
+        if me is None or me["job"] not in (0, 1, 2):  # leader/vice/elder
             s.respond(msg, {0: 2})
             return
-        # client sends the applicant's characterId (SprotoType.guild_approve_resverve)
+        # the client sends the candidate's characterId
         target_id = self._int(msg.body.get(0))
         approve = msg.body.get(1, 0)
         target = None
-        for r in db.list_guild_requests(g["id"]):
-            if r["char_id"] == target_id:
-                target = r
+        for m in db.list_guild_members(g["id"]):
+            if m["char_id"] == target_id and m["job"] == self._G_JOB_CANDIDATE:
+                target = m
+                break
+        if target is None:
+            # legacy path: approved from the requests table (pre-candidate DBs)
+            for r in db.list_guild_requests(g["id"]):
+                if r["char_id"] == target_id:
+                    target = r
+                    db.remove_guild_request(g["id"], target["char_id"])
+                    break
         if target is None:
             s.respond(msg, {0: 3})
             return
-        db.remove_guild_request(g["id"], target["char_id"])
         if approve:
-            db.add_guild_member(g["id"], target["char_id"], target["name"])
+            db.set_guild_job(g["id"], target["char_id"], self._G_JOB_MEMBER)
             db.add_guild_log(g["id"], "%s joined the guild" % target["name"])
+        else:
+            db.remove_guild_member(g["id"], target["char_id"])
+            db.add_guild_log(g["id"], "%s was rejected" % target["name"])
         s.respond(msg, {0: 0})
+        s.push(P.RET_GUILD_APPROVE_RESVERVE, {
+            0: target["char_id"], 1: approve, 2: bool(approve)})
 
     async def h_req_guild_notice(self, s: Session, msg) -> None:
+        db = self.server.db
         row, g = self._require_guild(s)
         if row is None:
             s.respond(msg, {0: 1})
@@ -2719,77 +2881,176 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if g is None:
             s.respond(msg, {0: 2})
             return
-        members = [P.encode_guild_member(m["name"], m["job"], online=self.server
-                                         .world.get_player_anywhere(m["char_id"])
-                                         is not None)
-                   for m in self.server.db.list_guild_members(g["id"])]
-        s.respond(msg, {
-            0: self._guild_blob(g),
-            1: sproto.encode_object_array(members),
-        })
+        if msg.body.get(0):
+            db.set_guild_notice(g["id"], msg.body[0])
+            db.add_guild_log(g["id"], "%s set the notice" % row["name"])
+        me = db.get_guild_member(g["id"], row["id"])
+        self._push_guild_info(s, db.get_guild(g["id"]),
+                              me["job"] if me else self._G_JOB_MEMBER, row)
+        s.respond(msg, {0: 0})
+
+    async def h_req_guild_member_info(self, s: Session, msg) -> None:
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None or g is None:
+            s.respond(msg, {0: 1})
+            return
+        members = db.list_guild_members(g["id"])
+        blobs = [self._guild_member_blob(
+                    m, self.server.world.get_player_anywhere(m["char_id"])
+                    is not None)
+                 for m in members]
+        s.push(P.RET_GUILD_MEMBER_INFO,
+               {0: sproto.encode_object_array(blobs)})
+        s.respond(msg, {})
+
+    async def h_req_seting_guild_appro(self, s: Session, msg) -> None:
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None or g is None:
+            s.respond(msg, {0: 1})
+            return
+        me = db.get_guild_member(g["id"], row["id"])
+        if me is None or me["job"] not in (0, 1):   # leader/vice only
+            s.respond(msg, {0: 2})
+            return
+        db.set_guild_approval(g["id"], bool(msg.body.get(1)))
+        s.respond(msg, {0: 0})
 
     async def h_req_open_guild_shop(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
         if row is None or g is None:
             s.respond(msg, {0: 1})
             return
-        goods = [P.encode_shop_good(item["goods_id"], item["item_id"],
-                                    item["count"], economy.CURRENCY_GOLD,
-                                    item["price"])
+        goods = [P.encode_shop_item(
+                    item["goods_id"], item["item_id"],
+                    economy.PRICE_TYPE_BY_CURRENCY.get(item["currency"], 3),
+                    item["price"], limit=item.get("limit", 0))
                  for item in economy.GUILD_SHOP]
-        s.respond(msg, {0: 0, 1: sproto.encode_object_array(goods)})
+        # the client receives the catalog via the ret_open_guild_shop (582)
+        # push handler; no response class is registered for req 171 itself.
+        s.push(P.RET_OPEN_GUILD_SHOP,
+               {0: 3, 1: sproto.encode_object_array(goods)})
+        s.respond(msg, {})
 
     async def h_req_buy_guild_goods(self, s: Session, msg) -> None:
         db = self.server.db
         row, g = self._require_guild(s)
         if row is None or g is None:
-            s.respond(msg, {0: 1})
+            s.respond(msg, {})
             return
-        goods_id = msg.body.get(0)
+        goods_id = self._int(msg.body.get(0))
+        count = max(1, msg.body.get(1, 1))
         good = next((x for x in economy.GUILD_SHOP
                      if x["goods_id"] == goods_id), None)
-        if good is None:
-            s.respond(msg, {0: 2})
+        if good is None or "item_id" not in good:
+            s.respond(msg, {})
+            s.push(P.RET_BUY_GUILD_GOODS, {0: "", 1: count, 2: 0, 3: 0})
             return
-        if g["gold"] < good["price"]:
-            s.respond(msg, {0: 3})   # guild funds too low
+        cost = good["price"] * count
+        if db.get_currency(row["id"], good["currency"]) < cost:
+            s.respond(msg, {})
+            s.push(P.RET_BUY_GUILD_GOODS,
+                   {0: str(good["item_id"]), 1: count, 2: cost, 3: 0})
             return
-        db.add_guild_gold(g["id"], -good["price"])
-        db.add_item(row["id"], good["item_id"], good["count"])
-        s.respond(msg, {0: 0})
+        db.add_currency(row["id"], good["currency"], -cost)
+        if good["currency"] == economy.CURRENCY_CONTRIBUTE:
+            db.add_guild_member_contribute(g["id"], row["id"], -cost)
+        db.add_item(row["id"], good["item_id"], good["count"] * count)
         self._sync_backpack(s, row["id"])
+        s.respond(msg, {})
+        s.push(P.RET_BUY_GUILD_GOODS,
+               {0: str(good["item_id"]), 1: count, 2: cost, 3: 0})
 
     async def h_guild_log(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
         if row is None or g is None:
             s.respond(msg, {0: 1})
             return
-        entries = [sproto.encode_object({0: r["entry"], 1: r["created_at"]})
-                   for r in self.server.db.list_guild_log(g["id"])]
-        s.respond(msg, {0: sproto.encode_object_array(entries)})
+        entries = [r["entry"] for r in self.server.db.list_guild_log(g["id"])]
+        s.respond(msg, {})
+        s.push(P.RET_GUILD_LOG, {0: sproto.encode_string_array(entries)})
 
     async def h_guild_donate(self, s: Session, msg) -> None:
+        """guild_donate {id: GuildDonateData.ID}: spend the option's currency,
+        gain guild contribution (money4, ItemData 1004) + guild exp. Result is
+        pushed as ret_guild_donate {state, id, contribute, all_contribute,
+        level, exp}."""
         db = self.server.db
         row, g = self._require_guild(s)
         if row is None or g is None:
             s.respond(msg, {0: 1})
+            s.push(P.RET_GUILD_DONATE, {0: 1})
             return
-        # amount arrives as a string (SprotoType.guild_donate)
-        amount = self._int(msg.body.get(0), 0)
-        if amount <= 0 or db.get_currency(row["id"],
-                                          economy.CURRENCY_GOLD) < amount:
+        me = db.get_guild_member(g["id"], row["id"])
+        if me is None or me["job"] == self._G_JOB_CANDIDATE:
+            s.respond(msg, {0: 1})
+            s.push(P.RET_GUILD_DONATE, {0: 1})
+            return
+        donate_id = str(msg.body.get(0))
+        opt = GD.guild_donate_by_id(donate_id)
+        if not opt:
             s.respond(msg, {0: 2})
+            s.push(P.RET_GUILD_DONATE, {0: 2})
             return
-        db.add_currency(row["id"], economy.CURRENCY_GOLD, -amount)
-        gold = db.add_guild_gold(g["id"], amount)
-        db.add_guild_log(g["id"], "%s donated %d gold" % (row["name"], amount))
-        s.respond(msg, {0: 0, 1: gold})
+        max_day = max(1, int(opt.get("DonateCount") or 1))
+        used = db.guild_donate_counts(g["id"]).get(donate_id, 0)
+        if used >= max_day:
+            s.respond(msg, {0: 3})
+            s.push(P.RET_GUILD_DONATE, {0: 3})
+            return
+        item_id = int(opt.get("ItemID") or 0)
+        cost = int(opt.get("ItemCount") or 0)
+        currency = GD.currency_item_currency(item_id)
+        if currency is None or db.get_currency(row["id"], currency) < cost:
+            s.respond(msg, {0: 4})
+            s.push(P.RET_GUILD_DONATE, {0: 4})
+            return
+        contribute = int(opt.get("Contribute") or 0)
+        gexp = int(opt.get("GuildExp") or 0)
+        db.add_currency(row["id"], currency, -cost)
+        new_contr = db.add_guild_member_contribute(
+            g["id"], row["id"], contribute)
+        db.add_currency(row["id"], economy.CURRENCY_CONTRIBUTE, contribute)
+        db.add_guild_member_all_contribute(g["id"], row["id"], contribute)
+        all_contr = db.add_guild_all_contribute(g["id"], contribute)
+        new_exp = db.add_guild_exp(g["id"], gexp)
+        level = GD.guild_level_for_exp(new_exp)
+        db.set_guild_level(g["id"], level)
+        db.use_guild_donate(g["id"], donate_id)
+        db.add_guild_log(g["id"], "%s donated option %s (guild exp +%d)"
+                         % (row["name"], donate_id, gexp))
+        s.respond(msg, {0: 0})
+        s.push(P.RET_GUILD_DONATE, {
+            0: 0, 1: donate_id, 2: new_contr,
+            3: all_contr, 4: level, 5: new_exp,
+        })
+        # refresh the guild infos of other online members (exp/level moved)
+        g2 = db.get_guild(g["id"])
+        for m in db.list_guild_members(g["id"]):
+            if m["char_id"] == row["id"]:
+                continue
+            other = self.server.world.get_player_anywhere(m["char_id"])
+            if other is not None:
+                self._push_guild_info(other.conn, g2, m["job"], m)
 
     async def h_search_guild(self, s: Session, msg) -> None:
+        db = self.server.db
         pattern = msg.body.get(0, "")
-        guilds = self.server.db.search_guilds(pattern)
-        blobs = [self._guild_blob(g) for g in guilds]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        guild_id = self._int(msg.body.get(1))
+        if guild_id:
+            guilds = [db.get_guild(guild_id)]
+        elif pattern:
+            guilds = db.search_guilds(pattern)
+        else:
+            guilds = []
+        g = (guilds or [None])[0]
+        if g is None:
+            s.respond(msg, {1: 0})
+            return
+        rank = 1 + next((i for i, x in enumerate(db.list_guilds())
+                         if x["id"] == g["id"]), 0)
+        s.respond(msg, {0: self._guild_blob(g), 1: rank})
 
     # ------------------------------------------------------------------
     # friends

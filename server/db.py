@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS characters (
     car_id      INTEGER,
     using_car   INTEGER NOT NULL DEFAULT 0,
     diamond     INTEGER NOT NULL DEFAULT 20,      -- diamond (ItemData 1003)
+    contribute  INTEGER NOT NULL DEFAULT 0,       -- guild contribution (ItemData 1004)
     -- map 1 is the client's LoadingScene placeholder; the real main city is 11
     map_id      TEXT NOT NULL DEFAULT '11',
     pos_x       INTEGER NOT NULL DEFAULT 0,
@@ -121,7 +122,19 @@ CREATE TABLE IF NOT EXISTS guilds (
     notice      TEXT NOT NULL DEFAULT '',
     gold        INTEGER NOT NULL DEFAULT 0,
     level       INTEGER NOT NULL DEFAULT 1,
+    exp         INTEGER NOT NULL DEFAULT 0,        -- guild exp (GuildLevelData thresholds)
+    all_contribute INTEGER NOT NULL DEFAULT 0,     -- lifetime guild contribution
+    is_need_appro INTEGER NOT NULL DEFAULT 0,      -- 1 = join requires approval
+    icon        INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS guild_donate (
+    guild_id    INTEGER NOT NULL REFERENCES guilds(id),
+    day         INTEGER NOT NULL,                  -- YYYYMMDD of the donate attempt
+    donate_id   TEXT NOT NULL,
+    count       INTEGER NOT NULL DEFAULT 0,        -- used this day (GuildDonateData.DonateCount limit)
+    PRIMARY KEY (guild_id, day, donate_id)
 );
 
 CREATE TABLE IF NOT EXISTS guild_members (
@@ -129,6 +142,8 @@ CREATE TABLE IF NOT EXISTS guild_members (
     char_id     INTEGER NOT NULL REFERENCES characters(id),
     name        TEXT NOT NULL,
     job         INTEGER NOT NULL DEFAULT 2,   -- 0 leader, 1 officer, 2 member
+    contribute  INTEGER NOT NULL DEFAULT 0,   -- spendable guild contribution
+    all_contribute INTEGER NOT NULL DEFAULT 0,  -- lifetime contribution
     joined_at   INTEGER NOT NULL,
     UNIQUE(guild_id, char_id)
 );
@@ -261,6 +276,36 @@ class Database:
         if "gold2" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN gold2 INTEGER NOT NULL DEFAULT 0")
+        if "contribute" not in cols:
+            self._conn.execute(
+                "ALTER TABLE characters ADD COLUMN contribute INTEGER"
+                " NOT NULL DEFAULT 0")
+        gcols = {r["name"] for r in self._conn.execute(
+            "PRAGMA table_info(guilds)")}
+        if "exp" not in gcols:
+            self._conn.execute(
+                "ALTER TABLE guilds ADD COLUMN exp INTEGER NOT NULL DEFAULT 0")
+        if "all_contribute" not in gcols:
+            self._conn.execute(
+                "ALTER TABLE guilds ADD COLUMN all_contribute INTEGER"
+                " NOT NULL DEFAULT 0")
+        if "is_need_appro" not in gcols:
+            self._conn.execute(
+                "ALTER TABLE guilds ADD COLUMN is_need_appro INTEGER"
+                " NOT NULL DEFAULT 0")
+        if "icon" not in gcols:
+            self._conn.execute(
+                "ALTER TABLE guilds ADD COLUMN icon INTEGER NOT NULL DEFAULT 0")
+        mcols = {r["name"] for r in self._conn.execute(
+            "PRAGMA table_info(guild_members)")}
+        if "contribute" not in mcols:
+            self._conn.execute(
+                "ALTER TABLE guild_members ADD COLUMN contribute INTEGER"
+                " NOT NULL DEFAULT 0")
+        if "all_contribute" not in mcols:
+            self._conn.execute(
+                "ALTER TABLE guild_members ADD COLUMN all_contribute INTEGER"
+                " NOT NULL DEFAULT 0")
         if "profession" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN profession INTEGER"
@@ -397,7 +442,7 @@ class Database:
         self._conn.commit()
 
     # -- currency -------------------------------------------------------
-    _CURRENCY_COL = {1: "gold", 2: "diamond", 3: "gold2"}
+    _CURRENCY_COL = {1: "gold", 2: "diamond", 3: "gold2", 4: "contribute"}
 
     def get_currency(self, char_id: int, currency: int) -> int:
         col = self._CURRENCY_COL.get(currency, "gold")
@@ -832,16 +877,25 @@ class Database:
         return new
 
     # -- guilds ------------------------------------------------------------
-    def create_guild(self, name: str, leader_name: str):
+    def create_guild(self, name: str, leader_name: str, icon: int = 0,
+                     notice: str = ""):
         try:
             cur = self._conn.execute(
-                "INSERT INTO guilds (name, leader, created_at) VALUES (?, ?, ?)",
-                (name, leader_name, int(time.time())),
+                "INSERT INTO guilds (name, leader, icon, notice, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (name, leader_name, icon, notice, int(time.time())),
             )
             self._conn.commit()
         except sqlite3.IntegrityError:
             return None
         return self.get_guild(cur.lastrowid)
+
+    def list_guild_ids_for_char(self, char_id: int) -> list:
+        """Guild ids the character is a member of (incl. pending candidates)."""
+        rows = self._conn.execute(
+            "SELECT guild_id FROM guild_members WHERE char_id = ?",
+            (char_id,)).fetchall()
+        return [r["guild_id"] for r in rows]
 
     def get_guild(self, guild_id: int):
         return self._conn.execute(
@@ -885,7 +939,9 @@ class Database:
         ).fetchone()
 
     def add_guild_member(self, guild_id: int, char_id: int, name: str,
-                         job: int = 2) -> None:
+                         job: int = 3) -> None:
+        """Add a member. Guild_JOB: 0 Chief, 1 VicePresident, 2 Elder,
+        3 Member, 4 Candidate (pending approval)."""
         self._conn.execute(
             "INSERT OR REPLACE INTO guild_members (guild_id, char_id, name, job,"
             " joined_at) VALUES (?, ?, ?, ?, ?)",
@@ -907,6 +963,41 @@ class Database:
         )
         self._conn.commit()
 
+    def set_guild_approval(self, guild_id: int, need_appro: bool) -> None:
+        self._conn.execute(
+            "UPDATE guilds SET is_need_appro = ? WHERE id = ?",
+            (1 if need_appro else 0, guild_id))
+        self._conn.commit()
+
+    def add_guild_member_contribute(self, guild_id: int, char_id: int,
+                                    amount: int) -> int:
+        """Credit (or deduct) a member's spendable guild contribution."""
+        row = self._conn.execute(
+            "SELECT contribute FROM guild_members WHERE guild_id = ?"
+            " AND char_id = ?", (guild_id, char_id)).fetchone()
+        if row is None:
+            return 0
+        new = max(0, row["contribute"] + amount)
+        self._conn.execute(
+            "UPDATE guild_members SET contribute = ? WHERE guild_id = ?"
+            " AND char_id = ?", (new, guild_id, char_id))
+        self._conn.commit()
+        return new
+
+    def add_guild_member_all_contribute(self, guild_id: int, char_id: int,
+                                        amount: int) -> int:
+        row = self._conn.execute(
+            "SELECT all_contribute FROM guild_members WHERE guild_id = ?"
+            " AND char_id = ?", (guild_id, char_id)).fetchone()
+        if row is None:
+            return 0
+        new = max(0, row["all_contribute"] + amount)
+        self._conn.execute(
+            "UPDATE guild_members SET all_contribute = ? WHERE guild_id = ?"
+            " AND char_id = ?", (new, guild_id, char_id))
+        self._conn.commit()
+        return new
+
     def add_guild_gold(self, guild_id: int, amount: int) -> int:
         row = self._conn.execute(
             "SELECT gold FROM guilds WHERE id = ?", (guild_id,)
@@ -921,6 +1012,56 @@ class Database:
         self._conn.execute(
             "UPDATE guilds SET notice = ? WHERE id = ?", (notice, guild_id))
         self._conn.commit()
+
+    def add_guild_exp(self, guild_id: int, amount: int) -> int:
+        """Add guild exp; returns the new total (level-ups are resolved by the
+        caller from GuildLevelData thresholds)."""
+        row = self._conn.execute(
+            "SELECT exp FROM guilds WHERE id = ?", (guild_id,)).fetchone()
+        exp = max(0, (row["exp"] if row else 0) + amount)
+        self._conn.execute(
+            "UPDATE guilds SET exp = ? WHERE id = ?", (exp, guild_id))
+        self._conn.commit()
+        return exp
+
+    def add_guild_all_contribute(self, guild_id: int, amount: int) -> int:
+        row = self._conn.execute(
+            "SELECT all_contribute FROM guilds WHERE id = ?",
+            (guild_id,)).fetchone()
+        total = max(0, (row["all_contribute"] if row else 0) + amount)
+        self._conn.execute(
+            "UPDATE guilds SET all_contribute = ? WHERE id = ?",
+            (total, guild_id))
+        self._conn.commit()
+        return total
+
+    def set_guild_level(self, guild_id: int, level: int) -> None:
+        self._conn.execute(
+            "UPDATE guilds SET level = ? WHERE id = ?", (level, guild_id))
+        self._conn.commit()
+
+    def guild_donate_counts(self, guild_id: int):
+        """Today's used donate counts per option id for the guild."""
+        day = int(time.strftime("%Y%m%d"))
+        rows = self._conn.execute(
+            "SELECT donate_id, count FROM guild_donate"
+            " WHERE guild_id = ? AND day = ?", (guild_id, day)).fetchall()
+        return {r["donate_id"]: r["count"] for r in rows}
+
+    def use_guild_donate(self, guild_id: int, donate_id: str) -> int:
+        """Increment today's used count for a donate option; returns the new
+        used count."""
+        day = int(time.strftime("%Y%m%d"))
+        cur = self._conn.execute(
+            "SELECT count FROM guild_donate WHERE guild_id = ? AND day = ?"
+            " AND donate_id = ?", (guild_id, day, donate_id)).fetchone()
+        used = (cur["count"] if cur else 0) + 1
+        self._conn.execute(
+            "INSERT OR REPLACE INTO guild_donate (guild_id, day, donate_id,"
+            " count) VALUES (?, ?, ?, ?)",
+            (guild_id, day, donate_id, used))
+        self._conn.commit()
+        return used
 
     # -- guild city capture + city domination (global map state) -------------
     def guild_capture(self, map_id: str):

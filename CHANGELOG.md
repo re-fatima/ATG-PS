@@ -6,6 +6,44 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## Milestone 11 — Guild economy (shop, donate, contribution, logs)
+
+### 2026-12-10 — Guild shop / donate / contribution wired against the real client
+
+- **`req_open_guild_shop(171) → ret_open_guild_shop(582)` PUSH.** The client
+  registers a NetReceiver handler for `ret_open_guild_shop` (no response class
+  is bound to request 171), so the server now pushes `{type:3, shop_list: oa}`
+  instead of a session response. `encode_shop_item` matches the real
+  `SprotoType.shop_item` (ID(0) string, ItemID(1) string, Quality(2),
+  PriceType(3), Price(4), Limit(5), curNum(6), Discount(7), Class(8)).
+- **`req_buy_guild_goods(172) → ret_buy_guild_goods(583)` PUSH.** `{itemId,
+  buyCount}` spends the matching currency (contribution for PriceType 3,
+  diamond for PriceType 2), credits the backpack (`_sync_backpack`), and
+  pushes `ret_buy_guild_goods {itemId, buyCount, cost, leftNum}`.
+- **`GUILD_SHOP` is rebuilt from the real `ShopData` rows (`Shop == 3`)**:
+  12 goods (40001 contribution tier, 5011/5012/5013 diamond exp-packs
+  level-gated, 9202/9204 badges). The generic `ask_shop_list(143)`/`buy_shop_item`
+  path (shop_type 3) serves the same catalog.
+- **`guild_donate(175) → ret_guild_donate` (585 push).** Spends the option's
+  currency (ItemID 1001 cash / 1002 gold / 1003 diamond), credits member
+  `contribute` + `all_contribute` (guild `all_contribute`), adds guild
+  `exp`/`level` from `GuildLevelData` and enforces the per-option daily
+  `DonateCount` cap via the new `guild_donate` table. State codes: 0 ok,
+  1 no-guild/candidate, 2 unknown option, 3 daily cap, 4 insufficient.
+- **`guild_log(174) → ret_guild_log` (584 push)** returns the guild's recorded
+  entries (create/join/leave/kick/approve/donate) as a string array.
+- **`req_guild_member_info(170) → ret_guild_member_info` (581 push)** now sends
+  full member rows {guildId, characterId, name, vip, profession, level,
+  contribute, lastLogout, state, job, combValue, all_contribute, battle}.
+- **DB/currency changes.** `CURRENCY_CONTRIBUTE = 4` (ItemData 1004);
+  `CURRENCY_BY_PRICE_TYPE` maps the client MONEY_TYPE ids; `characters.contribute`
+  and per-member/guild `contribute`/`all_contribute`/`exp` columns; new
+  `guild_donate` daily-counter table. `_guild_blob` fixed for `sqlite3.Row`
+  (no `.get`).
+- **Tests.** New `tests/test_guild_economy.py` (4 tests: dedicated handlers,
+  generic shop type-3 path, donate+limits, member-info+logs) + the guild
+  economy flow added to `tests/test_game_systems.py`. Full suite 151 pass.
+
 ## Milestone 9 — Guild activity panes (city map, domination, boss, damage, reward)
 
 ### 2026-12-10 — Guild activity panes wired from `h_info_burst` stubs, verified via the original client

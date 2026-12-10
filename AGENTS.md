@@ -11,6 +11,49 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Milestone 11 (2026-12-10) — guild economy done: shop, donate, contribution, logs
+
+- **Guild shop via dedicated RPCs (client-real push pattern).**
+  `req_open_guild_shop(171)` → **push** `ret_open_guild_shop(582)`
+  `{0:3, 1: oa shop_item list}` and `req_buy_guild_goods(172)` → push
+  `ret_buy_guild_goods(583)` `{0:itemId s, 1:buyCount, 2:cost, 3:leftNum}`.
+  KEY PROTOCOL FACT: the client binds the request classes 171/172 to THEIR OWN
+  response class only; the shop catalog and buy result reach the UI through the
+  NetReceiver handlers registered for ret 582/583. So `h_req_open_guild_shop`
+  must `s.push(P.RET_OPEN_GUILD_SHOP, ...)` (+ empty `s.respond`), the same
+  push+empty-respond pattern as `h_req_guild_member_info`; a plain session
+  response only ever delivered a body no client class could decode.
+- **`encode_shop_item` = REAL `SprotoType.shop_item`**: ID(0 s) ItemID(1 s)
+  Quality(2) PriceType(3) Price(4) Limit(5) curNum(6) Discount(7) Class(8).
+  `GUILD_SHOP` is rebuilt from the real `ShopData` rows (`Shop == 3`, 12
+  goods): 40002-40008 = diamond exp-packs (PriceType 2, `MinLevel`-gated),
+  40001/40015-40018 = contribution goods (PriceType 3, ItemData 1004).
+  `CURRENCY_BY_PRICE_TYPE` maps client MONEY_TYPE ids (0 cash, 2 diamond,
+  3 contribute); `ask_shop_list(143)`/`buy_shop_item` with type 3 serves the
+  same catalog (SHOPS[3]).
+- **`guild_donate(175)` → push `ret_guild_donate(585)`**
+  `{0:state,1:id,2:contribute,3:all_contribute,4:level,5:exp}`. Options from
+  `GuildDonateData` (ID 1 = 200k cash +60 contrib +600 exp; 2 = 200 gold;
+  3 = 50 diamond; `DonateCount`=10/day each). State codes: 0 ok / 1 no guild
+  or candidate job / 2 unknown option / 3 daily cap / 4 insufficient currency.
+  Daily usage tracked in the new `guild_donate (guild_id, day YYYYMMDD,
+  donate_id, count)` table. `characters.contribute` = spendable contribution
+  (ItemData 1004); also per-member `guild_members.contribute`/`all_contribute`
+  and `guilds.exp`/`all_contribute` (guild level thresholds =
+  `GuildLevelData`, cumulative `GuildExp`).
+- **`guild_log(174)` → push `ret_guild_log(584)`** `{0: sa}` — the guild's
+  entry list (create/join/leave/kick/approve/donate), newest last,
+  `db.list_guild_log` limit 20.
+- **`req_guild_member_info(170)` → push 581** full rows: guildId(0)
+  characterId(1) name(2) vip(3) profession(4) level(5) contribute(6)
+  lastLogout(7) state(8) job(9) combValue(10) all_contribute(11) battle(12).
+- `_guild_blob(g, job)` fixed for `sqlite3.Row` (index/`g["notice"]` access —
+  rows have no `.get`). `RESPONSE_ALIASES` gained 171→582, 172→583 so the test
+  client decodes the ret bodies. Tests: `tests/test_guild_economy.py` (4)
+  + guild-economy section in `tests/test_game_systems.py`; full suite 151 pass
+  (~80 s). Guild-shop buy also deducts `guild_members.contribute` (contribution
+  currency) and syncs the backpack.
+
 ## Latest changes (2026-12-10, guild active interactions live on the REAL client)
 
 - **Guild active interactions (Milestone 10) done/committed.** The guild
