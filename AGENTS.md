@@ -351,7 +351,7 @@ Notes:
   loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
   lands on the game connection, which logs in and `map_ready`s in ~1 s.
 - **Public endpoint (current, 2026-12-09 M8 live session)**: pinggy tunnel
-  **45.58.52.205:38753** → 127.0.0.1:13103 (`tcp://adhxg-34-10-175-217.run.pinggy-free.link:38753`).
+  **45.58.52.205:44167** → 127.0.0.1:13103 (`tcp://wqcbt-34-10-175-217.run.pinggy-free.link:44167`).
   Caveat: `free.pinggy.io` DNS is unstable — the resolver sometimes returns an
   unreachable IP (e.g. 172.235.48.89 times out). Connect ssh to a REACHABLE
   ingress IP directly (`ssh ... tcp@<ip>`) and read the `tcp://…` line from
