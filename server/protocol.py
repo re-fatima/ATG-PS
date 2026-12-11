@@ -182,6 +182,8 @@ SYNC_GUILD_NEW_MEMBER = 580
 # --- friends / social ------------------------------------------------------
 ADD_FRIEND = 124
 DEL_FRIEND = 125
+LOCAL_CHARACTER_ATTACK = 128
+SELECT_PK_CHARACTER = 135
 REQUEST_UPDATE_FRIEND_USEINFO = 126
 ASK_CHARACTER_INFO = 142
 APPROVE_RESVERVE_FRIEND = 158
@@ -539,6 +541,8 @@ TAG_NAMES = {
     SYNC_GUILD_NEW_MEMBER: "sync_guild_new_member",
     ADD_FRIEND: "add_friend",
     DEL_FRIEND: "del_friend",
+    LOCAL_CHARACTER_ATTACK: "local_character_attack",
+    SELECT_PK_CHARACTER: "select_pk_character",
     REQUEST_UPDATE_FRIEND_USEINFO: "request_update_friend_useinfo",
     ASK_CHARACTER_INFO: "ask_character_info",
     APPROVE_RESVERVE_FRIEND: "approve_resverve_friend",
@@ -908,6 +912,9 @@ REQUEST_SPECS = {
     #    curPage(5), profession(6)}
     CONSIGN_BUY_ITEM: {0: "i", 1: "s"},        # listing id, itemId(string)
     SKILL_USE: {0: "i", 1: "s", 2: "b", 3: "oa", 4: "i"},
+    LOCAL_CHARACTER_ATTACK: {0: "i", 1: "i", 2: "s"},
+    #   {characterId(0), damage(1), effinfoId(2)} after a player hit
+    SELECT_PK_CHARACTER: {0: "i"},   # rank PvP challenge target (select_pk)
     ACCEPT_DAMGE: {0: "oa"},   # damges: object array of acceptdamge
     LOCAL_NPC_DIE: {0: "s", 1: "i", 2: "i", 3: "i"},  # npcid, x, z, type
     ATTACK_LOCAL_NPC: {0: "i", 1: "s"},   # npc id, skillId(string)

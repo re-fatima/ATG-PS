@@ -554,3 +554,58 @@ async def test_request_change_pk_mode_broadcast(server):
     assert srv.db.get_character(a_id)["pk_mode"] == 1
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_player_vs_player_attack_syncs_hp(server):
+    """local_character_attack(128) is gated by PK mode and, when allowed,
+    applies the reported damage to the target's HP and pushes the new
+    authoritative HP via aoi_update_attribute to the target and onlookers."""
+    srv, gate_port, game_port = server
+    a, a_id = await _login_and_create(game_port, "PvpA")
+    b, b_id = await _login_and_create(game_port, "PvpB",
+                                      account=fresh_account(srv))
+    await a.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await b.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await a.drain(0.35)
+    await b.drain(0.35)
+    a.pushes.clear()
+    b.pushes.clear()
+
+    hp0, max_hp = srv.db.get_hp(b_id)
+    assert hp0 == max_hp
+
+    # a peace-mode attacker's report is ignored (client wouldn't send it)
+    await a.send_request(P.LOCAL_CHARACTER_ATTACK, {0: b_id, 1: 999, 2: "1"})
+    await asyncio.sleep(0.2)
+    assert srv.db.get_hp(b_id)[0] == max_hp
+    b.pushes.clear()
+
+    # switch A to "all" mode, then attack B for a fixed 500
+    await a.send_request(P.REQUEST_CHANGE_PK_MODE, {0: 1})
+    await b.drain(0.4)
+    b.pushes.clear()
+    await a.send_request(P.LOCAL_CHARACTER_ATTACK, {0: b_id, 1: 500, 2: "1"})
+
+    push = await b.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2.0)
+    assert push is not None
+    ca = sproto.decode_typed(sproto.as_bytes(push.body[0]),
+                             {0: "i", 1: "o", 2: "o", 3: "o", 4: "o", 5: "o"})
+    assert ca[0] == b_id
+    attrs = sproto.decode_typed(sproto.as_bytes(ca[1]),
+                                {0: "i", 1: "i", 2: "i", 3: "i", 16: "i"})
+    assert attrs[0] == max_hp - 500
+    assert attrs[16] == 0
+    assert srv.db.get_hp(b_id)[0] == max_hp - 500
+
+    # lethal blow -> hp floors at 0 and the death notice (revive prompt)
+    # goes out to the map for the target
+    b.pushes.clear()
+    await a.send_request(P.LOCAL_CHARACTER_ATTACK,
+                         {0: b_id, 1: max_hp, 2: "1"})
+    relife = await b.next_push(P.NOTICE_RELIFE_PLAYER, timeout=2.0)
+    assert relife is not None
+    assert relife.body[3] == b_id and relife.body[4] == "PvpB"
+    assert srv.db.get_hp(b_id)[0] == 0
+    await a.close()
+    await b.close()

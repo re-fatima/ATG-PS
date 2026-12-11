@@ -104,6 +104,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.CONSIGN_BUY_ITEM: self.h_consign_buy_item,
             # combat / npcs
             P.SKILL_USE: self.h_skill_use,
+            P.LOCAL_CHARACTER_ATTACK: self.h_local_character_attack,
             P.ATTACK_LOCAL_NPC: self.h_attack_local_npc,
             P.LOCAL_NPC_DIE: self.h_local_npc_die,
             P.ACCEPT_DAMGE: self.h_accept_damage,
@@ -2794,6 +2795,80 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             {0: sproto.encode_object_array(msg.body.get(0) or [])},
             exclude=None)
         s.respond(msg, {})
+
+    @staticmethod
+    def _pk_can_attack(attacker_row, attacker_guild, target_guild) -> bool:
+        """CampTool.ISPlayerCanAttack for a normal PvP scene (no safe areas
+        modeled on the server, no teams in-world): pk_mode 1 (all) attacks
+        anyone; pk_mode 2 (guild) attacks anyone outside the attacker's
+        guild; peace/team mode never passes the client gate here."""
+        mode = int(attacker_row["pk_mode"] or 0)
+        if mode == 1:
+            return True
+        if mode == 2:
+            ag = attacker_guild["id"] if attacker_guild else 0
+            tg = target_guild["id"] if target_guild else 0
+            return ag != tg or ag == 0 or tg == 0
+        return False
+
+    async def h_local_character_attack(self, s: Session, msg) -> None:
+        """local_character_attack(128): the client reports damage dealt to
+        another in-world player (SkillLogic after a hit lands on an
+        ObjOtherPlayer, ObjPlayerCar ramming, SustainedRangeObj DoT). The
+        damage number is computed by the attacker's client; the server gates
+        it by PK mode, applies it to the target's HP and broadcasts the new
+        HP to every observer (aoi_update_attribute) so the target's bar stays
+        authoritative, plus the damage board for onlookers.
+        """
+        db = self.server.db
+        wp = s.world_player
+        if wp is None:
+            return
+        target_id = self._int(msg.body.get(0))
+        damage = abs(self._int(msg.body.get(1), 0))
+        if target_id is None or damage <= 0:
+            return
+        target_wp = self.server.world.get_player_anywhere(target_id)
+        if target_wp is None or target_wp is wp or target_wp.dead:
+            return
+        atk_row = db.get_character(wp.char_id)
+        tgt_row = db.get_character(target_id)
+        if atk_row is None or tgt_row is None:
+            return
+        if not self._pk_can_attack(atk_row,
+                                   db.get_guild_by_member(wp.char_id),
+                                   db.get_guild_by_member(target_id)):
+            return
+        hp, max_hp = db.get_hp(target_id)
+        if hp <= 0:
+            return
+        new_hp = db.set_hp(target_id, hp - damage)
+        if new_hp <= 0:
+            target_wp.dead = True
+        tgt_data = db.get_char_data(target_id) or {}
+        blob = P.encode_aoi_update_attribute(
+            target_id, new_hp, 0, tgt_row["level"], max_hp,
+            db.get_currency(target_id, economy.CURRENCY_GOLD),
+            db.get_currency(target_id, economy.CURRENCY_DIAMOND),
+            int(tgt_data.get("power", 0) or 0),
+            db.get_equipped(target_id, 0), None,
+            ingot=db.get_currency(target_id, economy.CURRENCY_INGOT),
+            pk_mode=int(tgt_row["pk_mode"] or 0))
+        frame = P.encode_frame_raw(P.AOI_UPDATE_ATTRIBUTE, blob)
+        for p in self.server.world.others(wp.map_id, target_id):
+            p.conn.send_raw(frame)
+        target_wp.conn.send_raw(frame)
+        # damage board for everyone watching (acceptdamge carries the target)
+        self.server.world.broadcast(
+            wp.map_id, P.ACCEPT_DAMGE,
+            {0: P.encode_damage_board([P.encode_acceptdamge(
+                target_id, damage)])})
+        if target_wp.dead:
+            self.server.world.broadcast(
+                wp.map_id, P.NOTICE_RELIFE_PLAYER,
+                {0: 1, 1: 0, 2: "9011", 3: target_id, 4: target_wp.name})
+        log.info("char %d dealt %d to char %d (hp -> %d)",
+                 wp.char_id, damage, target_id, new_hp)
 
     async def h_relife_player(self, s: Session, msg) -> None:
         db = self.server.db
