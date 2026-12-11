@@ -82,7 +82,8 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | **Refine** | ✔ server | `equip_refine(183)`; cost/extra from real `RefineData` rows (`game_data.refine_data`) |
 | **Inherit** | ✔ server | `equip_inhert(184)` now follows the v235 EXP curve: the fee is `costCoinsN=1` gold per EXP point and the levels gained come from `EquipData.GetUpgradeLevelByExp(levelUpItem.ItemLevel, levelDownItem.Parm[0])`. `gameitem.parm[0]` stores the item's accumulated upgrade EXP; legacy items without stored EXP imply it from their level. |
 | **Enhance** | ✔ server | `equip_enhance(167)`: single (indexId only) or batch (indexId + target level); costs `GetUpgradeExpValByLevel` material 3001 + `GetUpgradeMoneyByQualityAndLevel` gold from the real `EquipmentUpgradeData` table; level capped at character level; result delivered via `update_item.gameitem.level` (the client's `update_item` handler calls `SetEquipEnhanceLevel`), parm[0] accumulates EXP for inherit; reflected in `main_player_create` field 14 (`enhance_info` per equip slot) |
-| Inlay / weapon_inhert | unsupported | `equip_inlay(304)`, `weapon_inhert(305)` have client specs but no server handler — no evidence of a server flow |
+| Attribute/weapon inherit | ✔ server | `attribute_inhert(302)`/`weapon_inhert(305)`: pick a source random-attr slot and transplant it onto a bag piece, paying `GetInhertPrice` gold (`QualityData.EquipInherit`/`WeaponInherit`); attr slot validated before the gold check; `tests/test_inhert_attrs.py` |
+| Inlay | ack | `equip_inlay(304)` has a client spec but no decompiled call site anywhere in v235; bound to a safe empty ack (spec registered) — no gem model exists on either side |
 
 ## Social & guilds
 
@@ -125,8 +126,8 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
-client tags **409**, server handlers **210**, RPC tags **19**, RPC handlers
-**18/19**, unhandled request tags (<500) **15**.)
+client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
+**18/19**, unhandled request tags (<500) **0**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
   (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
@@ -134,22 +135,21 @@ client tags **409**, server handlers **210**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **15 client→server requests (`<500`) with no handler** — mostly
-  client-only UI effects (`use_dance_sound_box`, …) whose server side is
-  nonexistent or purely broadcast. They are logged, never guessed.
-  (`copy_swipe_out`, `use_skill_buff`, `car_chase_result`, `watch_video_info`,
-  `buy_big_pack`, `sign_bar_fight` and `enter_bar_fight` moved OUT of this
-  list in M18/M19: the swipe/wipe, buff report, car-chase record, rewarded-ad,
-  daily-big-pack purchases and the bar-fight sign/enter are now served by
-  real handlers.)
-  (`local_character_attack`, `gather_other_player` and the mission-dialog
-  tags `update_misison_parm`/`update_misison_complete` moved OUT of this
-  list: the in-world PvP handler applies damage, the revenge warp handler
-  consumes the warp tool and teleports the caller, and the dialog handlers
-  advance/complete missions with payout + chain.)
-- **`equip_inlay`, `weapon_inhert`** — inlay/gem and weapon-inherit flows
-  would need a gem/inlay model that neither the server nor the captured
-  frames define.
+- **0 client→server requests (`<500`) left without a handler.** Every tag in
+  the v235 protocol table is now served: either a real handler, or (for the
+  registered-but-never-sent endpoints `real_pvp_register` (138),
+  `request_guild_reward` (196), `enter_single_exp_scene` (276),
+  `open_multi_tower_reward` (283), `equip_inlay` (304),
+  `use_dance_sound_box` (314)) a documented empty ack + request spec so a
+  stray frame decodes and never drops the connection. The ack-only list keeps
+  shrinking: `copy_swipe_out`, `use_skill_buff`, `car_chase_result`,
+  `watch_video_info`, `buy_big_pack`, `sign_bar_fight`/`enter_bar_fight`,
+  `local_character_attack`, `gather_other_player`, the mission-dialog tags and
+  the two inherit tags all moved OUT to real handlers in earlier sessions.
+- **`equip_inlay`** — the gem-inlay flow would need a gem/inlay model that
+  neither the server nor the captured frames define; with no v235 call site it
+  is acked empty rather than guessed. (`weapon_inhert` and `attribute_inhert`
+  now have real server models, see the equipment table above.)
 - **`gather_team` (177)** — *registered but never sent*. `Protocol.cs`
   only registers the tag + an EMPTY `SprotoType.gather_team.request`
   (decodes/encodes nothing); there is no response class and **no call site
