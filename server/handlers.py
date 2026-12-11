@@ -75,6 +75,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.USE_ITEM: self.h_use_item,
             P.SELL_ITEM: self.h_sell_item,
             P.REQUEST_CHANGE_PK_MODE: self.h_request_change_pk_mode,
+            P.REQUEST_TOP_RANK_LIST: self.h_request_top_rank_list,
             # shop
             P.ASK_SHOP_LIST: self.h_ask_shop_list,
             P.BUY_SHOP_ITEM: self.h_buy_shop_item,
@@ -1969,6 +1970,51 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.send_raw(frame)
         log.info("pk_mode char %s -> %s (broadcast %d nearby)",
                  row["id"], pk, seen)
+
+    async def h_request_top_rank_list(self, s: Session, msg) -> None:
+        """request_top_rank_list(191): the leaderboard screen
+        (PlayerRankInfoRootLogic.OnClickRankType). Responds with
+        ret_top_rank_list(598) {sort_items(0) obj[], sortType(1) int}.
+        Rank boards the server tracks data for are served from real state:
+        FIGHT = combat value, LEVEL = character level, GUILD = members;
+        boards with no server-side metric (ladder/car/sex/cash/tower
+        without progress) come back empty and the client just shows no rows.
+        """
+        sort_type = self._int(msg.body.get(0), 0)
+        s.respond(msg, {0: P.encode_sort_item_list(self._rank_items(sort_type)),
+                        1: sort_type})
+
+    def _rank_items(self, sort_type: int) -> list:
+        """Top-50 sort_item tuples (id, score, name, profession, sortType)."""
+        db = self.server.db
+        if sort_type == 1:            # RANK_TYPE.FIGHT — combat value
+            rows = []
+            for c in db.list_all_characters():
+                data = db.get_char_data(c["id"]) or {}
+                power = int(data.get("power", 0) or 0)
+                if not power:
+                    equip = db.list_equipped_quality(c["id"])
+                    attrs = db.list_item_attrs(c["id"])
+                    refine = db.get_refine_levels(c["id"])
+                    power, _ = W.compute_power(c["level"], equip,
+                                               profession=c["profession"],
+                                               attrs=attrs, refine=refine)
+                rows.append((c["id"], power, c["name"], c["profession"], ""))
+            rows.sort(key=lambda r: (r[1], r[0]), reverse=True)
+            return rows[:50]
+        if sort_type == 2:            # RANK_TYPE.LEVEL
+            rows = [(c["id"], c["level"], c["name"], c["profession"], "")
+                    for c in db.list_all_characters()]
+            rows.sort(key=lambda r: (r[1], r[0]), reverse=True)
+            return rows[:50]
+        if sort_type == 6:            # RANK_TYPE.GUILD
+            out = []
+            for g in db.list_guilds():
+                members = db.guild_member_count(g["id"])
+                out.append((g["id"], members, g["name"], 0, ""))
+            out.sort(key=lambda r: (r[1], r[0]), reverse=True)
+            return out[:50]
+        return []
 
     async def h_equip_item(self, s: Session, msg) -> None:
         db = self.server.db

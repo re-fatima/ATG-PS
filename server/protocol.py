@@ -251,6 +251,8 @@ REQUEST_RANDOM_RANK_PVP_OPPONENT = 133
 RET_REQUEST_RANDOM_RANK_PVP_OPPONENT = 542
 REQUEST_TOP_RANK_PVP_LIST = 134
 RET_REQUEST_TOP_RANK_PVP_LIST = 543
+REQUEST_TOP_RANK_LIST = 191
+RET_TOP_RANK_LIST = 598
 RANK_PVP_PLAYER_ATTACK = 136
 RANK_PVP_OTHER_PLAYER_DIE = 137
 SYN_RANK_PVP_DATA = 541
@@ -644,6 +646,8 @@ TAG_NAMES = {
     RET_REQUEST_RANDOM_RANK_PVP_OPPONENT: "ret_request_random_rank_pvp_opponent",
     REQUEST_TOP_RANK_PVP_LIST: "request_top_rank_pvp_list",
     RET_REQUEST_TOP_RANK_PVP_LIST: "ret_request_top_rank_pvp_list",
+    REQUEST_TOP_RANK_LIST: "request_top_rank_list",
+    RET_TOP_RANK_LIST: "ret_top_rank_list",
     RANK_PVP_PLAYER_ATTACK: "rank_pvp_player_attack",
     RANK_PVP_OTHER_PLAYER_DIE: "rank_pvp_other_player_die",
     SYN_RANK_PVP_DATA: "syn_rank_pvp_data",
@@ -883,6 +887,8 @@ REQUEST_SPECS = {
     EQUIP_FASHION_ITEM: {0: "i"},  # bag fashion indexId
     UNEQUIP_FASHION_ITEM: {0: "i"},
     REQUEST_CHANGE_PK_MODE: {0: "i"},   # pk mode (0 peace, 1 all, 2 guild, 3 team)
+    REQUEST_TOP_RANK_LIST: {0: "i"},   # sortType (1 fight, 2 level, 6 guild)
+    REQUEST_TOP_RANK_PVP_LIST: {0: "i"},
     EQUIP_APPRAISE: {0: "i"},      # bag item indexId to appraise
     # refine: {Id(0) s, preId(1) s, curId(2) s, partId(3) i, level(4) i,
     #          safe(5) b} — see RefineUIRootLogic.OnClickRefineUpgradeBtn
@@ -1156,6 +1162,7 @@ RESPONSE_SPECS = {
     COUNT_DOWN: {0: "i"},
     RET_REQUEST_RANDOM_RANK_PVP_OPPONENT: {0: "s", 1: "i", 2: "i"},
     RET_REQUEST_TOP_RANK_PVP_LIST: {0: "oa"},
+    RET_TOP_RANK_LIST: {0: "oa", 1: "i"},   # sort_items, sortType
     SYN_RANK_PVP_DATA: {0: "i", 1: "i", 2: "i"},
     RANK_PVP_START: {0: "s", 1: "i", 2: "i"},
     RANK_PVP_REWARD: {0: "i", 1: "i"},
@@ -1254,6 +1261,7 @@ RESPONSE_ALIASES = {
     REQUEST_RANK_PVP_DATA: SYN_RANK_PVP_DATA,
     REQUEST_RANDOM_RANK_PVP_OPPONENT: RET_REQUEST_RANDOM_RANK_PVP_OPPONENT,
     REQUEST_TOP_RANK_PVP_LIST: RET_REQUEST_TOP_RANK_PVP_LIST,
+    REQUEST_TOP_RANK_LIST: RET_TOP_RANK_LIST,
     TIANTI_REQ_WIN_COUNT_REWARDS: TIANTTI_RESULT,
     REQUEST_TOWER_COPY_INFO: RET_REQUEST_TOWER_COPY_INFO,
     ENTER_TOWER_COPY_INFO: RET_REQUEST_TOWER_COPY_INFO,
@@ -1569,6 +1577,25 @@ def encode_damage_board(entries: list) -> bytes:
     reads request.damges (tag 0) and iterates the acceptdamge objects.
     """
     return _enc.encode_object_array(entries)
+
+
+def encode_sort_item(id_: int, score: int, name: str, profession: int,
+                     sort_type: str = "") -> bytes:
+    """SprotoType.sort_item element (rank boards, ret_top_rank_list 598):
+    {id(0) int, score(1) int, name(2) STRING, profession(3) int,
+    sortType(4) STRING, parm1(5) int, parm2(6) STRING-map, parm3(7) int,
+    parm4(8) int}. The client's ModelRankRootLogic reads id/score/name/
+    profession and stops there; name/sortType travel as strings.
+    """
+    return _enc.encode_object({
+        0: id_, 1: score, 2: str(name), 3: profession, 4: str(sort_type),
+        5: 0, 7: 0, 8: 0,
+    })
+
+
+def encode_sort_item_list(entries) -> bytes:
+    """Object-array blob for ret_top_rank_list.sort_items (tag 0)."""
+    return _enc.encode_object_array([encode_sort_item(*e) for e in entries])
 
 
 def encode_drop_item_info(server_id: int, item_id: int, count: int,
