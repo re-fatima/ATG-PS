@@ -418,6 +418,7 @@ RANK_PVP = {
     "win_gold": 1200,
     "win_diamond": 2,
     "win_count_reward": 500,     # gold per 5 cumulative wins
+    "max_times": 10,             # ladder fights per day (PlayerRankPVPData.MaxRankTimes)
 }
 
 # --- slot machine ------------------------------------------------------------

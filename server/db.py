@@ -1650,6 +1650,16 @@ class Database:
             " ORDER BY id DESC LIMIT ?", (char_id, limit)
         ).fetchall()
 
+    def pvp_rank(self, char_id: int) -> int:
+        """Ladder rank: 1 + number of characters above this score (1..1000)."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM progress"
+            " WHERE key = 'pvp_score' AND value >"
+            " (SELECT value FROM progress WHERE char_id = ? AND key='pvp_score')",
+            (char_id,),
+        ).fetchone()
+        return 1 + (row["n"] if row else 0)
+
     def top_pvp_scores(self, limit: int = 10):
         """Top ladder scores joined with character names."""
         progress = self._conn.execute(

@@ -597,6 +597,39 @@ quickstart, then read this file for the full protocol/RE notes.
   decodes and logs instead of crashing. Next real feature candidates are
   the 25 unhandled request tags in `docs/PROTOCOL_COVERAGE.md`.
 
+## Latest changes (2026-12-10, M17 rank-PvP ladder wire rework)
+
+- **Rank-PvP ladder now matches the decompiled v235 client wire-for-wire.**
+  `request_random_rank_pvp_opponent(133)` no longer replies on the session —
+  it PUSHES `ret_request_random_rank_pvp_opponent(542)` = `{opponentNum,
+  characters: List<character_look>, rankPos: List<int>}` (the "Change
+  Person" picker; `RankPVPUIRootLogic.ResetOtherPlayer`). Opponents are real
+  ladder peers by score proximity, padded to 3 with synthetic fillers.
+  `W.encode_character_look(...)` builds each card (general/attribute/
+  attribute_other/visual + zero-length equip/fashion/badge/enhance/skills
+  map streams — do NOT reuse the full character blob; the picker card is thin).
+- **`select_pk_character(135) is SERVED now** (`{characterId}`; REQUEST_SPECS
+  `{0:"i"}`). The client's Fight button (wait box 135) picks a card; the
+  server opens the battle vs that opponent and pushes the EMPTY
+  `rank_pvp_start(547)` (`rank_pvp_start_handler` just calls
+  `SceneManager.StartGame`, ignores the body).
+- **`syn_rank_pvp_data(541)`** is pushed from `request_rank_pvp_data(210)`
+  with the real 8-field schema `{combValue(0), times(1), rankPos(2),
+  bestRankPos(3), rewards(4), preRankPos(5), winCount(6), winRewards(7)}`.
+  `times` = `RANK_PVP["max_times"]` (10) − battles today (`pvp_day` /
+  `pvp_day_battles` progress keys); `combValue` = the player's computed
+  combat power (`W.compute_power`), NOT the ladder score.
+- **`tiantti_result(551)` schéma**: `{win(0) b, items(1) oa, rankPos1(2),
+  rankPos2(3), bestRankPos(4)}`. `items` = `encode_reward_item` rows
+  (1001/1003); rank positions come from `db.pvp_rank` (COUNT query) with
+  `pvp_best_rank`/`pvp_prev_rank` persisted per battle.
+  `tianti_req_win_count_rewards(157)` got its own `{0:"i",1:"i"}` ack spec
+  (the client registers NO response class for it; do NOT alias it to
+  tiantti_result).
+- Register flow: 133(no session reply)→542, 135→547, 136(no response class;
+  the session reply is ignored by the client), 210→541 push, 551 after the
+  fight. Full suite 187 passed; `tools/check_protocol_specs.py` 0 issues.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

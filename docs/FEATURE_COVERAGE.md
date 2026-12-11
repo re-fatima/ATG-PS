@@ -39,7 +39,7 @@ not implemented / no evidence.
 | Movement / AOI / NPCs | ✔ server | Broadcasts + `aoi_update_attribute`; client simulates pathing |
 | Skill use / skill level-up | ✔ server | Skills persisted per char (`skills` table); client plays the effect |
 | Damage (accept_damge) | ✔ server | Takes `0:oa` damage list; client computes targets |
-| PvP (rank/real) | ✔ server | `handlers_pvp.py`; history in `pvp_history` |
+| PvP (rank/real) | ✔ server | `handlers_pvp.py`; history in `pvp_history`. Ladder: 133 → ret 542 picker cards (`character_look` list), 135 `select_pk_character` starts the fight, 210 pushes `syn_rank_pvp_data` (8-field), 551 `tiantti_result` rides `{win, items, rankPos1/2, bestRankPos}` |
 | PK mode | ✔ server | `change_pk_mode(226)`; `characters.pk_mode` + `attribute_other.pkMode` repaint |
 | In-world PvP | ✔ server | `local_character_attack(128)`; CampTool-gated damage, authoritative HP sync + relife push |
 | Leaderboard | ✔ server | `request_top_rank_list(191)`→598; FIGHT/LEVEL/GUILD from real DB |

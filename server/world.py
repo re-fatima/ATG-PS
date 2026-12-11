@@ -437,6 +437,38 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
     })
 
 
+def encode_character_look(char_id: int, name: str, profession: int,
+                          level: int, comb_value: int = 0, hp: int = None,
+                          map_id: str = None) -> bytes:
+    """SprotoType.character_look blob (ret_request_random_rank_pvp_opponent).
+
+    The v235 rank-PvP "change person" flow pushes a list of these as the
+    opponent picker cards. RankPVPPlayerLogic.UpdateInfo dereferences
+    general{name,profession}, attribute_other{combValue,level}, visual and id;
+    FakeObjLogic.InitFakeObject builds the 3D preview from the visual parts.
+    Map-typed fields (equip/fashion_equip/badge_equip/equip_enhance/skills)
+    are zero-length streams, and movement is a plain pose, so the card never
+    carries the player's live gear.
+    """
+    if map_id is None:
+        map_id = economy.MAIN_CITY_MAP
+    if hp is None:
+        hp = _default_hp(level)
+    return P._enc.encode_object({
+        0: char_id,
+        1: _general_blob(name, profession, 0, map_id),
+        2: _attribute_blob(hp, 0),
+        3: _attribute_other_blob(hp, 0, level, comb_value=comb_value),
+        4: _visual_blob(profession, name),
+        5: b"",   # equip map (zero-length stream)
+        6: b"",   # fashion_equip map
+        7: b"",   # badge_equip map
+        8: b"",   # equip_enhance map
+        9: P.encode_movement({"x": 0, "y": 0, "z": 0, "o": 0}),
+        10: b"",  # skills map (zero-length stream)
+    })
+
+
 def encode_character_overview(row, visual_profession: int = None,
                               tutorial: int = 0, power: int = None) -> bytes:
     """SprotoType.character_overview for character_list / character_create.

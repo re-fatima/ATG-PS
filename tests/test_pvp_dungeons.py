@@ -136,18 +136,36 @@ async def test_copy_scene_unknown_id_rejected(server):
 
 @pytest.mark.asyncio
 async def test_rank_pvp_ladder_flow(server):
-    """request opponent -> attack to death -> tiantti_result + rewards."""
+    """opponent picker (133/542) -> select_pk_character (135) -> fight -> result.
+
+    Mirrors the decompiled client: request_random_rank_pvp_opponent opens the
+    picker via the ret push (opponentNum + character_look cards + rankPos);
+    the Fight button sends select_pk_character and the fight starts on the
+    empty rank_pvp_start push; ladder data comes back as a syn_rank_pvp_data
+    push, and tiantti_result carries {win, items, rankPos1, rankPos2,
+    bestRankPos}.
+    """
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "PvPPro")
     score_before = economy.RANK_PVP["base_score"]
 
-    resp = await c.rpc(P.REQUEST_RANDOM_RANK_PVP_OPPONENT, {})
-    assert len(resp.body) >= 3   # opp_name, opp_score, opp_hp
-    opp_name = sproto.as_str(resp.body[0])
-    assert opp_name.startswith("Rival")
+    # 133 -> ret_request_random_rank_pvp_opponent push (no session reply)
+    await c.send_request(P.REQUEST_RANDOM_RANK_PVP_OPPONENT, {})
+    ret = await _collect_push(c, P.RET_REQUEST_RANDOM_RANK_PVP_OPPONENT)
+    assert ret is not None, "ret_request_random_rank_pvp_opponent push"
+    assert ret.body[0] == 3, "picker always shows three opponent cards"
+    looks = ret.body[1]                 # List<character_look>
+    assert isinstance(looks, list) and len(looks) == 3
+    ranks = ret.body[2]                 # List<int> rankPos
+    assert isinstance(ranks, list) and len(ranks) == 3
+    card = sproto.decode_typed(looks[0],
+                               {0: "i", 1: "o", 3: "o", 4: "o"})
+    target = card[0]                    # the Fight button id for card 0
 
+    # 135 -> empty rank_pvp_start push starts the ladder scene
+    await c.send_request(P.SELECT_PK_CHARACTER, {0: target})
     start = await _collect_push(c, P.RANK_PVP_START)
-    assert start is not None, "rank_pvp_start push after matchmaking"
+    assert start is not None, "rank_pvp_start push after select_pk_character"
 
     # attack until the server reports the opponent dead
     for _ in range(40):
@@ -159,16 +177,24 @@ async def test_rank_pvp_ladder_flow(server):
     result = await _collect_push(c, P.TIANTTI_RESULT)
     assert result is not None, "tiantti_result push"
     assert result.body[0] == 1, "win"
-    assert result.body[1] == score_before + economy.RANK_PVP["win_score"]
+    items = result.body[1]
+    assert isinstance(items, list) and len(items) == 2, "win reward items"
+    assert result.body[2] == 1          # pre-rank 1 (fresh ladder)
+    assert result.body[3] == 1          # post-win still rank 1
+    assert result.body[4] == 1          # best rank 1
 
     reward = await _collect_push(c, P.RANK_PVP_REWARD)
     assert reward is not None
     assert reward.body[0] == economy.RANK_PVP["win_gold"]
 
-    # ladder data updated
-    resp = await c.rpc(P.REQUEST_RANK_PVP_DATA, {})
-    assert resp.body[0] == score_before + economy.RANK_PVP["win_score"]
-    assert resp.body[1] == 1
+    # 210 -> syn_rank_pvp_data push refreshes the ladder UI
+    await c.send_request(P.REQUEST_RANK_PVP_DATA, {})
+    syn = await _collect_push(c, P.SYN_RANK_PVP_DATA)
+    assert syn is not None, "syn_rank_pvp_data push"
+    assert syn.body[0] > 0              # combValue (combat power)
+    assert syn.body[1] == economy.RANK_PVP["max_times"] - 1, "one fight used"
+    assert syn.body[2] == 1             # rankPos
+    assert syn.body[6] == 1             # winCount
 
     # history has the battle
     resp = await c.rpc(P.REQUEST_RANK_PVP_HISTORY, {})

@@ -356,45 +356,138 @@ class PvpHandlersMixin:
         return self.server.db.get_progress(
             char_id, "pvp_score") or economy.RANK_PVP["base_score"]
 
+    def _pvp_times_left(self, char_id: int) -> int:
+        """Ladder fights remaining today (PlayerRankPVPData.MaxRankTimes)."""
+        db = self.server.db
+        import time
+        day = time.strftime("%Y-%m-%d")
+        if db.get_progress(char_id, "pvp_day") != day:
+            return economy.RANK_PVP["max_times"]
+        used = db.get_progress(char_id, "pvp_day_battles")
+        return max(0, economy.RANK_PVP["max_times"] - int(used or 0))
+
+    def _pvp_mark_day_battle(self, char_id: int) -> None:
+        import time
+        db = self.server.db
+        day = time.strftime("%Y-%m-%d")
+        if db.get_progress(char_id, "pvp_day") != day:
+            db.set_progress(char_id, "pvp_day", day)
+            db.set_progress(char_id, "pvp_day_battles", 0)
+        db.set_progress(char_id, "pvp_day_battles",
+                        db.get_progress(char_id, "pvp_day_battles") + 1)
+
     async def h_request_random_rank_pvp_opponent(self, s: Session,
                                                  msg) -> None:
-        """Match the player against a synthetic opponent near their score.
+        """Push three rank-pvp opponent picker cards (ret_..._opponent, 542).
 
-        The decompiled client flow (request_random_rank_pvp_opponent ->
-        rank_pvp_start -> rank_pvp_player_attack ->
-        rank_pvp_other_player_die -> tiantti_result) is preserved; the
-        opponent is server-simulated.
+        The real client "Change Person" button (wait box 133) sends this and
+        expects the ret push — decoded via its request class — carrying
+        opponentNum, a List<character_look> and a List<int> rankPos. The
+        opponent cards are built from real characters by score proximity and
+        padded with synthetic fillers so the picker always shows three; the
+        battle itself starts only after select_pk_character(135).
         """
         import random as _random
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
         my_score = self._pvp_score(char_id)
-        opp_score = max(800, my_score + _random.randint(-100, 100))
-        opp_attack = 8 + _random.randint(0, 10)
-        opp_hp = 100 + _random.randint(0, 50)
-        s.pvp_battle = {
-            "opp_name": "Rival%d" % _random.randrange(1000, 9999),
-            "opp_score": opp_score,
-            "opp_attack": opp_attack,
-            "opp_hp": opp_hp,
-            "opp_max_hp": opp_hp,
-            "my_hp": db.get_hp(char_id)[0] or economy.PLAYER_BASE_HP,
-        }
-        s.respond(msg, {0: s.pvp_battle["opp_name"],
-                        1: opp_score,
-                        2: opp_hp})
-        # the real client waits for rank_pvp_start before the fight begins
-        s.push(P.RANK_PVP_START, {
-            0: s.pvp_battle["opp_name"],
-            1: opp_attack,
-            2: opp_hp,
+        peers = []
+        for r in db.list_all_characters():
+            if r["id"] == char_id:
+                continue
+            score = db.get_progress(r["id"], "pvp_score") \
+                or economy.RANK_PVP["base_score"]
+            peers.append({"row": r, "score": score})
+        peers.sort(key=lambda p: -abs(p["score"] - my_score))
+        peers = peers[:3]
+        while len(peers) < 3:
+            level = max(1, row["level"] + _random.randint(-3, 5))
+            peers.append({
+                "row": {"id": -_random.randrange(1, 10 ** 7),
+                        "name": "Rival%d" % _random.randrange(1000, 9999),
+                        "profession": _random.randrange(0, 4),
+                        "level": level, "comb_value": 0},
+                "score": max(800, my_score + _random.randint(-100, 100)),
+            })
+        candidates = []
+        look_blobs = []
+        rank_pos = []
+        for p in peers:
+            r = p["row"]
+            cid = int(r["id"])
+            hp_val = None
+            if cid > 0:
+                hp_val = db.get_hp(cid)[0] or None
+            if hp_val is None:
+                hp_val = 100 + _random.randint(0, 50)
+            look_blobs.append(W.encode_character_look(
+                cid, r["name"], int(r["profession"]), int(r["level"]),
+                comb_value=int(r["comb_value"] or 0), hp=hp_val))
+            rank_pos.append(min(1000, db.pvp_rank(cid)) if cid > 0 else 1)
+            candidates.append({
+                "char_id": cid, "name": r["name"], "score": p["score"],
+                "hp": hp_val, "attack": 8 + _random.randint(0, 10),
+            })
+        s.pvp_candidates = candidates
+        s.push(P.RET_REQUEST_RANDOM_RANK_PVP_OPPONENT, {
+            0: len(candidates),
+            1: sproto.encode_object_array(look_blobs),
+            2: sproto.encode_integer_array(rank_pos),
         })
-        log.info("char %s matched vs %s (score %d)", row["name"],
-                 s.pvp_battle["opp_name"], opp_score)
+        log.info("char %s got %d rank-pvp opponent candidates",
+                 row["name"], len(candidates))
+
+    async def h_select_pk_character(self, s: Session, msg) -> None:
+        """select_pk_character {characterId} — start the ladder fight.
+
+        The client Fight button (wait box 135) sends the chosen picker card's
+        id; the server opens the battle against that opponent and pushes the
+        EMPTY rank_pvp_start(547) which triggers SceneManager.StartGame.
+        """
+        import random as _random
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        target = self._int(msg.body.get(0)) if msg.body.get(0) else 0
+        battle = getattr(s, "pvp_battle", None)
+        if battle is None:
+            cand = None
+            for c in getattr(s, "pvp_candidates", []) or []:
+                if c["char_id"] == target:
+                    cand = c
+                    break
+            if cand is None:
+                r = db.get_character(target) if target > 0 else None
+                cand = {
+                    "char_id": target,
+                    "name": r["name"] if r else "Rival%d" %
+                    _random.randrange(1000, 9999),
+                    "score": db.get_progress(target, "pvp_score")
+                    if r else max(800, self._pvp_score(char_id)
+                                  + _random.randint(-100, 100)),
+                    "hp": db.get_hp(target)[0] if r else
+                    100 + _random.randint(0, 50),
+                    "attack": 8 + _random.randint(0, 10),
+                }
+                if cand["hp"] is None:
+                    cand["hp"] = 100 + _random.randint(0, 50)
+            battle = {
+                "opp_name": cand["name"],
+                "opp_score": cand["score"],
+                "opp_hp": cand["hp"],
+                "opp_max_hp": cand["hp"],
+                "opp_attack": cand["attack"],
+                "my_hp": db.get_hp(char_id)[0] or economy.PLAYER_BASE_HP,
+            }
+            s.pvp_battle = battle
+        s.push(P.RANK_PVP_START, {})
+        log.info("char %s started ladder fight vs %s (score %d)",
+                 row["name"], battle["opp_name"], battle["opp_score"])
 
     async def h_rank_pvp_player_attack(self, s: Session, msg) -> None:
         """rank_pvp_player_attack {damage(0)} — resolve the ladder fight."""
@@ -420,12 +513,19 @@ class PvpHandlersMixin:
         win = battle["opp_hp"] <= 0
         delta = economy.RANK_PVP["win_score"] if win \
             else economy.RANK_PVP["lose_score"]
+        prev_rank = db.pvp_rank(char_id)
         new_score = max(0, self._pvp_score(char_id) + delta)
         db.set_progress(char_id, "pvp_score", new_score)
         wins = db.get_progress(char_id, "pvp_wins") + (1 if win else 0)
         db.set_progress(char_id, "pvp_wins", wins)
         db.set_progress(char_id, "pvp_battles",
                         db.get_progress(char_id, "pvp_battles") + 1)
+        self._pvp_mark_day_battle(char_id)
+        new_rank = db.pvp_rank(char_id)
+        best = db.get_progress(char_id, "pvp_best_rank") or new_rank
+        if 0 < new_rank < best:
+            best = new_rank
+        db.set_progress(char_id, "pvp_best_rank", best)
         if win:
             db.add_currency(char_id, economy.CURRENCY_GOLD,
                             economy.RANK_PVP["win_gold"])
@@ -441,13 +541,21 @@ class PvpHandlersMixin:
             1: battle["opp_name"],
             2: new_score,
         }))
-        s.push(P.TIANTTI_RESULT, {0: 1 if win else 0,
-                                  1: new_score,
-                                  2: delta})
+        # tiantti_result (551): {win, items, preRankPos, rankPos2, bestRankPos}
+        items = [(1001, economy.RANK_PVP["win_gold"]),
+                 (1003, economy.RANK_PVP["win_diamond"])] if win else []
+        s.push(P.TIANTTI_RESULT, {
+            0: 1 if win else 0,
+            1: sproto.encode_object_array(
+                [P.encode_reward_item(i, c) for i, c in items]),
+            2: prev_rank,
+            3: new_rank,
+            4: best,
+        })
         self._bump_daily_active(char_id, 7)      # DAILY_ACTIVE_TYPE.RANK_PVP
         s.pvp_battle = None
-        log.info("char %s %s pvp (score %d)", row["name"],
-                 "won" if win else "lost", new_score)
+        log.info("char %s %s pvp (score %d, rank %d->%d)", row["name"],
+                 "won" if win else "lost", new_score, prev_rank, new_rank)
 
     async def h_rank_pvp_other_player_die(self, s: Session, msg) -> None:
         """rank_pvp_other_player_die: opponent killed -> force win resolution."""
@@ -457,15 +565,34 @@ class PvpHandlersMixin:
         await self.h_rank_pvp_player_attack(s, msg)
 
     async def h_request_rank_pvp_data(self, s: Session, msg) -> None:
-        """syn_rank_pvp_data {score(0), wins(1), battles(2)}."""
+        """request_rank_pvp_data -> push syn_rank_pvp_data (541).
+
+        The client sends this during the login info burst and refreshes the
+        RankPVP UI from the 541 push (registered via AddHandler), not from a
+        session reply. Fields: combValue(0), times(1), rankPos(2),
+        bestRankPos(3), rewards(4), preRankPos(5), winCount(6),
+        winRewards(7).
+        """
+        db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        s.respond(msg, {0: self._pvp_score(char_id),
-                        1: self.server.db.get_progress(char_id, "pvp_wins"),
-                        2: self.server.db.get_progress(char_id, "pvp_battles")})
+        power, _ = W.compute_power(
+            row["level"], db.list_equipped_quality(char_id),
+            profession=row["profession"],
+            attrs=db.list_item_attrs(char_id),
+            refine=db.get_refine_levels(char_id))
+        s.push(P.SYN_RANK_PVP_DATA, {
+            0: int(power or 0),
+            1: self._pvp_times_left(char_id),
+            2: db.pvp_rank(char_id),
+            3: db.get_progress(char_id, "pvp_best_rank") or 0,
+            4: 0,                     # unclaimed win-count rewards
+            5: db.get_progress(char_id, "pvp_prev_rank") or 0,
+            6: db.get_progress(char_id, "pvp_wins"),
+            7: db.get_progress(char_id, "pvp_reward_claimed"),
+        })
 
     async def h_request_rank_pvp_history(self, s: Session, msg) -> None:
         row = self._require_char(s)

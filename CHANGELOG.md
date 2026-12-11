@@ -6,6 +6,35 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Rank-PvP ladder wire rework (M17)
+
+- **`request_random_rank_pvp_opponent(133)`** is now a fire-and-forget push
+  trigger: it PUSHES `ret_request_random_rank_pvp_opponent(542)` =
+  `{opponentNum, characters: List<character_look>, rankPos: List<int>}` (the
+  "Change Person" picker cards, `RankPVPUIRootLogic.ResetOtherPlayer`).
+  Opponents are the closest real ladder peers by score, padded with synthetic
+  fillers to 3. New `world.encode_character_look` builds thin picker cards
+  (general/attribute/attribute_other/visual + zero-length map streams).
+- **`select_pk_character(135) is handled** — the Fight button (wait box 135)
+  picks a served card; the server opens the battle and pushes the EMPTY
+  `rank_pvp_start(547)` (its handler only calls `SceneManager.StartGame`).
+- **`syn_rank_pvp_data(541)`** pushed from `request_rank_pvp_data(210)`
+  with the real 8-field schema `{combValue, times, rankPos, bestRankPos,
+  rewards, preRankPos, winCount, winRewards}`. `times` = max_times (10) −
+  battles today (new `pvp_day`/`pvp_day_battles` progress keys); `combValue`
+  = computed combat power.
+- **`tiantti_result(551)`** now rides `{win(b), items(oa),
+  rankPos1, rankPos2, bestRankPos}`; `items` = `encode_reward_item` rows.
+  Ladder positions come from new `db.pvp_rank` (count-above), and
+  `pvp_best_rank`/`pvp_prev_rank` persist per battle.
+- **`tianti_req_win_count_rewards(157)`** ack spec is now its own
+  `{0:"i",1:"i"}` (the client registers no response class for it — it was
+  being mis-decoded through the tiantti_result alias).
+- `RANK_PVP_START` response spec is `{}` (empty client request class).
+- **Tests**: `test_rank_pvp_ladder_flow` rewritten to drive 133 → ret 542 →
+  135 → rank_pvp_start → attack → tiantti_result → 210 → syn_rank_pvp_data.
+- Full suite 187 passed; `tools/check_protocol_specs.py` 0 issues.
+
 ## 2026-12-10 — Mission dialogs / surveys (`update_misison_parm`/`update_misison_complete`, 178/182)
 
 - **Handlers** `h_update_misison_parm` + `h_update_misison_complete` in

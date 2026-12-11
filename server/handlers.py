@@ -195,6 +195,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # rank pvp ladder
             P.REQUEST_RANDOM_RANK_PVP_OPPONENT:
                 self.h_request_random_rank_pvp_opponent,
+            P.SELECT_PK_CHARACTER: self.h_select_pk_character,
             P.RANK_PVP_PLAYER_ATTACK: self.h_rank_pvp_player_attack,
             P.RANK_PVP_OTHER_PLAYER_DIE: self.h_rank_pvp_other_player_die,
             P.REQUEST_TOP_RANK_PVP_LIST: self.h_request_top_rank_pvp_list,

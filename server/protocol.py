@@ -1186,13 +1186,22 @@ RESPONSE_SPECS = {
     UPDATE_COPYSCENE_INFO: {0: "i", 1: "i"},
     NEXT_WAVE: {0: "i"},
     COUNT_DOWN: {0: "i"},
-    RET_REQUEST_RANDOM_RANK_PVP_OPPONENT: {0: "s", 1: "i", 2: "i"},
+    # ret_request_random_rank_pvp_opponent (542): {opponentNum(0),
+    # characters(1)=List<character_look>, rankPos(2)=List<int>}
+    RET_REQUEST_RANDOM_RANK_PVP_OPPONENT: {0: "i", 1: "oa", 2: "ia"},
     RET_REQUEST_TOP_RANK_PVP_LIST: {0: "oa"},
     RET_TOP_RANK_LIST: {0: "oa", 1: "i"},   # sort_items, sortType
-    SYN_RANK_PVP_DATA: {0: "i", 1: "i", 2: "i"},
-    RANK_PVP_START: {0: "s", 1: "i", 2: "i"},
+    # syn_rank_pvp_data (541): {combValue,times,rankPos,bestRankPos,rewards,
+    # preRankPos,winCount,winRewards} — push decoded via that request class
+    SYN_RANK_PVP_DATA: {0: "i", 1: "i", 2: "i", 3: "i", 4: "i",
+                        5: "i", 6: "i", 7: "i"},
+    RANK_PVP_START: {},                     # empty request (scene trigger)
     RANK_PVP_REWARD: {0: "i", 1: "i"},
-    TIANTTI_RESULT: {0: "i", 1: "i", 2: "i"},
+    # tiantti_result (551): {win(0) b, items(1) oa, rankPos1(2), rankPos2(3),
+    # bestRankPos(4)} — the client shows the win/fail UI from these
+    TIANTTI_RESULT: {0: "b", 1: "oa", 2: "i", 3: "i", 4: "i"},
+    # tianti_req_win_count_rewards (157) ack: {state(0), gold(1)}
+    TIANTI_REQ_WIN_COUNT_REWARDS: {0: "i", 1: "i"},
     RET_REQUEST_TOWER_COPY_INFO: {0: "i", 1: "i"},
     RET_GRANT_TOWER_REWARD: {0: "i", 1: "i"},
     RET_TOWER_RESET: {0: "i"},
@@ -1288,7 +1297,9 @@ RESPONSE_ALIASES = {
     REQUEST_RANDOM_RANK_PVP_OPPONENT: RET_REQUEST_RANDOM_RANK_PVP_OPPONENT,
     REQUEST_TOP_RANK_PVP_LIST: RET_REQUEST_TOP_RANK_PVP_LIST,
     REQUEST_TOP_RANK_LIST: RET_TOP_RANK_LIST,
-    TIANTI_REQ_WIN_COUNT_REWARDS: TIANTTI_RESULT,
+    # tianti_req_win_count_rewards has NO response class in the v235 client
+    # (SetRequest only); its ack decodes via its own spec below, not the
+    # tiantti_result battle-result shape.
     REQUEST_TOWER_COPY_INFO: RET_REQUEST_TOWER_COPY_INFO,
     ENTER_TOWER_COPY_INFO: RET_REQUEST_TOWER_COPY_INFO,
     GRANT_TOWER_REWARD: RET_GRANT_TOWER_REWARD,
