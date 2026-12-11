@@ -52,9 +52,11 @@ async def test_friend_apply_approve_flow(server):
     assert push is not None
     fr = _friend(push.body[0])
     assert fr[1] == b_id and fr[2] == "ApplyB" and fr[8] == 3
-    # the friendship is recorded both ways
+    # the friendship is recorded both ways: A's view confirmed, B's PENDING
     assert {f["friend_id"] for f in srv.db.list_friends(a_id)} == {b_id}
     assert {f["friend_id"] for f in srv.db.list_friends(b_id)} == {a_id}
+    assert srv.db.list_friends(a_id)[0]["status"] == 1
+    assert srv.db.list_friends(b_id)[0]["status"] == 0
 
     # B receives the apply notice with friendType 2 (lands in the apply dic)
     push = await b.next_push(P.NOTICE_ADD_FRIEND, timeout=1.5)
@@ -62,12 +64,21 @@ async def test_friend_apply_approve_flow(server):
     nf = _friend(push.body[0])
     assert nf[1] == a_id and nf[2] == "ApplyA" and nf[8] == 2
 
+    # B's OWN friend-list refresh still shows A as a PENDING apply (type 2),
+    # so the refresh cannot wipe the apply dic / sneak A in as confirmed
+    await b.send_request(P.REQUEST_UPDATE_FRIEND_USEINFO, {0: 0, 1: 0})
+    push = await b.next_push(P.RET_REQUEST_UPDATE_FRIEND_USEINFO, timeout=1.5)
+    assert push is not None and push.body[1] == 0
+    entries = decode_object_array(push.body[0])
+    assert len(entries) == 1 and _friend(entries[0])[8] == 2
+
     # B approves -> confirmed friend entries are pushed to both sides
     await b.send_request(P.APPROVE_RESVERVE_FRIEND, {0: a_id, 1: 1})
     push_b = await b.next_push(P.SYN_FRIEND_INFO, timeout=1.5)
     assert push_b is not None and _friend(push_b.body[0])[8] == 3
     push_a = await a.next_push(P.SYN_FRIEND_INFO, timeout=1.5)
     assert push_a is not None and _friend(push_a.body[0])[8] == 3
+    assert srv.db.list_friends(b_id)[0]["status"] == 1
 
     # re-approving stays idempotent (friendship persists; await the push so
     # the handler has committed before we read the DB)

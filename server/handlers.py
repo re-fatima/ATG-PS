@@ -3524,8 +3524,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                    {0: self._friend_entry_from_row(target, 6,
                                                    time_info=when)})
             return
-        db.add_friend(row["id"], target["id"])
-        db.add_friend(target["id"], row["id"])
+        db.add_friend(row["id"], target["id"], status=1)   # requester's view: confirmed
+        db.add_friend(target["id"], row["id"], status=0)  # target's view: pending
         # The client has no SetResponse for add_friend: the "reply" is a
         # ret_add_friend PUSH (533) to the requester (NetReceiver routes it).
         s.push(P.RET_ADD_FRIEND, {0: self._friend_entry_from_row(target, 3)})
@@ -3572,8 +3572,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if requester is None or requester["id"] == row["id"]:
             return
         if agree:
-            db.add_friend(row["id"], requester["id"])
-            db.add_friend(requester["id"], row["id"])
+            db.add_friend(row["id"], requester["id"], status=1)
+            db.add_friend(requester["id"], row["id"], status=1)
             self._push_to_char(row["id"], P.SYN_FRIEND_INFO,
                                {0: self._friend_entry_from_row(requester, 3)})
             self._push_to_char(requester["id"], P.SYN_FRIEND_INFO,
@@ -3601,9 +3601,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 for e in db.list_enemies(row["id"])]
         else:
             # field 0 (characterId) is the requester's OWN id (TeamInvite) or
-            # 0 (Social tab) — never a friend filter. Return the full list.
+            # 0 (Social tab) — never a friend filter. Return the full list;
+            # pending applies (status 0) are friendType 2 so FilterFriend drops
+            # them into the client's ApplyFriendDic instead of the friend list.
             entries = [self._friend_entry_from_row(
-                db.get_character(f["friend_id"]), 3)
+                db.get_character(f["friend_id"]), 3 if f["status"] else 2)
                 for f in db.list_friends(row["id"])]
             entries = [e for e in entries if e is not None]
         # Pushed (no client SetResponse on 126); ret_request_update_friend_
@@ -3672,14 +3674,19 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         row = self._require_char(s)
         if row is None:
             return
-        # The client's syn_friend_info handler adds ONE friend per push, so
-        # send one friend_info object per message (empty pushes are fine and
-        # simply no-op client-side — HasFriend is false).
+        # The client's syn_friend_info handler (UpdateFriendInfo) adds ONE friend per
+        # push straight into the friend dic, so ONLY confirmed friends go over
+        # 538. Pending applies (status 0) ride notice_add_friend (536) instead,
+        # whose handler (AddApplyFriend) drops them into the apply dic.
         for f in db.list_friends(row["id"]):
             fr = db.get_character(f["friend_id"])
             if fr is None:
                 continue
-            s.push(P.SYN_FRIEND_INFO, {0: self._friend_entry_from_row(fr, 3)})
+            if f["status"]:
+                s.push(P.SYN_FRIEND_INFO, {0: self._friend_entry_from_row(fr, 3)})
+            else:
+                s.push(P.NOTICE_ADD_FRIEND,
+                       {0: self._friend_entry_from_row(fr, 2)})
 
     # ------------------------------------------------------------------
     # mail

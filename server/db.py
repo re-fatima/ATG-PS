@@ -194,6 +194,7 @@ CREATE TABLE IF NOT EXISTS guild_star (
 CREATE TABLE IF NOT EXISTS friends (
     char_id     INTEGER NOT NULL REFERENCES characters(id),
     friend_id   INTEGER NOT NULL REFERENCES characters(id),
+    status      INTEGER NOT NULL DEFAULT 1,  -- 1 confirmed, 0 pending apply
     UNIQUE(char_id, friend_id)
 );
 CREATE TABLE IF NOT EXISTS enemies (
@@ -355,6 +356,12 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN contribute INTEGER"
                 " NOT NULL DEFAULT 0")
+        fcols = {r["name"] for r in self._conn.execute(
+            "PRAGMA table_info(friends)")}
+        if "status" not in fcols:
+            self._conn.execute(
+                "ALTER TABLE friends ADD COLUMN status INTEGER"
+                " NOT NULL DEFAULT 1")
         gcols = {r["name"] for r in self._conn.execute(
             "PRAGMA table_info(guilds)")}
         if "exp" not in gcols:
@@ -1466,14 +1473,21 @@ class Database:
     # -- friends ------------------------------------------------------------
     def list_friends(self, char_id: int):
         return self._conn.execute(
-            "SELECT friend_id FROM friends WHERE char_id = ? ORDER BY friend_id",
+            "SELECT * FROM friends WHERE char_id = ? ORDER BY friend_id",
             (char_id,),
         ).fetchall()
 
-    def add_friend(self, char_id: int, friend_id: int) -> None:
+    def add_friend(self, char_id: int, friend_id: int,
+                   status: int = 1) -> None:
+        # Upsert so the status is never downgraded: a confirmed direction
+        # (status 1) stays confirmed, while a pending one is raised to
+        # confirmed when either party adds/approves the other.
         self._conn.execute(
-            "INSERT OR IGNORE INTO friends (char_id, friend_id) VALUES (?, ?)",
-            (char_id, friend_id),
+            "INSERT INTO friends (char_id, friend_id, status)"
+            " VALUES (?, ?, ?)"
+            " ON CONFLICT(char_id, friend_id)"
+            " DO UPDATE SET status = MAX(status, excluded.status)",
+            (char_id, friend_id, status),
         )
         self._conn.commit()
 
