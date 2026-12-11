@@ -176,6 +176,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.MOUNT_UNEQUIP: self.h_mount_unequip,
             P.USE_MOUNT: self.h_use_mount,
             P.UNUSE_MOUNT: self.h_unuse_mount,
+            P.MOUNT_USE_COLOR: self.h_mount_use_color,
+            P.CHANGE_MOUNT_STATE: self.h_change_mount_state,
             P.BUY_CAR_SHOP: self.h_buy_car_shop,
             # copy scenes / dungeons
             P.ENTER_COPY_SCENE: self.h_enter_copy_scene,
@@ -4112,25 +4114,62 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     # mounts / cars
     # ------------------------------------------------------------------
+    def _mount_color_state(self, row) -> tuple:
+        """({color_id: 0/1}, select) for the owned car's full color list
+        (MountData.ColorStr). The default color is always owned."""
+        row = dict(row)
+        car_id = row.get("car_id")
+        if not car_id:
+            return {}, ""
+        entry = (self.server.db.get_car_colors(row["id"]) or {}).get(
+            str(car_id)) or {}
+        owned = set(entry.get("owned") or [])
+        select = entry.get("select") or ""
+        md = economy.mount_data(car_id) or {}
+        if not select:
+            select = str(md.get("DefaultColorId") or "")
+        if select and not owned:
+            owned.add(select)
+        colors = {cid: (1 if cid in owned else 0)
+                  for cid in economy.mount_color_ids(car_id)}
+        return colors, select
+
+    def _mount_blobs(self, row) -> list:
+        """One encoded SprotoType.mount per owned car (state 2 = riding)."""
+        row = dict(row)
+        car_id = row.get("car_id")
+        if not car_id:
+            return []
+        colors, select = self._mount_color_state(row)
+        state = 2 if row.get("using_car") == car_id else 1
+        return [P.encode_mount(car_id, state, colors, select)]
+
     async def h_request_mount_info(self, s: Session, msg) -> None:
-        db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
-        entries = [P.encode_mount_info(r["car_id"], True, bool(r["using_car"]))
-                   for r in db.list_cars(row["id"])]
-        s.respond(msg, {0: sproto.encode_object_array(entries)})
+        # the snapshot may predate the car; re-read so car_id/using_car are live
+        row = self.server.db.get_character(row["id"]) or row
+        # the car UI waits on a ret_mount_info(630) PUSH, never a reply
+        s.push(P.RET_MOUNT_INFO, {
+            0: sproto.encode_object_array(self._mount_blobs(row))})
 
     async def h_mount_equip(self, s: Session, msg) -> None:
-        db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        # mount ID arrives as a string (SprotoType.mount_equip)
-        db.set_using_car(row["id"], self._int(msg.body.get(0)))
-        s.respond(msg, {0: 0})
+        mount_id = self._int(msg.body.get(0))
+        self.server.db.set_using_car(row["id"], mount_id)
+        wp = s.world_player
+        if wp is not None:
+            self.server.world.broadcast(wp.map_id, P.AOI_ADD,
+                                        {0: W.encode_aoi_add(wp)})
+        # the equip wait box closes on ret_mount_equip(631) PUSH
+        fresh = self.server.db.get_character(row["id"]) or row
+        s.push(P.RET_MOUNT_EQUIP, {
+            0: sproto.encode_object_array(self._mount_blobs(fresh)),
+            1: str(mount_id if mount_id is not None else "")})
 
     async def h_mount_unequip(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -4138,6 +4177,53 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         s.respond(msg, {0: 0})
+
+    async def h_mount_use_color(self, s: Session, msg) -> None:
+        """mount_use_color {mountId, colorId}: buy an unowned color (charged
+        ColorData.PriceType/PriceCost) and select it; push ret_mount_use_color."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        row = db.get_character(row["id"]) or row   # live car_id/using_car
+        mount_id = msg.body.get(0)
+        color_id = msg.body.get(1)
+        if not mount_id or not color_id or str(dict(row).get("car_id")) != str(mount_id):
+            return
+        if str(color_id) not in economy.mount_color_ids(mount_id):
+            return
+        state_map = db.get_car_colors(row["id"])
+        entry = state_map.get(str(mount_id)) or {}
+        owned = set(entry.get("owned") or [])
+        if str(color_id) not in owned:
+            cost = economy.color_data(color_id) or {}
+            price_type = int(cost.get("PriceType") or 0)
+            price = int(cost.get("PriceCost") or 0)
+            currency = economy.CURRENCY_BY_PRICE_TYPE.get(
+                price_type, economy.CURRENCY_CASH)
+            if db.get_currency(row["id"], currency) < price:
+                return
+            db.add_currency(row["id"], currency, -price)
+            owned.add(str(color_id))
+            self._refresh_attr_push(s, row["id"])
+        state_map[str(mount_id)] = {"owned": sorted(owned), "select": str(color_id)}
+        db.set_car_colors(row["id"], state_map)
+        fresh = db.get_character(row["id"]) or row
+        s.push(P.RET_MOUNT_USE_COLOR, {
+            0: sproto.encode_object_array(self._mount_blobs(fresh)),
+            1: str(mount_id), 2: str(color_id)})
+
+    async def h_change_mount_state(self, s: Session, msg) -> None:
+        """change_mount_state {ID}: the car UI's state-3 re-equip path is
+        fire-and-forget; persist the mount as the current ride."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        self.server.db.set_using_car(row["id"], self._int(msg.body.get(0)))
+        wp = s.world_player
+        if wp is not None:
+            self.server.world.broadcast(wp.map_id, P.AOI_ADD,
+                                        {0: W.encode_aoi_add(wp)})
 
     async def h_use_mount(self, s: Session, msg) -> None:
         db = self.server.db

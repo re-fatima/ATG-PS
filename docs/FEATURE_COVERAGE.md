@@ -56,6 +56,21 @@ not implemented / no evidence.
 | Fashion equip/unequip | ✔ server | `equip_fashion_item`/`unequip_fashion_item` |
 | **Consign / auction house** | ✔ server | 186–190 + ret pushes 593–597; CASH commission listing, DIAMOND * stack buying, filters + paging (10/page), expiry auto-cancel, offline proceeds; `consign` table |
 
+## Mounts & vehicles
+
+The car UI (`PlayerCarRootLogic`) never receives a session reply on
+`request_mount_info`/`mount_equip`/`mount_use_color` — it opens a WaitBox keyed
+by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
+`mount`/`color` objects match the decompiled `SprotoType.mount`/`color`.
+
+| System | Status | Notes |
+|--------|--------|-------|
+| Car shop | ✔ server | `buy_car_shop(323)` on shop type 9; grants `car_id` (voucher 901 → CarData 1001) |
+| Car list | ✔ server | `request_mount_info(235)` → `ret_mount_info(630)` PUSH: full `mount{ID,state,colors,select}` per owned car (state 2 while riding), driven by live `characters.car_id/using_car` |
+| Equip mount | ✔ server | `mount_equip(236)` sets `using_car` + world-model refresh → `ret_mount_equip(631)` PUSH; `change_mount_state(267)` (car-UI state-3 path) persists the same |
+| Ride / get off | ✔ server | `use_mount(238)`/`unuse_mount(239)` |
+| **Color buy / select** | ✔ server | `mount_use_color(241)` → `ret_mount_use_color(632)` PUSH `{mount_info, mountId, colorId}`. Buying an unowned color charges `ColorData.PriceType/PriceCost` (currency by type); selecting an owned color is free. Owned-color + select persist per car in `characters.car_colors`; the `MountData.DefaultColorId` is always owned |
+
 ## Equipment systems
 
 | System | Status | Notes |

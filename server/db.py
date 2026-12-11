@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS characters (
     contribute  INTEGER NOT NULL DEFAULT 0,       -- guild contribution (ItemData 1004)
     pk_mode     INTEGER NOT NULL DEFAULT 0,       -- 0 peace, 1 all, 2 guild, 3 team
     potion_index INTEGER NOT NULL DEFAULT 0,    -- selected quick-use potion (change_potion 185)
+    car_colors  TEXT NOT NULL DEFAULT '{}',     -- mount colors: {"<mountId>":{"owned":[..],"select":..}}
     -- map 1 is the client's LoadingScene placeholder; the real main city is 11
     map_id      TEXT NOT NULL DEFAULT '11',
     pos_x       INTEGER NOT NULL DEFAULT 0,
@@ -366,6 +367,10 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN potion_index INTEGER"
                 " NOT NULL DEFAULT 0")
+        if "car_colors" not in cols:
+            self._conn.execute(
+                "ALTER TABLE characters ADD COLUMN car_colors TEXT"
+                " NOT NULL DEFAULT '{}'")
         fcols = {r["name"] for r in self._conn.execute(
             "PRAGMA table_info(friends)")}
         if "status" not in fcols:
@@ -1759,6 +1764,27 @@ class Database:
         self._conn.execute(
             "UPDATE characters SET car_id = ?, using_car = ? WHERE id = ?",
             (car_id, car_id if car_id is not None else 0, char_id))
+        self._conn.commit()
+
+    # -- mount colors ---------------------------------------------------
+    def get_car_colors(self, char_id: int) -> dict:
+        """Per-mount color state:
+        {mount_id(str): {"owned": [color_id, ...], "select": color_id}}."""
+        row = self._conn.execute(
+            "SELECT car_colors FROM characters WHERE id = ?", (char_id,)
+        ).fetchone()
+        if not row or not row["car_colors"]:
+            return {}
+        try:
+            data = json.loads(row["car_colors"])
+        except (ValueError, TypeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def set_car_colors(self, char_id: int, state: dict) -> None:
+        self._conn.execute(
+            "UPDATE characters SET car_colors = ? WHERE id = ?",
+            (json.dumps(state), char_id))
         self._conn.commit()
 
     def close(self) -> None:

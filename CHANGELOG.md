@@ -6,6 +6,55 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## Milestone 15 — Mount customization
+
+### 2026-12-10 — Car list / equip / color buy against the real client
+
+- **Car UI is a wait-box + ret-PUSH flow.** `PlayerCarRootLogic` opens a
+  `WaitResponseUIRootLogic` box keyed by the request tag and closes it on the
+  matching `ret_*` PUSH; it never receives a session reply. So
+  `request_mount_info(235)`, `mount_equip(236)` and `mount_use_color(241)`
+  now **push** `ret_mount_info(630)` / `ret_mount_equip(631)` /
+  `ret_mount_use_color(632)` instead of `s.respond`. `change_mount_state(267)`
+  (the car UI's state-3 re-equip) is fire-and-forget and persists `using_car`.
+  Tags verified against `analysis/Protocol.cs`
+  (`SetProtocol<mount_use_color>(241)` etc.).
+- **Full `mount` object.** `encode_mount(car_id, state, colors, select)`
+  emits `SprotoType.mount` = `{ID(0) s, state(1) i, colors(2) map<string,
+  color>, select(3) s}` with state 0 unowned / 1 owned / 2 riding and
+  `color` = `{ID(0) s, state(1) i}`; both maps use the total-prefixed
+  object-array stream the client's `read_map` consumes. The old
+  three-integer `encode_mount_info` shape is removed.
+- **`MountData` / `ColorData` tables** added to the `GAME_TABLES`
+  extraction whitelist (`tools/extract_data_tables.py`); re-extracted
+  `game_tables.json` (28 cars, 28 colors). `economy.mount_data` /
+  `economy.mount_color_ids` (ColorStr split) / `economy.color_data` +
+  `CURRENCY_BY_PRICE_TYPE` map the color price to a real currency.
+- **Persistence.** New `characters.car_colors` TEXT column (schema +
+  ALTER migration) holding `{"<car_id>": {"owned": [...], "select": "..."}}`
+  via `db.get_car_colors` / `db.set_car_colors`. `MountData.DefaultColorId`
+  is always owned; buying an unowned color charges
+  `ColorData.PriceType/PriceCost` and pushes `632` with the bought color
+  owned + selected. Handlers re-read the character row because `_require_char`
+  returns the pick-time snapshot without `car_id`.
+- **Tests**: `tests/test_mount_color.py` (6 e2e tests: 630 push shape,
+  buy+select balance math, insufficient-funds no-op, not-owned/unknown color,
+  equip 631 + persistence, change_mount_state persistence); updated
+  `test_buy_car_and_use_mount` to the new push + mount shape. Suite:
+  **179 passed, 9 skipped**; spec audit 0 issues.
+
+## Milestone 14 — Team / multi-copy
+
+### 2026-12-10 — Team lifecycle vs the real client
+
+- Team create / invite / apply / accept / deny / kick / leave / quit, team
+  search, goal reconfig, matched-party state pushes and the copy-entry
+  confirm handshake, all wired in `server/handlers_team.py` and covered by
+  `tests/test_team.py`. Random/pvp matchmaking (`req_random_match`,
+  `sync_random_team_state`) remains stubbed.
+- Friends + enemy list (apply/approve/refuse/delete, search, random,
+  useinfo) covered by `tests/test_friends.py`.
+
 ## Milestone 13 — Consign / auction house
 
 ### 2026-12-10 — Full trade house against the real client

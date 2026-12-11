@@ -52,6 +52,11 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                # the retrieve (找回) ShowRewardID/DropID keys resolve to a
                # concrete ShowRewardData id only through AdaptData[level].
                "AdaptData",
+               # mount customization (mount_use_color 241/632): the car UI's
+               # color list + per-color price (PriceType/PriceCost) come from
+               # ColorData; the car's unlocked colors + default come from
+               # MountData.ColorStr / DefaultColorId.
+               "ColorData", "MountData",
                "Localization")
 
 

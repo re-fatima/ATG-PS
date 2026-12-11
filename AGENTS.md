@@ -3,6 +3,37 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, mount customization session)
+
+- **Mount colors / car UI rewired (M15).** The car UI (`PlayerCarRootLogic`)
+  treats `request_mount_info(235)`, `mount_equip(236)` and
+  `mount_use_color(241)` as **wait-box + ret-PUSH** flows — it NEVER waits on a
+  session reply. Tag keys (from `analysis/Protocol.cs`): 235/236/241 + ret
+  pushes `ret_mount_info(630)`, `ret_mount_equip(631)` (body `{mount_info,
+  ID}`), `ret_mount_use_color(632)` (body `{mount_info, mountId, colorId}`);
+  `change_mount_state(267)` (body `{ID}`) is fire-and-forget. So
+  `h_request_mount_info`/`h_mount_equip`/`h_mount_use_color` push instead of
+  respond; the wait box closes on the push (`WaitResponseUIRootLogic`).
+- **`mount` object matches `SprotoType.mount`**: `{ID(0) s, state(1) i,
+  colors(2) map<string,color>, select(3) s}`, where state 0 unowned /
+  1 owned / 2 riding; `color` = `{ID(0) s, state(1) i}`. The colors map and
+  the mount_info map use the total-prefixed object-array stream the client's
+  `read_map` consumes. `encode_mount`/`encode_color` in `server/protocol.py`.
+- **Persistence**: new `characters.car_colors` TEXT column
+  (`{"<car_id>": {"owned": [...], "select": "..."}}`); `db.get_car_colors`/
+  `set_car_colors`. `MountData.DefaultColorId` is always owned. Buying an
+  unowned color charges `ColorData.PriceType/PriceCost`:
+  `CURRENCY_BY_PRICE_TYPE` = {1: INGOT (db gold2), 2: DIAMOND (db diamond)}
+  — verify with the table, some types map to cash. Handler must re-read the
+  character row (`db.get_character`) because `_require_char` returns the
+  cached pick-time snapshot without `car_id`.
+- MountData (28 cars, ColorStr `#`-list, DefColor, PriceType/Price), ColorData
+  (28 rows, PriceType 1=CASH, costs 499/1299/4999/9999) added to the
+  `GAME_TABLES` whitelist in `tools/extract_data_tables.py`; helpers
+  `economy.mount_data`/`mount_color_ids`/`color_data`, `CURRENCY_BY_PRICE_TYPE`.
+  `request_mount_info` now serves the live `car_id`/`using_car` (the old
+  `encode_mount_info` three-int shape is GONE).
+
 ## Latest changes (2026-12-10, PvP / rank continuation session)
 
 - **In-world PvP (tag 128 `local_character_attack`) DONE & committed**

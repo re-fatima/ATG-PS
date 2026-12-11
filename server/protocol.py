@@ -220,7 +220,11 @@ MOUNT_EQUIP = 236
 MOUNT_UNEQUIP = 237
 USE_MOUNT = 238
 UNUSE_MOUNT = 239
+MOUNT_USE_COLOR = 241       # buy / switch a mount color (PriceType charged)
+CHANGE_MOUNT_STATE = 267    # equip a mount from the car UI (fire-and-forget)
 RET_MOUNT_INFO = 630
+RET_MOUNT_EQUIP = 631
+RET_MOUNT_USE_COLOR = 632
 BUY_CAR_SHOP = 323
 RET_BUY_CAR_SHOP = 691
 
@@ -576,7 +580,11 @@ TAG_NAMES = {
     MOUNT_UNEQUIP: "mount_unequip",
     USE_MOUNT: "use_mount",
     UNUSE_MOUNT: "unuse_mount",
+    MOUNT_USE_COLOR: "mount_use_color",
+    CHANGE_MOUNT_STATE: "change_mount_state",
     RET_MOUNT_INFO: "ret_mount_info",
+    RET_MOUNT_EQUIP: "ret_mount_equip",
+    RET_MOUNT_USE_COLOR: "ret_mount_use_color",
     BUY_CAR_SHOP: "buy_car_shop",
     RET_BUY_CAR_SHOP: "ret_buy_car_shop",
     ENTER_NEW_MAP: "enter_new_map",
@@ -990,6 +998,8 @@ REQUEST_SPECS = {
     MOUNT_EQUIP: {0: "s"},         # mount ID (string)
     MOUNT_UNEQUIP: {0: "s"},       # mount ID (string)
     USE_MOUNT: {},                 # no fields: ride the equipped mount
+    MOUNT_USE_COLOR: {0: "s", 1: "s"},   # mount ID, color ID (strings)
+    CHANGE_MOUNT_STATE: {0: "s"},        # mount ID (string)
     UNUSE_MOUNT: {},
     BUY_CAR_SHOP: {0: "s"},        # mountId (string)
     # copy scenes / dungeons (provisional)
@@ -1156,7 +1166,9 @@ RESPONSE_SPECS = {
     # today is a BOOLEAN, and the 30-day body carries replenish/sys fields).
     RET_SIGN_WEEK: {0: "i", 1: "b"},
     RET_SIGN_30_DAY: {0: "i", 1: "i", 2: "i", 3: "b", 4: "b", 5: "i", 6: "s"},
-    RET_MOUNT_INFO: {0: "oa"},
+    RET_MOUNT_INFO: {0: "oa"},        # mount_info: map<string, mount>
+    RET_MOUNT_EQUIP: {0: "oa", 1: "s"},   # mount_info, ID
+    RET_MOUNT_USE_COLOR: {0: "oa", 1: "s", 2: "s"},  # mount_info, mountId, colorId
     RET_BUY_CAR_SHOP: {0: "i"},
     ENTER_COPY_SCENE: {0: "i"},
     COPY_SCENE_RESULT: {0: "i", 1: "i", 2: "i"},
@@ -1960,9 +1972,22 @@ def encode_donate_record(donate_id: str, left: int) -> bytes:
     return _enc.encode_object({0: donate_id, 1: left})
 
 
-def encode_mount_info(car_id: int, equipped: bool = False,
-                      in_use: bool = False) -> bytes:
-    """ret_mount_info element: {car_id(0), equipped(1), in_use(2)}."""
+def encode_color(color_id, state: int) -> bytes:
+    """color object: {ID(0) string, state(1) int} — owned colors state=1."""
+    return _enc.encode_object({0: str(color_id), 1: int(state)})
+
+
+def encode_mount(car_id, state: int, colors: dict, select: str) -> bytes:
+    """mount object (SprotoType.mount): {ID(0) s, state(1) i,
+    colors(2) map<string,color>, select(3) s}.
+
+    The colors map is encoded as a total-prefixed object array — the client's
+    read_map reads array_size then elements keyed by each color.ID.
+    state: 0 unowned, 1 owned, 2 currently equipped/riding.
+    """
+    color_blobs = _enc.encode_object_array(
+        [encode_color(cid, st) for cid, st in colors.items()])
     return _enc.encode_object({
-        0: car_id, 1: 1 if equipped else 0, 2: 1 if in_use else 0,
+        0: str(car_id), 1: int(state),
+        2: color_blobs, 3: str(select or ""),
     })

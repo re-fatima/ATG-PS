@@ -618,10 +618,14 @@ async def test_buy_car_and_use_mount(server):
     # goods 901 is the real North Star voucher exchanging into CarData 1001
     assert srv.db.get_character(char_id)["car_id"] == 1001
 
-    resp = await c.rpc(P.REQUEST_MOUNT_INFO, {})
-    mounts = [sproto.decode_typed(e, {0: "i", 1: "i", 2: "i"})
-              for e in decode_object_array(resp.body[0])]
-    assert any(m[0] == 1001 for m in mounts)
+    # request_mount_info is answered by a ret_mount_info(630) PUSH whose
+    # elements are the full SprotoType.mount shape (ID/state/colors/select)
+    await c.send_request(P.REQUEST_MOUNT_INFO, {})
+    push = await c.next_push(P.RET_MOUNT_INFO)
+    assert push is not None
+    mounts = [sproto.decode_typed(e, {0: "s", 1: "i", 2: "oa", 3: "s"})
+              for e in decode_object_array(push.body[0])]
+    assert any(m[0] == "1001" for m in mounts)
 
     resp = await c.rpc(P.USE_MOUNT, {0: 1001})
     assert resp.body[0] == 0

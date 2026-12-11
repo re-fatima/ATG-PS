@@ -17,6 +17,9 @@
 | 11 — Guild economy | ✔ done | Guild shop (`171`/`172` + generic type-3), donate, contribution currency, guild logs |
 | 12 — Guild star chart + skills | ✔ done | `guild_skill(212)→609`, `guild_skill_level(151)→564`, `req_guild_star(293)→671`, `update_guild_star(294)→672`, `guild_invite(247)→639` |
 | 13 — Consign / auction house | ✔ done | `consign_sale_item(186)`/`cancel(187)`/`ask_my_items(188)`/`ask_items_info(189)`/`buy_item(190)` → ret pushes 593–597; commission, paging, filters, expiry, offline proceeds |
+| 14 — Team / multi-co-op | ✔ done | Team lifecycle (create/invite/join/apply/search/kick/leave, goal reconfig) + matchmaking-state pushes; see `handlers_team.py`; random/pvp matching still stubbed |
+| — — Friends | ✔ done | Friends + enemy list (apply/approve/refuse/del/search/random/useinfo); `test_friends.py` |
+| 15 — Mount customization | ✔ done | `MountData`/`ColorData` extraction; car list (235→630 push), equip (236→631), color buy/select (241→632), `change_mount_state` (267); colors persist in `characters.car_colors`; car UI wait boxes close on the ret pushes |
 
 ## What Milestone 8 added
 

@@ -207,6 +207,29 @@ CURRENCY_BY_PRICE_TYPE = {
 }
 PRICE_TYPE_BY_CURRENCY = {v: k for k, v in CURRENCY_BY_PRICE_TYPE.items()}
 
+def mount_data(mount_id) -> dict | None:
+    """MountData row. (The client's car table CarData is absent from the
+    bundle; MountData.ID is the mount/mountId string.)"""
+    mid = str(mount_id)
+    for r in GD.game_tables().get("MountData") or []:
+        if r.get("ID") == mid:
+            return r
+    return None
+
+def mount_color_ids(mount_id) -> list:
+    """MountData.ColorStr split on '#' — the color ids this mount can wear."""
+    row = mount_data(mount_id)
+    raw = (row or {}).get("ColorStr") or ""
+    return [c for c in str(raw).split("#") if c]
+
+def color_data(color_id) -> dict | None:
+    """ColorData row: {ID, PriceType, PriceCost, ...}; used by mount_use_color."""
+    cid = str(color_id)
+    for r in GD.game_tables().get("ColorData") or []:
+        if r.get("ID") == cid:
+            return r
+    return None
+
 # guild shop (SHOP_TYPE.GUILD_SHOP tab, bought with guild contribution — the
 # real ShopData Shop=3 rows). Most goods cost GUILD_CONTRIBUTE (PriceType 3);
 # the exp-packs 5011/5012/5013 cost DIAMOND (PriceType 2) and are level-gated.

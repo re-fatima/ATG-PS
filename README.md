@@ -18,7 +18,7 @@ the **original `Assembly-CSharp.dll` running headlessly under Mono**.
 ## Handoff status (2026-12-10)
 
 Everything below is committed on `main` and covered by the regression suite
-(**173 passed, 9 skipped** — the skips are real-client sim scenarios that
+(**179 passed, 9 skipped** — the skips are real-client sim scenarios that
 need `mono-complete`).
 
 | | System | Status |
@@ -30,6 +30,7 @@ need `mono-complete`).
 | — | In-world PvP `local_character_attack` (128) | ✔ committed, damage + authoritative HP sync + relife push |
 | — | Leaderboard `request_top_rank_list` (191 → 598) | ✔ committed, FIGHT/LEVEL/GUILD from real DB |
 | — | Quick-use potion `change_potion` (185 → char.potionIndex tag 12) | ✔ committed, persists + rides spawn blob |
+| — | Mount customization (`mount_use_color` 241 → 632, `change_mount_state` 267, car list/equip rewired to 630/631 pushes, `MountData`/`ColorData` tables) | ✔ committed, colors persist in `characters.car_colors` |
 | — | README rewritten as this handoff; `pytest.ini` added | ✔ |
 
 On top of the long list of fully rebuilt systems (see
@@ -229,27 +230,20 @@ The audit table in `docs/PROTOCOL_COVERAGE.md` marks every unhandled tag.
 Ranked candidates to tackle next (each: client-path trace → implement →
 spec-audit → e2e test → real-client scenario):
 
-1. **Mount customization** (`mount_use_color` 241 → `ret_mount_use_color`
-   632 = `{mount_info map, mountId, colorId}`; `change_mount_state` 267).
-   The car UI owns a per-mount color list (`color` objects = owned/selected/
-   locked states) and charges `ColorData.PriceType/PriceCost` when buying an
-   unowned color. The server's mount model is a single `car_id` today, so
-   colors need a small DB extension + a `mount` object encoder that matches
-   the client `read_map` (`map<string,mount>` keyed by mount.ID).
+1. **`gather_other_player` (321)** — enemy-revenge "warp" consumes the
+   `EnemyWarpToolItem` and teleports the player to the target's map/pos
+   (cross-map teleport needs a fresh `enter_map` push to the same client).
 2. **Attribute inheritance** (`attribute_inhert` 351, `weapon_inhert` 305,
    `equip_inlay` 304, `gem_use` 549/cluster). `EquipInhertRootLogic` copies
    a selected `random_attri` row between items; inlay/gem needs the gem +
    socket model neither server nor captures define — genuinely new ground.
-3. **`gather_other_player` (321)** — enemy-revenge "warp" consumes the
-   `EnemyWarpToolItem` and teleports the player to the target's map/pos
-   (cross-map teleport needs a fresh `enter_map` push to the same client).
-4. **Team matchmaking** (214/216/681) — the M14 lifecycle is verified but
+3. **Team matchmaking** (214/216/681) — the M14 lifecycle is verified but
    random/pvp matching is still stubbed in `server/handlers_team.py`.
-5. **`ask_confirm` (601)** — the one `SetResponse` tag without a server
+4. **`ask_confirm` (601)** — the one `SetResponse` tag without a server
    handler; we never emit the prompt today.
-6. **Self-host the streamed map-scene assets** (`Bundle/Scene/*.bundle`) so
+5. **Self-host the streamed map-scene assets** (`Bundle/Scene/*.bundle`) so
    the real 3D scene loads on device (see `AGENTS.md` "Asset download").
-7. **Two-client Mono sim variant** to push a real multiplayer handshake
+6. **Two-client Mono sim variant** to push a real multiplayer handshake
    (e.g. PvP damage) through two genuine clients.
 
 General continuation workflow (see `AGENTS.md` for the accumulated RE notes):
