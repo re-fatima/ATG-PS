@@ -961,6 +961,17 @@ class Database:
         )
         self._conn.commit()
 
+    # -- title (声望/fame): {level, exp} held in char_data JSON ----------
+    def get_title(self, char_id: int) -> dict:
+        return dict(self.get_char_data(char_id).get("title") or
+                    {"level": 0, "exp": 0})
+
+    def set_title(self, char_id: int, level: int, exp: int) -> None:
+        data = self.get_char_data(char_id)
+        data["title"] = {"level": max(0, int(level)),
+                         "exp": max(0, int(exp))}
+        self.set_char_data(char_id, data)
+
     # -- welfare state (level rewards / level packs) ----------------------
     def _welfare_rewards(self, char_id: int, key: str) -> dict:
         return dict(self.get_char_data(char_id).get(key) or {})

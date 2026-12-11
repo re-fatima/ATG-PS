@@ -329,6 +329,10 @@ SURVIVE_BATTLE_FINISH = 637
 ENTER_SCUFFLE_BATTLE = 273         # violent-street PVP copy {ID, floor}
 ASK_PICKUP_ITEM = 119              # ground-drop pickup {serverId}
 
+# --- title (声望/fame) ------------------------------------------------------
+TITLE_REQ_LEVEL_UP = 156            # {none} — promote to the next title
+RET_TITLE_REQ_LEVEL_UP = 569        # {title_level(0), title_exp(1)}
+
 # --- guild battle (weekly guild-vs-guild war; GuildBattleData row 1501) ------
 REQ_GUILD_BATTLE_INFO = 285
 RET_GUILD_BATTLE_INFO = 662
@@ -905,6 +909,7 @@ REQUEST_SPECS = {
     VISITOR: {},
     VERFIY: {0: "s", 1: "s", 2: "s"},
     SET_GUILD_BATTLE_MEMBER: {0: "ia"},   # list of member characterIds
+    TITLE_REQ_LEVEL_UP: {},          # promote button: empty body
     # guild city map / domine / map-reward requests (all fire-and-forget;
     # the UI wait box closes on the ret_* push).
     REQUEST_GUILD_MAP_INFO: {},
@@ -1310,6 +1315,9 @@ RESPONSE_SPECS = {
     RET_REQUEST_WILD_BOSS_INFO: {0: "s", 1: "i", 2: "i", 3: "i", 4: "i"},
     RET_REQUEST_SURVIVE_TOP: {0: "oa"},
     SURVIVE_BATTLE_FINISH: {0: "i", 1: "i", 2: "i"},
+    # title promote reply: {title_level(0), title_exp(1)} — decoded by the
+    # client's SprotoType.ret_title_req_level_up.request class
+    RET_TITLE_REQ_LEVEL_UP: {0: "i", 1: "i"},
     RET_GUILD_BATTLE_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "oa"},
     RET_ENTER_GUILD_BATTLE: {0: "i"},
     RET_GUILD_BATTLE_RANK: {0: "oa"},
@@ -1404,6 +1412,7 @@ RESPONSE_ALIASES = {
     ASK_COPYSCENES_INFO: SYNC_COPYSCENES_INFO,
     REQUEST_WILD_BOSS_INFO: RET_REQUEST_WILD_BOSS_INFO,
     REQUEST_SURVIVE_TOP: RET_REQUEST_SURVIVE_TOP,
+    TITLE_REQ_LEVEL_UP: RET_TITLE_REQ_LEVEL_UP,
     ENTER_NEW_MAP: ENTER_NEW_MAP,
     LEAVE_COPY_SCENE: LEAVE_COPY_SCENE,
     CHANGE_SCENE_LINE: CHANGE_SCENE_LINE,
@@ -1831,7 +1840,11 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
                                 weapon_item_id: str = None,
                                 visual_parts: dict = None,
                                 ingot: int = 0,
-                                pk_mode: int = 0) -> bytes:
+                                pk_mode: int = 0,
+                                title_level: int = 0,
+                                title_exp: int = 0,
+                                dance_state: int = 0,
+                                dance_id: str = "") -> bytes:
     """SprotoType.aoi_update_attribute.request {character(0)} where character
     is a character_aoi_attribute blob: id(0) attribute_other(1) attribute(2)
     attribute_all(3) visual(4) property(5). aoi_update_attribute_handler on
@@ -1853,6 +1866,8 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
     })
     attr_other = _enc.encode_object({
         0: hp, 1: exp, 2: level, 3: int(comb_value), 16: int(pk_mode),
+        4: int(title_level), 5: int(title_exp),
+        17: int(dance_state), 18: dance_id or "",
     })
     character = {
         0: char_id,

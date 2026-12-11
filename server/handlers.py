@@ -244,6 +244,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.SURVIVE_BATTLE_FINISH: self.h_survive_battle_finish,
             P.ENTER_SCUFFLE_BATTLE: self.h_enter_scuffle_batttle,
             P.ASK_PICKUP_ITEM: self.h_ask_pickup_item,
+            P.TITLE_REQ_LEVEL_UP: self.h_title_req_level_up,
             # guild battle (weekly war)
             P.REQ_GUILD_BATTLE_INFO: self.h_req_guild_battle_info,
             P.REQ_GUILD_BATTLE_STATE: self.h_req_guild_battle_state,
@@ -998,7 +999,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             power=power, hp=hp, download=2 if done else 0,
             refine=refine, guild_id=guild_id, skill_positions=skill_pos,
             skill_index=int(data.get("skill_index", 0) or 0),
-            pk_mode=wp.pk_mode,
+            pk_mode=wp.pk_mode, title_level=wp.title_level,
+            title_exp=wp.title_exp, dance_state=wp.dance_state,
+            dance_id=wp.dance_id,
             potion_index=wp.potion_index if wp.potion_index else None))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
         # sync the character's real hp/max_hp/level right after spawn, plus
@@ -1060,6 +1063,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                           "z": row["pos_z"], "o": row["pos_o"]}
                 wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
                 wp.pk_mode = int(row["pk_mode"] or 0)
+                _t = self.server.db.get_title(row["id"])
+                wp.title_level, wp.title_exp = _t["level"], _t["exp"]
         if wp is None:
             return
         s.pending_world_player = None
@@ -1118,6 +1123,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         }
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         wp.pk_mode = int(row["pk_mode"] or 0)
+        _t = self.server.db.get_title(row["id"])
+        wp.title_level, wp.title_exp = _t["level"], _t["exp"]
         s.pending_world_player = wp
         # Match the original (working) server: push ONLY enter_map then
         # main_player_create here. The 50 verbatim dev pushes are not replayed
@@ -1160,12 +1167,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         }
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         wp.pk_mode = int(row["pk_mode"] or 0)
+        _t = self.server.db.get_title(row["id"])
+        wp.title_level, wp.title_exp = _t["level"], _t["exp"]
         s.pending_world_player = wp
         refine = self.server.db.get_refine_levels(row["id"])
         gm = self.server.db.get_guild_by_member(row["id"])
         s.respond(msg, {0: W.encode_main_player_create(
             wp, refine=refine, guild_id=gm["id"] if gm else 0,
-            pk_mode=wp.pk_mode,
+            pk_mode=wp.pk_mode, title_level=wp.title_level,
+            title_exp=wp.title_exp,
             potion_index=int(row["potion_index"] or 0))})
         for other in self.server.world.others(map_id, row["id"]):
             s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
@@ -2932,16 +2942,19 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                         npc.pos["x"], npc.pos["z"]))
         if gold:
             db.add_currency(wp.char_id, economy.CURRENCY_GOLD, gold)
+        title_level, title_exp = self._add_title_exp(
+            wp.char_id, economy.TITLE_HONOR_PER_KILL)
         level, exp_left = db.add_exp(wp.char_id, exp)
         gold_total = db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
         ingot = db.get_currency(wp.char_id, economy.CURRENCY_INGOT)
         hp, max_hp = db.get_hp(wp.char_id)
+        wp.title_level, wp.title_exp = title_level, title_exp
         # aoi_update_attribute is the client's real exp/level/hp/money sync
         # (ExpLineRootLogic.UpdateExp); sync_common_data is serverTime state
         # and must NOT carry level/exp.
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             wp.char_id, hp, exp_left, level, max_hp, gold_total,
-            ingot=ingot))
+            ingot=ingot, title_level=title_level, title_exp=title_exp))
         self._sync_backpack(s, wp.char_id)
         log.info("char %d killed npc %d (exp +%d gold +%d)", wp.char_id,
                  npc_id, exp, gold)
@@ -2949,6 +2962,75 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     async def h_local_npc_die(self, s: Session, msg) -> None:
         # client-confirmed npc death (copy scenes); treat as an attack result
         await self.h_attack_local_npc(s, msg)
+
+    def _add_title_exp(self, char_id: int, amount: int) -> tuple:
+        """Grant title exp (声望). Returns the new (title_level, title_exp).
+
+        Honor only banks — promoting to the next title is an explicit
+        title_req_level_up (the client's promote button enables while
+        CurTitleExp >= the next row's EXP, so auto-bumping here would
+        desync the button state).
+        """
+        t = self.server.db.get_title(char_id)
+        level, exp = t["level"], t["exp"] + int(amount)
+        self.server.db.set_title(char_id, level, exp)
+        return level, exp
+
+    def _push_title_attr(self, s: Session, wp) -> None:
+        """Repaint title_level/exp for the player and every nearby client."""
+        db = self.server.db
+        hp, max_hp = db.get_hp(wp.char_id)
+        data = db.get_char_data(wp.char_id) or {}
+        power = int(data.get("power", 0) or 0)
+        gold = db.get_currency(wp.char_id, economy.CURRENCY_GOLD)
+        diamond = db.get_currency(wp.char_id, economy.CURRENCY_DIAMOND)
+        ingot = db.get_currency(wp.char_id, economy.CURRENCY_INGOT)
+        weapon_id = db.get_equipped(wp.char_id, 0)
+        blob = P.encode_aoi_update_attribute(
+            wp.char_id, hp, 0, wp.level, max_hp, gold, diamond, power,
+            weapon_id, None, ingot=ingot, title_level=wp.title_level,
+            title_exp=wp.title_exp)
+        frame = P.encode_frame_raw(P.AOI_UPDATE_ATTRIBUTE, blob)
+        for p in self.server.world.others(wp.map_id, wp.char_id):
+            p.conn.send_raw(frame)
+        s.send_raw(frame)
+
+    async def h_title_req_level_up(self, s: Session, msg) -> None:
+        """title_req_level_up(156) -> ret_title_req_level_up(569).
+
+        JSShengWangLogic.OnClickPromoteBtn sends this with an empty body when
+        CurTitleExp >= the next title's EXP and CurTitleLevel is exactly one
+        below it. Consume the required honor, bump the level and PUSH the
+        ret_title_req_level_up(569) frame {title_level(0), title_exp(1)} —
+        the client's ret_title_req_level_up handler writes both into
+        CurTitleLevel/CurTitleExp, closes the wait box and swaps the head
+        icon. The release-then-set split (update the live WorldPlayer first,
+        then broadcast the honour via aoi_update_attribute) keeps nearby
+        clients' head icons in sync.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        t = self.server.db.get_title(row["id"])
+        level, exp = t["level"], t["exp"]
+        need = economy.title_exp_for_level(level)
+        if need is None or exp < need:
+            # at the cap or short on honor — the client gate should prevent
+            # this; ack without the ret push so the wait box just times out
+            # instead of faking a promotion toast
+            s.respond(msg, {})
+            return
+        new_exp = exp - need
+        new_level = level + 1
+        self.server.db.set_title(row["id"], new_level, new_exp)
+        wp = getattr(s, "world_player", None)
+        if wp is not None:
+            wp.title_level, wp.title_exp = new_level, new_exp
+            self._push_title_attr(s, wp)
+        s.push(P.RET_TITLE_REQ_LEVEL_UP, {0: new_level, 1: new_exp})
+        s.respond(msg, {})
+        log.info("char %d title %d -> %d (honor %d)",
+                 row["id"], level, new_level, new_exp)
 
     async def h_accept_damage(self, s: Session, msg) -> None:
         wp = s.world_player

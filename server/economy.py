@@ -198,6 +198,28 @@ CURRENCY_INGOT = 3     # ItemData 1002 (db column: gold2)
 CURRENCY_DIAMOND = 2   # ItemData 1003
 CURRENCY_CONTRIBUTE = 4  # ItemData 1004 (db column: contribute)
 
+# --- title (声望/fame) ladder -----------------------------------------------
+# JSShengWangLogic drives on the SERVER's title_level/title_exp
+# (attribute_other tags 4/5); the client's local TitleData only renders the
+# name/icon/stats per row. TitleData.csv is NOT in the shipped Data.bundle
+# extract, so the EXP thresholds below are a reconstruction: row id `level`
+# holds the honor needed to advance from `level` to `level+1`, and level 10
+# is the cap (CheckTitleTips only boosts below 10).
+TITLE_LADDER = (500, 2000, 5000, 10000, 20000,
+                35000, 55000, 80000, 110000, 150000)
+TITLE_MAX_LEVEL = len(TITLE_LADDER)   # 10
+# Reconstruction assumption: open-world NPC kills feed the 声望 pool at a
+# small fixed rate so the button is reachable without hunting a hidden grant
+# path (no client request ever adds honor — it is purely server-pushed).
+TITLE_HONOR_PER_KILL = 20
+
+
+def title_exp_for_level(level: int):
+    """Honor needed to advance `level` -> `level + 1`, or None at the cap."""
+    if 0 <= level < TITLE_MAX_LEVEL:
+        return TITLE_LADDER[level]
+    return None
+
 # client MONEY_TYPE.PriceType column ids -> server currency constant
 CURRENCY_BY_PRICE_TYPE = {
     0: CURRENCY_CASH,       # MONEY_TYPE.CASH

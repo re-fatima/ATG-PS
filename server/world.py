@@ -22,7 +22,8 @@ from . import sproto
 class WorldPlayer:
     __slots__ = ("conn", "char_id", "name", "level", "sex", "profession",
                  "map_id", "line_index", "pos", "moving", "walk", "dead",
-                 "weapon_item_id", "pk_mode", "potion_index")
+                 "weapon_item_id", "pk_mode", "potion_index",
+                 "title_level", "title_exp", "dance_state", "dance_id")
 
     def __init__(self, conn, char_id: int, name: str, level: int = 1,
                  sex: int = 0, profession: int = 0) -> None:
@@ -41,6 +42,10 @@ class WorldPlayer:
         self.weapon_item_id = None
         self.pk_mode = 0
         self.potion_index = 0
+        self.title_level = 0
+        self.title_exp = 0
+        self.dance_state = 0
+        self.dance_id = ""
 
     def movement_blob(self) -> bytes:
         return P._enc.encode_object({
@@ -299,7 +304,9 @@ def _attribute_other_blob(hp: int, exp: int, level: int,
                           comb_value: int = 0, refine: dict = None,
                           guild_id: int = 0, guild_job: int = 0,
                           guild_name: str = "",
-                          pk_mode: int = 0) -> bytes:
+                          pk_mode: int = 0,
+                          title_level: int = 0, title_exp: int = 0,
+                          dance_state: int = 0, dance_id: str = "") -> bytes:
     """SprotoType.attribute_other blob.
 
     Field tags follow analysis/SprotoType/attribute_other.cs:
@@ -316,7 +323,8 @@ def _attribute_other_blob(hp: int, exp: int, level: int,
     return P._enc.encode_object({
         0: hp, 1: exp, 2: level,
         3: comb_value,        # combValue
-        4: 0, 5: 0,           # title_level / title_exp
+        4: int(title_level),  # title_level (声望 rank shown over the head)
+        5: int(title_exp),    # title_exp
         6: guild_id, 7: guild_job, 8: guild_name or "",
         9: part_levels[0],    # refineNeck
         10: part_levels[1],   # refineRing1
@@ -326,8 +334,8 @@ def _attribute_other_blob(hp: int, exp: int, level: int,
         14: 0,                # vip
         15: 0,                # camp
         16: int(pk_mode),     # pkMode (0 peace, 1 all, 2 guild, 3 team)
-        17: 0,                # dance_state
-        18: "",               # dance_id
+        17: int(dance_state), # dance_state
+        18: dance_id or "",   # dance_id
     })
 
 
@@ -415,7 +423,9 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
                               comb_value: int = 0,
                               weapon_item_id: str = None,
                               refine: dict = None,
-                              pk_mode: int = 0) -> bytes:
+                              pk_mode: int = 0,
+                              title_level: int = 0,
+                              title_exp: int = 0) -> bytes:
     """SprotoType.character_aoi blob for aoi_add (NOT SprotoType.character!).
 
     aoi_add_handler calls ObjInitPlayerData.InitData(character_aoi), which
@@ -431,7 +441,8 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
         1: _visual_blob(profession, name, weapon_item_id),
         2: _general_blob(name, profession, line_index, map_id),
         3: _attribute_other_blob(hp, exp, level, comb_value, refine=refine,
-                                 pk_mode=pk_mode),
+                                 pk_mode=pk_mode, title_level=title_level,
+                                 title_exp=title_exp),
         5: pos_blob,
         6: _runtime_blob(hp, exp),
     })
@@ -496,7 +507,8 @@ def encode_aoi_add(player: WorldPlayer) -> bytes:
         player.char_id, player.name, player.level, player.movement_blob(),
         profession=player.profession, line_index=player.line_index,
         map_id=player.map_id, weapon_item_id=player.weapon_item_id,
-        pk_mode=player.pk_mode)
+        pk_mode=player.pk_mode, title_level=player.title_level,
+        title_exp=player.title_exp)
     return P._enc.encode_object({0: character})
 
 
@@ -609,6 +621,8 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
                         skill_positions: dict = None,
                         skill_index: int = 0,
                         pk_mode: int = 0,
+                        title_level: int = 0, title_exp: int = 0,
+                        dance_state: int = 0, dance_id: str = "",
                         potion_index: int = 0) -> bytes:
     """v235 `my_player` blob from the captured working-server template.
 
@@ -659,7 +673,8 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
     if pos is not None:
         p = P.encode_position(**pos)
         fields[7] = P._enc.encode_object({0: p, 1: p})           # movement
-    if level is not None or power is not None or hp is not None or pk_mode:
+    if (level is not None or power is not None or hp is not None or pk_mode
+            or title_level or title_exp or dance_state):
         upd = {}
         if hp is not None:
             upd[0] = hp
@@ -669,6 +684,13 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
             upd[3] = power
         if pk_mode:
             upd[16] = int(pk_mode)               # pkMode
+        if title_level:
+            upd[4] = int(title_level)            # titleLevel
+        if title_exp:
+            upd[5] = int(title_exp)              # titleExp (声望)
+        if dance_state:
+            upd[17] = int(dance_state)           # danceState
+            upd[18] = dance_id or ""             # danceID
         fields[2] = patch_sub(fields[2], upd)                    # attribute_other
     if skills is not None:
         if skill_positions:
@@ -728,6 +750,8 @@ def encode_main_player_create(player: WorldPlayer,
                               skill_positions: dict = None,
                               skill_index: int = 0,
                               pk_mode: int = 0,
+                              title_level: int = 0, title_exp: int = 0,
+                              dance_state: int = 0, dance_id: str = "",
                               potion_index: int = 0) -> bytes:
     """main_player_create.request {character(0), movement(1)}.
 
@@ -747,7 +771,9 @@ def encode_main_player_create(player: WorldPlayer,
                                guild_job=guild_job, guild_name=guild_name,
                                skill_positions=skill_positions,
                                skill_index=skill_index,
-                               pk_mode=pk_mode,
+                               pk_mode=pk_mode, title_level=title_level,
+                               title_exp=title_exp, dance_state=dance_state,
+                               dance_id=dance_id,
                                potion_index=potion_index),
         1: movement,
     })
