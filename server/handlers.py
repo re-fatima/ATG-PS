@@ -75,6 +75,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.USE_ITEM: self.h_use_item,
             P.SELL_ITEM: self.h_sell_item,
             P.REQUEST_CHANGE_PK_MODE: self.h_request_change_pk_mode,
+            P.CHANGE_POTION: self.h_change_potion,
             P.REQUEST_TOP_RANK_LIST: self.h_request_top_rank_list,
             # shop
             P.ASK_SHOP_LIST: self.h_ask_shop_list,
@@ -975,7 +976,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             power=power, hp=hp, download=2 if done else 0,
             refine=refine, guild_id=guild_id, skill_positions=skill_pos,
             skill_index=int(data.get("skill_index", 0) or 0),
-            pk_mode=wp.pk_mode))
+            pk_mode=wp.pk_mode,
+            potion_index=wp.potion_index if wp.potion_index else None))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
         # sync the character's real hp/max_hp/level right after spawn, plus
         # the weapon item id so the in-world character shows the equipped gun
@@ -1030,6 +1032,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                    row["sex"], row["profession"])
                 wp.map_id = row["map_id"] if row["map_id"] not in (None, "", "1") \
                     else economy.MAIN_CITY_MAP
+                wp.potion_index = int(row["potion_index"] or 0)
                 wp.line_index = 0
                 wp.pos = {"x": row["pos_x"], "y": row["pos_y"],
                           "z": row["pos_z"], "o": row["pos_o"]}
@@ -1085,6 +1088,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp = W.WorldPlayer(s, row["id"], row["name"], row["level"],
                            row["sex"], row["profession"])
         wp.map_id = map_id
+        wp.potion_index = int(row["potion_index"] or 0)
         wp.line_index = 0
         wp.pos = {
             "x": row["pos_x"], "y": row["pos_y"],
@@ -1119,6 +1123,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             row = rows[0] if rows else None
         if row is None:
             return
+        # re-read live state (pk_mode / potion_index / pos / hp) — the cached
+        # picked_character row is a login-time snapshot.
+        row = self.server.db.get_character(row["id"]) or row
         if isinstance(map_id, int):
             map_id = str(map_id)
         wp = W.WorldPlayer(s, row["id"], row["name"], row["level"],
@@ -1136,7 +1143,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         gm = self.server.db.get_guild_by_member(row["id"])
         s.respond(msg, {0: W.encode_main_player_create(
             wp, refine=refine, guild_id=gm["id"] if gm else 0,
-            pk_mode=wp.pk_mode)})
+            pk_mode=wp.pk_mode,
+            potion_index=int(row["potion_index"] or 0))})
         for other in self.server.world.others(map_id, row["id"]):
             s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
         for npc in self.server.world.npcs_in(map_id):
@@ -1970,6 +1978,22 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.send_raw(frame)
         log.info("pk_mode char %s -> %s (broadcast %d nearby)",
                  row["id"], pk, seen)
+
+    async def h_change_potion(self, s: Session, msg) -> None:
+        """change_potion(185): PotionLogic sends the IndexId of the potion the
+        player just selected. Persist it so the quick-use slot survives
+        reconnects; the potionIndex rides the spawn blob (character tag 12).
+        Fire-and-forget — change_potion has no response class in the client.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        idx = max(0, self._int(msg.body.get(0), 0))
+        self.server.db.set_potion_index(row["id"], idx)
+        wp = s.world_player
+        if wp is not None:
+            wp.potion_index = idx
+        log.info("potion char %s -> %d", row["id"], idx)
 
     async def h_request_top_rank_list(self, s: Session, msg) -> None:
         """request_top_rank_list(191): the leaderboard screen

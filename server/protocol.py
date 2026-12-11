@@ -251,6 +251,7 @@ REQUEST_RANDOM_RANK_PVP_OPPONENT = 133
 RET_REQUEST_RANDOM_RANK_PVP_OPPONENT = 542
 REQUEST_TOP_RANK_PVP_LIST = 134
 RET_REQUEST_TOP_RANK_PVP_LIST = 543
+CHANGE_POTION = 185
 REQUEST_TOP_RANK_LIST = 191
 RET_TOP_RANK_LIST = 598
 RANK_PVP_PLAYER_ATTACK = 136
@@ -646,6 +647,7 @@ TAG_NAMES = {
     RET_REQUEST_RANDOM_RANK_PVP_OPPONENT: "ret_request_random_rank_pvp_opponent",
     REQUEST_TOP_RANK_PVP_LIST: "request_top_rank_pvp_list",
     RET_REQUEST_TOP_RANK_PVP_LIST: "ret_request_top_rank_pvp_list",
+    CHANGE_POTION: "change_potion",
     REQUEST_TOP_RANK_LIST: "request_top_rank_list",
     RET_TOP_RANK_LIST: "ret_top_rank_list",
     RANK_PVP_PLAYER_ATTACK: "rank_pvp_player_attack",
@@ -887,6 +889,7 @@ REQUEST_SPECS = {
     EQUIP_FASHION_ITEM: {0: "i"},  # bag fashion indexId
     UNEQUIP_FASHION_ITEM: {0: "i"},
     REQUEST_CHANGE_PK_MODE: {0: "i"},   # pk mode (0 peace, 1 all, 2 guild, 3 team)
+    CHANGE_POTION: {0: "i"},   # indexId of the newly selected potion
     REQUEST_TOP_RANK_LIST: {0: "i"},   # sortType (1 fight, 2 level, 6 guild)
     REQUEST_TOP_RANK_PVP_LIST: {0: "i"},
     EQUIP_APPRAISE: {0: "i"},      # bag item indexId to appraise

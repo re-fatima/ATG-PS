@@ -609,3 +609,22 @@ async def test_player_vs_player_attack_syncs_hp(server):
     assert srv.db.get_hp(b_id)[0] == 0
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_change_potion_persists_potion_index(server):
+    """change_potion(185) stores the selected quick-use potion and the next
+    spawn blob carries it as character.potionIndex (tag 12)."""
+    srv, _gate, game_port = server
+    c, char_id = await _login_and_create(game_port, "PotionUser")
+    await c.drain(0.4)
+    await c.send_request(P.CHANGE_POTION, {0: 40002})
+    await asyncio.sleep(0.2)
+    assert srv.db.get_character(char_id)["potion_index"] == 40002
+    # respawn via enter_map -> main_player_create; tag 12 must be 40002
+    resp = await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    mpc = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                              {0: "o", 1: "o"})
+    char_blob = sproto.decode_typed(sproto.as_bytes(mpc[0]), {12: "i"})
+    assert char_blob.get(12) == 40002
+    await c.close()

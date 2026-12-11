@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS characters (
     diamond     INTEGER NOT NULL DEFAULT 20,      -- diamond (ItemData 1003)
     contribute  INTEGER NOT NULL DEFAULT 0,       -- guild contribution (ItemData 1004)
     pk_mode     INTEGER NOT NULL DEFAULT 0,       -- 0 peace, 1 all, 2 guild, 3 team
+    potion_index INTEGER NOT NULL DEFAULT 0,    -- selected quick-use potion (change_potion 185)
     -- map 1 is the client's LoadingScene placeholder; the real main city is 11
     map_id      TEXT NOT NULL DEFAULT '11',
     pos_x       INTEGER NOT NULL DEFAULT 0,
@@ -360,6 +361,10 @@ class Database:
         if "pk_mode" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN pk_mode INTEGER"
+                " NOT NULL DEFAULT 0")
+        if "potion_index" not in cols:
+            self._conn.execute(
+                "ALTER TABLE characters ADD COLUMN potion_index INTEGER"
                 " NOT NULL DEFAULT 0")
         fcols = {r["name"] for r in self._conn.execute(
             "PRAGMA table_info(friends)")}
@@ -886,6 +891,15 @@ class Database:
             (pk_mode, char_id))
         self._conn.commit()
         return pk_mode
+
+    def set_potion_index(self, char_id: int, potion_index: int) -> int:
+        """Persist the quick-use potion the client selected (tag 185)."""
+        potion_index = max(0, int(potion_index or 0))
+        self._conn.execute(
+            "UPDATE characters SET potion_index = ? WHERE id = ?",
+            (potion_index, char_id))
+        self._conn.commit()
+        return potion_index
 
     # -- equipment / storage ---------------------------------------------
     def get_equipped(self, char_id: int, slot: int):
