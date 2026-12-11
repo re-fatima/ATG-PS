@@ -1,0 +1,55 @@
+{
+  "name": "consign auction house (186/187/188/189/190 -> 593-597)",
+  "timeout": 10.0,
+  "steps": [
+    {"rpc": "visitor", "request": {},
+     "save": [{"path": "id", "var": "accountId"}, {"path": "key", "var": "accountKey"}],
+     "expect": {"state": 0}},
+    {"rpc": "verfiy",
+     "request": {"id": "$accountId", "key": "$accountKey", "versionCode": "1.012.017"},
+     "save": [{"path": "session", "var": "sessionId"}],
+     "expect": {"state": 0, "dataVersionCode": "235"}},
+    {"rpc": "login",
+     "request": {"session": "$sessionId", "id": "$accountId", "logintype": 1,
+                 "version": "1.012.017", "unityVersion": "Unity4.7",
+                 "serverId": 1},
+     "expect": {"dataVersionCode": "235"}},
+    {"rpc": "character_list"},
+    {"rpc": "character_create",
+     "request": {"character": {"name": "MonoConsign", "profession": 1}},
+     "save": [{"path": "character.id", "var": "charId"}],
+     "expect": {"errno": 0}},
+    {"rpc": "character_pick", "request": {"id": "$charId"},
+     "expect": {"errno": 1}},
+    {"wait_pushes": 5.0,
+     "see": [{"tag": "enter_map", "expect": {"mapInfoId": 11}},
+             {"tag": "main_player_create"}]},
+
+    {"rpc": "consign_ask_items_info", "mode": "fb",
+     "request": {"type": 0, "subType": 0, "quality": -1, "levelRange": -1,
+                 "use": false, "curPage": 1, "profession": -1}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_consign_ask_items_info",
+              "expect": {"curPage": 1, "maxPage": 1, "success": 0,
+                         "HasConsign_items": true}}]},
+
+    {"rpc": "consign_ask_my_items", "mode": "fb", "request": {}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_consign_ask_my_items",
+              "expect": {"success": 0, "HasConsign_items": true}}]},
+
+    {"rpc": "consign_buy_item", "mode": "fb",
+     "request": {"id": 999999, "itemId": "1"}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_consign_buy_item",
+              "expect": {"id": 999999, "success": 2, "itemId": "1"}}]},
+
+    {"rpc": "consign_cancel_sale", "mode": "fb", "request": {"id": 999999}},
+    {"wait_pushes": 2.0,
+     "see": [{"tag": "ret_consign_cancel_sale",
+              "expect": {"id": 999999, "success": 2}}]},
+
+    {"pump": 0.5},
+    {"rpc": "character_list"}
+  ]
+}

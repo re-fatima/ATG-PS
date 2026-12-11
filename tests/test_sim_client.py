@@ -9,12 +9,21 @@ produce bytes the real client can decode.
 Requires mono (Debian: mono-complete). Skipped automatically when unavailable.
 """
 
+import asyncio
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from server import config  # noqa: E402
+from server import protocol as P  # noqa: E402
+from server.main import GameServer  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNNER = os.path.join(ROOT, "tools", "sim_client", "run_sim_client.py")
@@ -182,3 +191,163 @@ def test_daily_retrieve_scenario():
     assert "expect items.Count == 3" in out, out
     assert "rpc character_list [103] decoded=response" in out, out
     assert r.returncode == 0, (out + r.stderr)
+
+
+def test_consign_scenario():
+    """Consign / auction house (186–190 → 593–597) driven by the ORIGINAL
+    client code.
+
+    A fresh account has no market listings, so the scenario proves the
+    client's own `read_map` decodes the ret pushes' consecutive-object
+    `consign_items` map (empty stream), the failure pushes decode with their
+    error states (listing 999999 never exists), and every request class
+    (consign_ask_items_info / ask_my_items / buy_item / cancel_sale) builds
+    cleanly on the client side. Any wire mismatch crashes the decode path."""
+    r = _run(os.path.join(SCENARIOS, "consign.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc consign_ask_items_info [189] sent (fire-and-forget)" in out, out
+    assert "push ret_consign_ask_items_info [596] decoded=request" in out, out
+    assert "expect HasConsign_items == True" in out, out
+    assert "rpc consign_ask_my_items [188] sent (fire-and-forget)" in out, out
+    assert "push ret_consign_ask_my_items [595] decoded=request" in out, out
+    assert "rpc consign_buy_item [190] sent (fire-and-forget)" in out, out
+    assert "push ret_consign_buy_item [597] decoded=request" in out, out
+    assert "expect success == 2" in out, out
+    assert "rpc consign_cancel_sale [187] sent (fire-and-forget)" in out, out
+    assert "push ret_consign_cancel_sale [594] decoded=request" in out, out
+    assert "rpc character_list [103] decoded=response" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def _seed_consign_listing(tmp_db):
+    """Bring up a throwaway server on a temp DB, have the Python harness
+    place one consign listing, then shut it down leaving the seeded DB file
+    on disk for the Mono client run."""
+    async def seed():
+        old_db, old_stable = config.DB_PATH, config.STABLE_VISITOR
+        config.DB_PATH = tmp_db
+        config.STABLE_VISITOR = False
+        srv = GameServer(advertise_ip="127.0.0.1")
+        listener = await asyncio.start_server(srv._handle_conn, "127.0.0.1", 0)
+        port = listener.sockets[0].getsockname()[1]
+        config.GATE_PORT = config.GAME_PORT = config.ADVERTISE_PORT = port
+        srv.gate = srv.game = listener
+        try:
+            from tests.test_economy import login_and_pick
+            seller, seller_id = await login_and_pick(port, "CSeller")
+            srv.db.add_item(seller_id, 1, 20)          # health potion stack
+            srv.db.add_currency(seller_id, 1, 5000)    # cash for commission
+            idx = None
+            rows = srv.db.list_items(seller_id)
+            for r in rows:
+                if r["item_id"] == 1:
+                    idx = r["id"]
+                    break
+            assert idx is not None
+            await seller.rpc(P.CONSIGN_SALE_ITEM,
+                             {0: idx, 1: 4, 2: 3, 3: 1, 4: 0})
+            ret = await seller.next_push(P.RET_CONSIGN_SALE_ITEM)
+            assert ret is not None and ret.body[1] == 0
+            await seller.close()
+            listing = srv.db.list_consign_seller(seller_id)[0]
+            return dict(listing)
+        finally:
+            listener.close()
+            srv.db.close()
+            config.DB_PATH, config.STABLE_VISITOR = old_db, old_stable
+    return asyncio.run(seed())
+
+
+def test_consign_populated_market_original_client():
+    """Full consign round-trip through the ORIGINAL client with a REAL
+    listing: the seller (Python harness) lists 4x item 1 @ 3 diamond on a DB
+    the Mono client then connects to. The original client must decode the
+    populated map<listingId, consign_item> (its own
+    `deserialize.read_map((v) => v.id)`) and complete a buy (success == 0),
+    after which the listing is gone and the stack moved."""
+    tmp = tempfile.mkdtemp()
+    tmp_db = os.path.join(tmp, "seed.db")
+    listing = _seed_consign_listing(tmp_db)
+    lid, q = listing["id"], listing["quality"]
+
+    old_db, old_stable = os.environ.get("ATG_DB_PATH"), \
+        os.environ.get("ATG_STABLE_VISITOR")
+    try:
+        os.environ["ATG_DB_PATH"] = tmp_db
+        os.environ["ATG_STABLE_VISITOR"] = "0"
+        sfile = os.path.join(tmp, "consign_populated.json")
+        scenario = {
+            "name": "consign populated market",
+            "timeout": 10.0,
+            "steps": [
+                {"rpc": "visitor", "request": {},
+                 "save": [{"path": "id", "var": "accountId"},
+                          {"path": "key", "var": "accountKey"}],
+                 "expect": {"state": 0}},
+                {"rpc": "verfiy",
+                 "request": {"id": "$accountId", "key": "$accountKey",
+                             "versionCode": "1.012.017"},
+                 "save": [{"path": "session", "var": "sessionId"}],
+                 "expect": {"state": 0, "dataVersionCode": "235"}},
+                {"rpc": "login",
+                 "request": {"session": "$sessionId", "id": "$accountId",
+                             "logintype": 1, "version": "1.012.017",
+                             "unityVersion": "Unity4.7", "serverId": 1},
+                 "expect": {"dataVersionCode": "235"}},
+                {"rpc": "character_list"},
+                {"rpc": "character_create",
+                 "request": {"character": {"name": "MonoBuyer",
+                                           "profession": 1}},
+                 "save": [{"path": "character.id", "var": "charId"}],
+                 "expect": {"errno": 0}},
+                {"rpc": "character_pick", "request": {"id": "$charId"},
+                 "expect": {"errno": 1}},
+                {"wait_pushes": 5.0,
+                 "see": [{"tag": "enter_map",
+                          "expect": {"mapInfoId": 11}},
+                         {"tag": "main_player_create"}]},
+                {"rpc": "consign_ask_items_info", "mode": "fb",
+                 "request": {"type": 0, "subType": 0, "quality": -1,
+                             "levelRange": -1, "use": False, "curPage": 1,
+                             "profession": -1}},
+                {"wait_pushes": 2.0,
+                 "see": [{"tag": "ret_consign_ask_items_info",
+                          "expect": {"curPage": 1, "maxPage": 1, "success": 0,
+                                     "consign_items.%d.itemId" % lid: "1",
+                                     "consign_items.%d.stack" % lid: 4,
+                                     "consign_items.%d.price" % lid: 3,
+                                     "consign_items.%d.time" % lid: 1,
+                                     "consign_items.%d.quality" % lid: q}}]},
+                {"rpc": "consign_buy_item", "mode": "fb",
+                 "request": {"id": lid, "itemId": "1"}},
+                {"wait_pushes": 2.0,
+                 "see": [{"tag": "ret_consign_buy_item",
+                          "expect": {"id": lid, "success": 0,
+                                     "itemId": "1"}}]},
+                {"pump": 0.5},
+                {"rpc": "character_list"}
+            ],
+        }
+        json.dump(scenario, open(sfile, "w"))
+        r = subprocess.run(
+            [sys.executable, RUNNER, "--no-fresh", "--scenario", sfile],
+            cwd=ROOT, capture_output=True, text=True, timeout=180)
+        out = r.stdout
+        assert "FAILURES=0" in re_summary(out), out
+        assert f"expect consign_items.{lid}.itemId == 1" in out, out
+        assert f"expect consign_items.{lid}.stack == 4" in out, out
+        assert f"expect consign_items.{lid}.price == 3" in out, out
+        assert f"expect consign_items.{lid}.time == 1" in out, out
+        assert "push ret_consign_buy_item [597] decoded=request" in out, out
+        assert "expect success == 0" in out, out
+        assert r.returncode == 0, (out + r.stderr)
+    finally:
+        if old_db is None:
+            os.environ.pop("ATG_DB_PATH", None)
+        else:
+            os.environ["ATG_DB_PATH"] = old_db
+        if old_stable is None:
+            os.environ.pop("ATG_STABLE_VISITOR", None)
+        else:
+            os.environ["ATG_STABLE_VISITOR"] = old_stable

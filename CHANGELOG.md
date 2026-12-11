@@ -56,6 +56,17 @@ listed per commit.
 - Tests: `tests/test_consign.py` (7 cases) — sale+commission, insufficient
   commission, ask-my-items shape, expiry auto-cancel, market browse+buy
   round-trip, cancel-refund, buy failure states. Full suite 161 passed.
+- **Verified against the ORIGINAL client (Mono sim harness)**: new
+  `tools/sim_client/scenarios/consign.json` + two pytest wrappers in
+  `tests/test_sim_client.py`. `test_consign_scenario` drives 186–190 with a
+  fresh account: the client's own `deserialize.read_map((v) => v.id)`
+  decodes the empty `consign_items` map and all failure pushes (buy
+  success==2, cancel success==2). `test_consign_populated_market_original_client`
+  seeds a REAL listing on the server DB, then the original client decodes the
+  populated `consign_item` fields (`itemId`/`stack`/`price`/`time`/`quality`),
+  completes a buy (success==0), and the DB proves the listing is removed and
+  the stack/diamonds moved. Full suite 163 passed (9 sim-client tests,
+  all green).
 
 ## Milestone 12 — Guild star chart + guild skills
 

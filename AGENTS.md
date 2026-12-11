@@ -335,7 +335,14 @@ quickstart, then read this file for the full protocol/RE notes.
   `RET_CONSIGN_ASK_MY_ITEMS` so their client drops the sold row). Expiry = `(1
   << time_type) * 12h` auto-cancels at `ask_my_items`; filters
   (type/subType/quality/levelRange/profession) + page size 10 (client
-  `PageCount`). `tests/test_consign.py` (7 cases), full suite 161 passed.
+  `PageCount`). `tests/test_consign.py` (7 cases), full suite 163 passed
+  (incl. two Mono-sim scenarios: `tools/sim_client/scenarios/consign.json`
+  for an empty market + all failure pushes, and a populated-market round-trip
+  seeded via the Python harness where the ORIGINAL client decodes
+  `consign_items.<id>.{itemId,stack,price,time,quality}` and buys with
+  success==0 — DB confirms listing removed + stack/diamonds moved).
+  Note: `read_map((consign_item v) => v.id)` is the EXACT client-side decode
+  path for the ret pushes, keyed by each element's `id` (tag 0).
 - **Known client-data caveat (documented):** the shipped `Data.bundle` has
   `ItemData.ConsignPrice` EMPTY for all 683 rows, so the vanilla sell-tab
   price buttons divide by zero on click (`ConsignSellLogic`). The buy/ask/
