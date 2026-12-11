@@ -152,11 +152,14 @@ async def test_activity_info_panel(server):
         assert frame is not None
         by_id = {a[0]: a for a in _activity(frame)}
 
-        # the five dev-server rows, in ID order (bar fight = type 4 last)
-        assert list(by_id) == ["30001", "30002", "1101", "101", "1"]
+        # the dev-server rows + the sex mini-game row, in ID order
+        assert list(by_id) == ["30001", "30002", "1101", "101", "1", "1301"]
         assert by_id["30001"][2] == 1 and by_id["30002"][2] == 2
         assert by_id["1101"][2] == 7 and by_id["101"][2] == 3
         assert by_id["1"][2] == 4
+        # SexMiniData row 1301 = activity type 8, permanently open
+        assert by_id["1301"][2] == 8 and by_id["1301"][3] == 1
+        assert by_id["1301"][1] == 0, "no sexy-mini plays on a fresh save"
 
         # shared push-time snapshot; dance always open (state 1, parm 0)
         now = by_id["30001"][7]
@@ -223,6 +226,59 @@ async def test_sign_and_enter_bar_fight(server):
     finally:
         welfare.WelfareHandlersMixin._activity_next_open = orig_next_open
         await c.close()
+
+
+@pytest.mark.asyncio
+async def test_sex_mini_score_and_rank(server):
+    """update_sex_mini_score(277) keeps the day's best score, which feeds
+    the SEX leaderboard (request_top_rank_list sortType 8); the activity
+    row's CurNum counts today's plays."""
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "Sexy")
+
+        resp = await c.rpc(P.UPDATE_SEX_MINI_SCORE, {0: "1301", 1: 1234})
+        assert resp.body[0] == 0
+        # lower score does not overwrite the best
+        await c.rpc(P.UPDATE_SEX_MINI_SCORE, {0: "1301", 1: 900})
+        assert srv.db.list_top_sex_mini() == [(char_id, 1234)]
+
+        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        sex = {a[0]: a for a in _activity(frame)}["1301"]
+        assert sex[1] == 2, "two plays recorded as CurNum (best kept once)"
+
+        top = {a[0]: a for a in _activity(frame)}
+        rank = await c.rpc(P.REQUEST_TOP_RANK_LIST, {0: 8})
+        names = {sproto.decode_typed(b, {0: "i", 1: "i", 2: "s"})[2]
+                 for b in rank.body[0]}
+        assert "Sexy" in names, "SEX leaderboard serves the recorded score"
+        _ = top  # (already asserted above)
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_play_social_dance_broadcast(server):
+    """play_social_dance(275) relays the dance to same-map players via
+    aoi_social_dance(657); the dancer skips the broadcast."""
+    from tests.test_economy import fresh_account, login_and_pick
+    srv, _gate, game_port = server
+    a, a_id = await login_and_pick(game_port, "DancerA")
+    b, b_id = await login_and_pick(game_port, "DancerB",
+                                   account=fresh_account(srv))
+    try:
+        await a.send_request(P.PLAY_SOCIAL_DANCE, {0: a_id, 1: "10001"})
+        frame = await b.next_push(P.AOI_SOCIAL_DANCE)
+        assert frame is not None, "same-map player sees the dance push"
+        assert frame.body[0] == a_id and frame.body[1] == "10001"
+        assert await a.next_push(P.AOI_SOCIAL_DANCE, 0.5) is None, \
+            "dancer must not receive its own broadcast"
+    finally:
+        await a.close()
+        await b.close()
 
 
 @pytest.mark.asyncio

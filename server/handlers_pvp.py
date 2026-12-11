@@ -23,6 +23,7 @@ documented in research/server/README.md.
 import logging
 
 from . import economy
+from . import game_data as GD
 from . import protocol as P
 from . import sproto
 from . import world as W
@@ -97,6 +98,93 @@ class PvpHandlersMixin:
             self.server.world.npcs.setdefault(npc.map_id, {})[npc.npc_id] = npc
             s.push(P.NPC_CREATE, {0: npc.blob()})
         state["wave"] += 1
+
+    def _scuffle_def(self):
+        """(ScuffleData row, CopySceneData row) for the violent-street PVP copy."""
+        tables = GD.game_tables()
+        srow = next((r for r in tables.get("ScuffleData") or []
+                     if str(r.get("ID")) == "1201"), None)
+        crow = next((r for r in tables.get("CopySceneData") or []
+                     if str(r.get("ID")) == "1201"), None)
+        return srow, crow
+
+    async def h_enter_scuffle_batttle(self, s: Session, msg) -> None:
+        """enter_scuffle_batttle {ID(0), floor(1)} — violent-street PVP map.
+
+        ScuffleAreaInfoRoot.OnClickBtn / DailyCopyUIRootLogic send it with
+        CopySceneChange=true; floor 0 = MapId 1201, floor 1 = MapId2 1202
+        (ScuffleData). The zone is a real open PVP map (MaxPlayer 50) so the
+        server ports the player there like any map switch; the daily panel's
+        CurNum (MaxPlayNum 10) is decremented on entry.
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        srow, crow = self._scuffle_def()
+        if srow is None or crow is None:
+            s.respond(msg, {0: 2})            # unknown scuffle copy
+            return
+        copy_id = str(msg.body.get(0, ""))
+        if copy_id != "1201":
+            s.respond(msg, {0: 2})
+            return
+        floor = int(msg.body.get(1, 0) or 0)
+        map_id = str(srow.get("MapID2") if floor == 1 else srow.get("MapID"))
+        db = self.server.db
+        char_id = row["id"]
+        lvl = db.get_level(char_id)
+        mn, mx = int(crow.get("MinLevel") or 0), int(crow.get("MaxLevel") or 0)
+        if not (mn <= lvl <= mx):
+            s.respond(msg, {0: 3})            # outside the level gate
+            return
+        day = economy.day_key()
+        used_key = "scuffle_used_%s" % day
+        used = db.get_progress(char_id, used_key)
+        max_play = int(crow.get("MaxPlayNum") or 10)
+        if used >= max_play:
+            s.respond(msg, {0: 4})            # daily attempts exhausted
+            return
+        db.set_progress(char_id, used_key, used + 1)
+        wp = s.world_player
+        if wp is None:
+            s.respond(msg, {0: 1})
+            return
+        old_map = wp.map_id
+        self.server.world.leave(wp)
+        wp.map_id = map_id
+        wp.pos = {"x": 400, "y": 0, "z": 400, "o": 0}
+        self.server.db.save_position(char_id, map_id, 400, 0, 400, 0)
+        self.server.world.join(wp)
+        s.respond(msg, {0: 0})
+        for other in self.server.world.others(map_id, char_id):
+            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+        for npc in self.server.world.npcs_in(map_id):
+            s.push(P.NPC_CREATE, {0: npc.blob()})
+        self.server.world.broadcast(map_id, P.AOI_ADD,
+                                    {0: W.encode_aoi_add(wp)},
+                                    exclude=char_id)
+        self._bump_daily_active(char_id, 16)  # DAILY_ACTIVE_TYPE.SCUFFLE_AREA
+        log.info("char %s entered scuffle %s floor %d (map %s, was %s)",
+                 row["name"], copy_id, floor, map_id, old_map)
+
+    async def h_ask_pickup_item(self, s: Session, msg) -> None:
+        """ask_pickup_item {serverId(0)} — collect a ground drop.
+
+        SprotoType.ask_pickup_item is registered by the client (Protocol.cs,
+        tag 119, SetRequest) but has no decompiled send site in this build;
+        the server's open-world kill grant already pays the killer directly,
+        so a pickup is a fire-and-forget ack. Walking over a dead NPC's
+        drop broadcasts nothing extra — the item is already in the bag.
+        """
+        wp = s.world_player
+        if wp is None:
+            return
+        server_id = self._int(msg.body.get(0))
+        npc = self.server.world.npcs.get(wp.map_id, {}).get(server_id)
+        log.info("char %d picked up drop %s (npc corpse %s, map %s)",
+                 wp.char_id, server_id,
+                 npc.kind if npc is not None else None, wp.map_id)
 
     async def h_single_copy_scene_npc_die(self, s: Session, msg) -> None:
         """Client-confirmed NPC kill inside a copy scene (tag 127).

@@ -198,6 +198,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUIRE_FIRST_BUY_REWARD: self.h_require_first_buy_reward,
             P.SIGN_BAR_FIGHT: self.h_sign_bar_fight,
             P.ENTER_BAR_FIGHT: self.h_enter_bar_fight,
+            P.PLAY_SOCIAL_DANCE: self.h_play_social_dance,
+            P.UPDATE_SEX_MINI_SCORE: self.h_update_sex_mini_score,
             P.ENTER_NEW_MAP: self.h_enter_new_map,
             P.CHANGE_SCENE_LINE: self.h_change_scene_line,
             P.REQUEST_LINE_STATE: self.h_request_line_state,
@@ -240,6 +242,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_SURVIVE_TOP: self.h_request_survive_top,
             P.ENTER_SURVIVE_BATTLE: self.h_enter_survive_battle,
             P.SURVIVE_BATTLE_FINISH: self.h_survive_battle_finish,
+            P.ENTER_SCUFFLE_BATTLE: self.h_enter_scuffle_batttle,
+            P.ASK_PICKUP_ITEM: self.h_ask_pickup_item,
             # guild battle (weekly war)
             P.REQ_GUILD_BATTLE_INFO: self.h_req_guild_battle_info,
             P.REQ_GUILD_BATTLE_STATE: self.h_req_guild_battle_state,
@@ -2122,6 +2126,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 out.append((g["id"], members, g["name"], 0, ""))
             out.sort(key=lambda r: (r[1], r[0]), reverse=True)
             return out[:50]
+        if sort_type == 8:            # RANK_TYPE.SEX — sexy mini-game score
+            rows = []
+            for char_id, score in db.list_top_sex_mini():
+                c = db.get_character(char_id)
+                if c:
+                    rows.append((char_id, score, c["name"],
+                                 c["profession"], ""))
+            return rows[:50]
         return []
 
     async def h_equip_item(self, s: Session, msg) -> None:

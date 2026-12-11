@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS item_attrs (
     PRIMARY KEY (char_id, item_id)
 );
 
+CREATE TABLE IF NOT EXISTS sex_mini_scores (
+    char_id     INTEGER NOT NULL REFERENCES characters(id),
+    activity_id TEXT    NOT NULL,
+    day         TEXT    NOT NULL,                   -- YYYY-MM-DD reset key
+    score       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (char_id, activity_id, day)
+);
+
 CREATE TABLE IF NOT EXISTS consign (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- listing id (consign_item.id)
     char_id    INTEGER NOT NULL REFERENCES characters(id),
@@ -1606,6 +1614,34 @@ class Database:
             (char_id, key, value, value),
         )
         self._conn.commit()
+
+    # -- sex-mini game scores (M19 time-activity type 8) ----------------------
+    def set_sex_mini_score(self, char_id: int, activity_id: str,
+                           score: int) -> None:
+        """Keep the best score reached today for the sexy mini-game.
+
+        The score feeds the SEX leaderboard (request_top_rank_list sortType
+        8 → RANK_TYPE.SEX in PlayerRankInfoRootLogic.OnClickSexBtn).
+        """
+        day = time.strftime("%Y-%m-%d")
+        self._conn.execute(
+            "INSERT INTO sex_mini_scores (char_id, activity_id, day, score)"
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(char_id, activity_id, day)"
+            " DO UPDATE SET score = MAX(sex_mini_scores.score, ?)",
+            (char_id, activity_id, day, score, score),
+        )
+        self._conn.commit()
+
+    def list_top_sex_mini(self, limit: int = 50):
+        """Best single-run sex-mini score per character (fresh day <= now)."""
+        today = time.strftime("%Y-%m-%d")
+        rows = self._conn.execute(
+            "SELECT char_id, MAX(score) AS score FROM sex_mini_scores"
+            " WHERE day = ? GROUP BY char_id ORDER BY score DESC, char_id"
+            " LIMIT ?", (today, limit),
+        ).fetchall()
+        return [(r["char_id"], r["score"]) for r in rows]
 
     # -- skills ---------------------------------------------------------------
     def list_skills(self, char_id: int):

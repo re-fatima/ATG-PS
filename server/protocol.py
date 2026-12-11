@@ -326,6 +326,8 @@ REQUEST_SURVIVE_TOP = 245
 RET_REQUEST_SURVIVE_TOP = 636
 ENTER_SURVIVE_BATTLE = 246
 SURVIVE_BATTLE_FINISH = 637
+ENTER_SCUFFLE_BATTLE = 273         # violent-street PVP copy {ID, floor}
+ASK_PICKUP_ITEM = 119              # ground-drop pickup {serverId}
 
 # --- guild battle (weekly guild-vs-guild war; GuildBattleData row 1501) ------
 REQ_GUILD_BATTLE_INFO = 285
@@ -433,6 +435,10 @@ REQUEST_DOMIN_INFO = 310
 RET_DOMIN_INFO = 684
 REQUEST_DANCE_STATE_INFO = 313
 SYNC_DANCE_STATE_INFO = 686
+PLAY_SOCIAL_DANCE = 275        # broadcast: I'm dancing {id, danceId}
+AOI_SOCIAL_DANCE = 657         # push: nearby/visible player is dancing
+UPDATE_SEX_MINI_SCORE = 277    # M19 time-activity type 8 score {id, score}
+USE_DANCE_SOUND_BOX = 314      # place a dance sound box at a map position
 REQUEST_GUILD_MAP_INFO = 319
 RET_REQUEST_GUILD_MAP_INFO = 689
 REQUEST_GUILD_MAP_DOMINE_TOP = 318
@@ -785,6 +791,10 @@ TAG_NAMES = {
     RET_DOMIN_INFO: "ret_domin_info",
     REQUEST_DANCE_STATE_INFO: "request_dance_state_info",
     SYNC_DANCE_STATE_INFO: "sync_dance_state_info",
+    PLAY_SOCIAL_DANCE: "play_social_dance",
+    AOI_SOCIAL_DANCE: "aoi_social_dance",
+    UPDATE_SEX_MINI_SCORE: "update_sex_mini_score",
+    USE_DANCE_SOUND_BOX: "use_dance_sound_box",
     REQUEST_GUILD_MAP_INFO: "request_guild_map_info",
     RET_REQUEST_GUILD_MAP_INFO: "ret_request_guild_map_info",
     REQUEST_GUILD_MAP_DOMINE_TOP: "request_guild_map_domine_top",
@@ -910,6 +920,15 @@ REQUEST_SPECS = {
     REQUEST_GUILD_BOSS: {},
     REQUEST_DOMIN_INFO: {},
     REQUEST_DANCE_STATE_INFO: {},
+    PLAY_SOCIAL_DANCE: {0: "i", 1: "s"},       # {ServerId, danceId}
+    UPDATE_SEX_MINI_SCORE: {0: "s", 1: "i"},   # {activityId, score}
+    USE_DANCE_SOUND_BOX: {0: "i", 1: "i", 2: "i"},  # {index, x, z}
+    ENTER_SCUFFLE_BATTLE: {0: "s", 1: "i"},    # {scuffle ID, floor}
+    # violent-street PVP drop pickup: {serverId(0)} (registered client
+    # request; no decompiled call site in this build)
+    ASK_PICKUP_ITEM: {0: "i"},
+    # server-initiated push: a visible player started dancing
+    AOI_SOCIAL_DANCE: {0: "i", 1: "s"},
     # facebook_link: {facebook_id(0) s, facebook_token(1) s, id(2) s account,
     #                 key(3) s, confirm(4) i, bindType(5) i}
     FACEBOOK_LINK: {0: "s", 1: "s", 2: "s", 3: "s", 4: "i", 5: "i"},

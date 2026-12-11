@@ -322,6 +322,7 @@ class WelfareHandlersMixin:
         ("1101",  7, (11, 30)),
         ("101",   3, None),       # city dance: permanently open
         ("1",    4, (20, 30)),    # bar fight: TimerActivityData "Battle Event"
+        ("1301", 8, None),        # sexy mini-game: SexMiniData ID 1301, open
     )
 
     def _bar_fight_state(self, char_id: int, aid: str) -> int:
@@ -362,8 +363,13 @@ class WelfareHandlersMixin:
                 # bar fight: signed today -> fight open (2), else sign-up (1)
                 state = self._bar_fight_state(char_id, aid)
                 sign = 1 if state == 2 else 0
+            cur = 0
+            if atype == 8:
+                # sexy mini-game: CurNum = plays today (client also bumps its
+                # own ActivityData copy each time update_sex_mini_score runs)
+                cur = self._sex_plays(char_id)
             blobs.append(P._enc.encode_object({
-                0: aid, 1: 0, 2: atype, 3: state, 4: parm, 5: "",
+                0: aid, 1: cur, 2: atype, 3: state, 4: parm, 5: "",
                 6: sign, 7: now, 8: nxt}))
         return blobs
 
@@ -623,3 +629,52 @@ class WelfareHandlersMixin:
                 0: 1, 1: 1,
                 2: sproto.encode_object_array(self._dance_state_blobs())})
         s.respond(msg, {})
+
+    async def h_play_social_dance(self, s: Session, msg) -> None:
+        """play_social_dance {id(ServerId int), danceId}.
+
+        ObjMainPlayer.SocialDance sends it once the local dance animation
+        starts; the server relays the dance to every other player on the same
+        map via the aoi_social_dance(657) push, whose handler calls
+        ObjOtherPlayer.PlayeSocialDance on the visible character. No reply
+        frame (no client response class; a fire-and-forget broadcast).
+        """
+        wp = s.world_player
+        row = self._require_char(s)
+        if wp is None or row is None:
+            return
+        dancer_id = msg.body.get(0, 0) or wp.char_id
+        dance_id = str(msg.body.get(1, "") or "10001")
+        self.server.world.broadcast(wp.map_id, P.AOI_SOCIAL_DANCE,
+                                    {0: dancer_id, 1: dance_id},
+                                    exclude=wp.char_id)
+        log.info("char %s social dance %s on map %s",
+                 row["name"], dance_id, wp.map_id)
+
+    async def h_update_sex_mini_score(self, s: Session, msg) -> None:
+        """update_sex_mini_score {id(activityId), score}.
+
+        SexGameUIRootLogic.FinishGame posts the run's score when the
+        mini-game ends; the server keeps the best score of the day (feeds the
+        SEX leaderboard via request_top_rank_list sortType 8) and bumps the
+        activity's CurNum shown on the daily-activity page.
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        activity_id = str(msg.body.get(0, ""))
+        score = max(0, int(msg.body.get(1, 0) or 0))
+        db = self.server.db
+        if activity_id:
+            db.set_sex_mini_score(row["id"], activity_id, score)
+        db.set_progress(row["id"], "sexy_plays_%s" % economy.day_key(),
+                        self._sex_plays(row["id"]) + 1)
+        s.respond(msg, {0: 0})
+        if score:
+            log.info("char %s sex-mini activity %s score %d",
+                     row["name"], activity_id, score)
+
+    def _sex_plays(self, char_id: int) -> int:
+        return self.server.db.get_progress(
+            char_id, "sexy_plays_%s" % economy.day_key())
