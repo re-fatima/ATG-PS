@@ -1011,7 +1011,7 @@ REQUEST_SPECS = {
     CHANGE_SCENE_LINE: {0: "i"},
     REQUEST_LINE_STATE: {0: "s"},
     ENTER_TELEPORT_POINT: {0: "i", 1: "i", 2: "i", 3: "i"},  # x, y, z, index
-    GATHER_OTHER_PLAYER: {0: "i"},              # characterId (unsupported)
+    GATHER_OTHER_PLAYER: {0: "i"},              # characterId (fire-and-forget)
     UPDATE_PLAYER_MAP_INFO: {0: "i"},           # characterId
     # rank pvp (provisional)
     REQUEST_RANDOM_RANK_PVP_OPPONENT: {},

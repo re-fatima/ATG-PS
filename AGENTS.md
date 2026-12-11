@@ -533,6 +533,25 @@ quickstart, then read this file for the full protocol/RE notes.
   bounds `wait_closed()` (3 s try/except) so a failing test that strands
   client sockets can't hang teardown and hide the traceback.
 
+## Latest changes (2026-12-10, enemy-revenge warp + runtime ready)
+
+- **`gather_other_player(321)` — enemy-revenge warp implemented.**
+  `EnemyRevengeRootLogic.OnClickWarpBtn` requires `EnemyWarpToolItem` (5025)
+  in the bag and sends `{characterid}`; `SprotoType.gather_other_player` has
+  NO response class (fire-and-forget). `h_gather_other_player`
+  (`handlers_pvp.py`) consumes one tool, resolves the target's map/pos
+  (online `world.get_player_anywhere` else the DB row), validates the map
+  against `MapInfoData` (`economy.map_info`; only maps the client can
+  resolve are warpable), then teleports with a fresh `enter_map` +
+  `main_player_create` push with `s.pending_world_player` set — the client's
+  `map_ready` then re-joins the world at the new position (same pattern as
+  `_begin_world_entry`). Note map 11 (`DSJ_GTA`) is `MapInfoData.Type=10`
+  (TUTORIAL_CAR per `MAPTYPE`), NOT `BIG_WORLD`(1), so the client's own
+  BigWorld gate rejects main-city targets; the real big-world zones are
+  101-111. Tests: `tests/test_gather_other_player.py` (online-target warp +
+  two denial cases). Coverage: unhandled request tags 30 → 25; suite 182
+  passed.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

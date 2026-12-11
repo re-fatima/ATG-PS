@@ -281,6 +281,74 @@ class PvpHandlersMixin:
         s.respond(msg, {0: 0, 1: str(map_id),
                         2: P.encode_position(**pos)})
 
+    async def h_gather_other_player(self, s: Session, msg) -> None:
+        """Enemy-revenge warp (tag 321, fire-and-forget).
+
+        SprotoType.gather_other_player has NO response class, so the client
+        expects no reply — EnemyRevengeRootLogic.OnClickWarpBtn closes the
+        panel, requires GameDefine.EnemyWarpToolItem (5025) in the backpack
+        and sends {characterid}.
+
+        Server side: consume one warp tool, resolve the target's current
+        map/pos (online world position, else the saved DB position), then
+        teleport the caller by pushing a fresh enter_map + main_player_create
+        (the same sequence _begin_world_entry uses). The client loads the
+        target scene and answers map_ready, which re-joins the world at the
+        new position.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        target_id = msg.body.get(0)
+        if not target_id:
+            log.info("char %s warp: missing target", row["name"])
+            return
+        db = self.server.db
+        if db.get_item_count(char_id, economy.ENEMY_WARP_TOOL_ITEM) < 1:
+            log.info("char %s warp to %s denied: no warp tool",
+                     row["name"], target_id)
+            return
+        target = self.server.world.get_player_anywhere(target_id)
+        if target is not None:
+            tmap, tpos = target.map_id, target.pos
+        else:
+            trow = db.get_character(target_id)
+            if trow is None:
+                log.info("char %s warp to %s denied: unknown target",
+                         row["name"], target_id)
+                return
+            tmap = trow["map_id"] if trow["map_id"] not in (None, "", "1") \
+                else economy.MAIN_CITY_MAP
+            tpos = {"x": trow["pos_x"], "y": trow["pos_y"],
+                    "z": trow["pos_z"], "o": trow["pos_o"]}
+        # never warp to a map the client's MapInfoData cannot resolve
+        if economy.map_info(tmap) is None:
+            log.info("char %s warp to %s denied: map %s unknown",
+                     row["name"], target_id, tmap)
+            return
+        db.add_item(char_id, economy.ENEMY_WARP_TOOL_ITEM, -1)
+        db.save_position(char_id, tmap, tpos["x"], tpos["y"], tpos["z"],
+                         tpos["o"])
+        wp = s.world_player
+        if wp is not None:
+            self.server.world.leave(wp)
+        else:
+            wp = W.WorldPlayer(s, char_id, row["name"], row["level"],
+                               row["sex"], row["profession"])
+            wp.potion_index = int(row["potion_index"] or 0)
+            wp.weapon_item_id = db.get_equipped(char_id, 0)
+            wp.pk_mode = int(row["pk_mode"] or 0)
+        wp.map_id = tmap
+        wp.pos = dict(tpos)
+        wp.line_index = 0
+        s.pending_world_player = wp
+        self._sync_backpack(s, char_id)
+        s.push(P.ENTER_MAP, {0: str(tmap), 1: 0, 2: 1})
+        self._push_main_player_create(s, wp)
+        log.info("%s warped to map %s (target %s)", row["name"], tmap,
+                 target_id)
+
     # ------------------------------------------------------------------
     # rank pvp (tianTi ladder)
     # ------------------------------------------------------------------

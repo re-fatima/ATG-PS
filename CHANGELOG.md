@@ -6,6 +6,32 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Enemy-revenge warp (`gather_other_player`, 321)
+
+- **Handler** `h_gather_other_player` in `server/handlers_pvp.py`
+  (`PvpHandlersMixin`), dispatched at `P.GATHER_OTHER_PLAYER`. The
+  decompiled `SprotoType.gather_other_player` has **no response class**, so
+  the flow is fire-and-forget: the server consumes one
+  `GameDefine.EnemyWarpToolItem` (5025, `economy.ENEMY_WARP_TOOL_ITEM`),
+  resolves the target's current map/pos (online `world.get_player_anywhere`
+  first, then the saved DB row), validates the destination against
+  `MapInfoData` (`economy.map_info`), and teleports the caller by pushing a
+  fresh `enter_map(503)` + `main_player_create(504)` with the world player
+  reparented to the target map (mirrors `_begin_world_entry`); the client's
+  `map_ready` re-joins it at the new position.
+- **Guards**: missing tool, unknown target, unresolvable map, and missing
+  `characterid` all deny the warp silently (no reply, no teleport, no
+  consumption) and are logged.
+- **`economy.py`**: `ENEMY_WARP_TOOL_ITEM = 5025` + `map_info(map_id)`
+  helper (MapInfoData lookup).
+- **Tests**: `tests/test_gather_other_player.py` — warp to an *online*
+  target in another big-world map (tool consumed, caller relocated to the
+  exact target pos, `enter_map`/`main_player_create` pushed, `map_ready`
+  re-joins), and the two negative cases.
+- **Coverage**: unhandled client→server request tags drop 30 → **25**
+  (`tools/audit_protocol_coverage.py`; server handler tags now 200).
+  Full suite **182 passed, 9 skipped**.
+
 ## Milestone 15 — Mount customization
 
 ### 2026-12-10 — Car list / equip / color buy against the real client

@@ -20,6 +20,7 @@
 | 14 — Team / multi-co-op | ✔ done | Team lifecycle (create/invite/join/apply/search/kick/leave, goal reconfig) + matchmaking-state pushes; see `handlers_team.py`; random/pvp matching still stubbed |
 | — — Friends | ✔ done | Friends + enemy list (apply/approve/refuse/del/search/random/useinfo); `test_friends.py` |
 | 15 — Mount customization | ✔ done | `MountData`/`ColorData` extraction; car list (235→630 push), equip (236→631), color buy/select (241→632), `change_mount_state` (267); colors persist in `characters.car_colors`; car UI wait boxes close on the ret pushes |
+| — — Enemy-revenge warp | ✔ done | `gather_other_player(321)` consumes `EnemyWarpToolItem` (5025), resolves the target's map/pos (online world, else DB), teleports the caller via a fresh `enter_map`+`main_player_create` push; `test_gather_other_player.py` |
 
 ## What Milestone 8 added
 

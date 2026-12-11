@@ -107,8 +107,8 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
-client tags **409**, server handlers **195**, RPC tags **19**, RPC handlers
-**18/19**, unhandled request tags (<500) **30**.)
+client tags **409**, server handlers **200**, RPC tags **19**, RPC handlers
+**18/19**, unhandled request tags (<500) **25**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
   (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
@@ -116,11 +116,12 @@ client tags **409**, server handlers **195**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **30 client→server requests (`<500`) with no handler** — mostly
-  client-only UI effects (`use_dance_sound_box`, `gather_other_player`, …)
-  whose server side is nonexistent or purely broadcast. They are logged,
-  never guessed. (`local_character_attack` moved OUT of this list — the
-  in-world PvP handler applies and syncs player damage.)
+- **25 client→server requests (`<500`) with no handler** — mostly
+  client-only UI effects (`use_dance_sound_box`, …) whose server side is
+  nonexistent or purely broadcast. They are logged, never guessed.
+  (`local_character_attack` and `gather_other_player` moved OUT of this list
+  — the in-world PvP handler applies damage, and the revenge warp handler
+  consumes the warp tool and teleports the caller.)
 - **`equip_inlay`, `weapon_inhert`** — inlay/gem and weapon-inherit flows
   would need a gem/inlay model that neither the server nor the captured
   frames define.

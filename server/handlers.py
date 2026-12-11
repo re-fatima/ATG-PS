@@ -189,6 +189,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_LINE_STATE: self.h_request_line_state,
             P.ENTER_TELEPORT_POINT: self.h_enter_teleport_point,
             P.UPDATE_PLAYER_MAP_INFO: self.h_update_player_map_info,
+            P.GATHER_OTHER_PLAYER: self.h_gather_other_player,
             # rank pvp ladder
             P.REQUEST_RANDOM_RANK_PVP_OPPONENT:
                 self.h_request_random_rank_pvp_opponent,

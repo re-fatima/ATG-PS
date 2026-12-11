@@ -230,6 +230,20 @@ def color_data(color_id) -> dict | None:
             return r
     return None
 
+
+# EnemyRevengeRootLogic.OnClickWarpBtn consumes this item to teleport to the
+# target (GameDefine.EnemyWarpToolItem). ItemData row 5025 "仇杀传送道具".
+ENEMY_WARP_TOOL_ITEM = 5025
+
+
+def map_info(map_id) -> dict | None:
+    """MapInfoData row for a map id (the client's map/scene table)."""
+    mid = str(map_id)
+    for r in GD.game_tables().get("MapInfoData") or []:
+        if r.get("ID") == mid:
+            return r
+    return None
+
 # guild shop (SHOP_TYPE.GUILD_SHOP tab, bought with guild contribution — the
 # real ShopData Shop=3 rows). Most goods cost GUILD_CONTRIBUTE (PriceType 3);
 # the exp-packs 5011/5012/5013 cost DIAMOND (PriceType 2) and are level-gated.
