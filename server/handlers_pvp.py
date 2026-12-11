@@ -430,6 +430,137 @@ class PvpHandlersMixin:
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
 
+    # ------------------------------------------------------------------
+    # IAP purchase + first-buy (commercial grants via ret_commercail_reward)
+    # ------------------------------------------------------------------
+    # Client flow: GameManager.Billing(sku) starts the store purchase; the
+    # Android activity's PurchaseInfoToServerToVerify splits
+    # "productId#packageName#token#payload" and posts `check_purchase` (266).
+    # The server replies with NOTHING (no response class) and pushes
+    # ret_commercail_reward (650), which ret_commercail_reward_handler uses to
+    # close the wait box and consume the purchase.
+    #
+    # CommercailTYPE enum (GameDefine): 0 LEVEL, 1 INVEST, 2 FIRSTBUY,
+    # 3 BIGSALE, 4 DAILYBUY, 5 DAILYACTIVE, 6 SHOP, 7 VIP.
+
+    def _commercail_reward_body(self, typ: int, parm2: str, items,
+                                state: int = 0,
+                                product_id: str = "") -> bytes:
+        blobs = sproto.encode_object_array([
+            sproto.encode_object(
+                {0: str(iid), 1: cnt, 2: qual})
+            for iid, cnt, qual in items
+        ])
+        fields = {0: blobs, 1: typ, 2: 0, 3: parm2, 7: state}
+        if product_id:
+            fields[4] = product_id
+        return sproto.encode_object(fields)
+
+    def _push_commercail(self, s: Session, typ: int, parm2: str, items,
+                         state: int = 0, product_id: str = "") -> None:
+        s.push_raw(P.RET_COMMERCAIL_REWARD,
+                   self._commercail_reward_body(typ, parm2, items, state,
+                                                product_id))
+
+    async def h_check_purchase(self, s: Session, msg) -> None:
+        """check_purchase {productId, token, payload, packageName}.
+
+        Grants the matching BigPackageData IAP pack (ProductId = store SKU).
+        No billing is possible in the sandbox, so a valid SKU pays out
+        immediately; the purchase cannot be double-spent (state 1 on re-use).
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        db = self.server.db
+        product_id = str(msg.body.get(0, ""))
+        gpack = economy.pack_by_product(product_id)
+        if gpack is None:
+            log.info("char %s check_purchase unknown SKU %r",
+                     row["name"], product_id)
+            self._push_commercail(s, 3, "", [], state=1)
+            return
+        if not db.get_progress(char_id, "bigpack_bought_%s" % gpack["id"]):
+            db.set_progress(char_id, "bigpack_bought_%s" % gpack["id"], 1)
+            db.set_progress(char_id, "firstbuy_eligible", 1)
+            rewards = economy.big_package_rewards(gpack, row["profession"])
+            self._grant_reward_list(s, char_id, rewards)
+            await self._push_big_packs(s, char_id)
+            log.info("char %s IAP purchase %r granted pack %s",
+                     row["name"], product_id, gpack["id"])
+        else:
+            log.info("char %s IAP purchase %r already consumed (pack %s)",
+                     row["name"], product_id, gpack["id"])
+        # ack regardless so the store token consumes and the wait box closes
+        rewards = economy.big_package_rewards(gpack, row["profession"])
+        self._push_commercail(s, 3, gpack["id"], rewards,
+                              product_id=gpack.get("id") and product_id)
+
+    def _grant_reward_list(self, s: Session, char_id: int,
+                           reward_items) -> None:
+        """Grant [(itemId, count, quality)] — currencies via add_currency."""
+        db = self.server.db
+        tips = []
+        for item_id, cnt, _qual in reward_items:
+            if item_id == 1001:
+                db.add_currency(char_id, economy.CURRENCY_CASH, cnt)
+            elif item_id == 1002:
+                db.add_currency(char_id, economy.CURRENCY_INGOT, cnt)
+            elif item_id == 1003:
+                db.add_currency(char_id, economy.CURRENCY_DIAMOND, cnt)
+            else:
+                db.add_item(char_id, item_id, cnt)
+            tips.append((item_id, cnt))
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
+        self._sync_backpack(s, char_id)
+
+    async def h_request_first_buy(self, s: Session, msg) -> None:
+        """request_first_buy — ret_request_first_buy {ID, state} push.
+
+        FunctionBtnRootLogic/StrongerLineLogic open the first-buy panel and
+        wait on tag 259; ret_request_first_buy_handler closes it and calls
+        FirstBuyRootLogic.Reset. state 1 = eligible to claim.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        fbd = economy.first_buy_data()
+        if fbd is None:
+            return
+        state = 1 if db.get_progress(row["id"], "firstbuy_eligible") else 0
+        s.push_raw(P.RET_REQUEST_FIRST_BUY,
+                   sproto.encode_object({0: fbd["id"], 1: state}))
+
+    async def h_require_first_buy_reward(self, s: Session, msg) -> None:
+        """require_first_buy_reward {ID} — claim the first-buy gift.
+
+        Only reachable from FirstBuyRootLogic at CurState 1 (a diamond/IAP
+        pack was purchased). Pushes ret_commercail_reward (FIRSTBUY) with the
+        FirstBuyData profession set + shared slots; FirstBuyRootLogic.UpdateInfo
+        then hides the panel and the sale button.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        db = self.server.db
+        req_id = str(msg.body.get(0, ""))
+        fbd = economy.first_buy_data()
+        if fbd is None or req_id != fbd["id"]:
+            self._push_commercail(s, 2, req_id, [], state=1)
+            return
+        if not db.get_progress(char_id, "firstbuy_eligible") \
+                or db.get_progress(char_id, "firstbuy_claimed"):
+            self._push_commercail(s, 2, req_id, [], state=1)
+            return
+        db.set_progress(char_id, "firstbuy_claimed", 1)
+        rewards = (fbd["prof"].get(row["profession"], []) + fbd["items"])
+        self._grant_reward_list(s, char_id, rewards)
+        self._push_commercail(s, 2, req_id, rewards)
+        log.info("char %s claimed first-buy reward %s", row["name"], req_id)
+
     async def _grant_copy_reward(self, s: Session, reward: dict) -> None:
         """Shared payout for a cleared dungeon."""
         row = self._require_char(s)

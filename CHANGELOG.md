@@ -31,11 +31,28 @@ Wired the big-pack shop end-to-end from the decompiled `BigPackPageLogic.cs`
   the table transform (SellType, PriceType/PriceCost, LevelMin/Max, the XD/QJ/NQ
   reward columns); recharge-gated packs are withheld (no billing in the sandbox).
 
-Coverage: handlers **212**, request specs **178**, response specs **164**,
-`check_protocol_specs.py` 0 issues. New/updated tests:
-`test_buy_big_pack` (now purchases a real `BigPackageData` row once per
-player), `test_request_big_pack_pushes` (tests/test_pvp_dungeons.py).
-Full suite **195 passed, 9 skipped**.
+IAP (`check_purchase` 266) and the first-buy gift flow were wired on top:
+
+- `check_purchase` (266) — posted by `GameManager.PurchaseInfoToServerToVerify`
+  after a successful store billing with the
+  `productId#packageName#token#payload` four-string body. The sandbox has no
+  billing, so a matching `BigPackageData` `ProductId` SKU pays out immediately:
+  mark bought, grant the profession XD/QJ/NQ set + ItemID5, re-fire the 648/656
+  pack lists, and ack via the `ret_commercail_reward` (650) push
+  (`CommercailTYPE.BIGSALE`, items List<item> with quality) that
+  `ret_commercail_reward_handler` uses to close the 266 wait box and consume
+  the store token. Re-posting a consumed SKU acks state 0 without re-granting.
+- `request_first_buy` (259) → `ret_request_first_buy` (647) `{ID, state}`
+  (state 1 once any IAP/diamond pack was bought; gates FirstBuyRootLogic).
+  `require_first_buy_reward` (264) → `ret_commercail_reward` (650) with
+  `CommercailTYPE.FIRSTBUY`, granting the real `FirstBuyData` row 1
+  profession set + shared slots (gold 1001 x88888, ingot 1002 x666, 5012 x3,
+  9002 x20), one-shot.
+
+Coverage: handlers **215**, request specs **183**, response specs **166**,
+`check_protocol_specs.py` 0 issues. New tests:
+`test_check_purchase_iap_grant`, `test_first_buy_request_and_claim`
+(tests/test_pvp_dungeons.py). Full suite **197 passed, 9 skipped**.
 
 ## 2026-12-10 — Bar-fight time activity (M19)
 

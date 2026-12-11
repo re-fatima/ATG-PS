@@ -702,6 +702,26 @@ quickstart, then read this file for the full protocol/RE notes.
   test bought `big_pack("1")` which collides with BigPackageData row 1 (IAP
   SellType 0). `tests/test_pvp_dungeons.py test_buy_big_pack` now buys the
   real `BigPackageData` row 401.
+- **IAP purchase + first-buy (commercial grants)** — `check_purchase` (266)
+  carries `productId#packageName#token#payload` (from
+  `GameManager.PurchaseInfoToServerToVerify` after a successful store billing);
+  no billing in the sandbox, so the server matches the SKU against
+  `BigPackageData.ProductId`, grants the pack once
+  (`bigpack_bought_<id>`), and acks via the **`ret_commercail_reward` (650)**
+  push — this is the push that CLOSES the client's 266/264 wait boxes (see
+  `ret_commercail_reward_handler`, which also `UpdateComsumed`s the token and
+  shows the items). CommercailTYPE (GameDefine): 0 LEVEL, 1 INVEST, 2 FIRSTBUY,
+  3 BIGSALE, 4 DAILYBUY, 5 DAILYACTIVE, 6 SHOP, 7 VIP. The 650 items field is
+  `List<item>` (`{0 itemId(string), 1 count, 2 quality}`), total-prefixed like
+  every "oa" body.
+- **First-buy gift**: `request_first_buy` (259, no fields) →
+  `ret_request_first_buy` (647) `{ID, state}`; state 1 once ANY IAP/diamond
+  pack was bought (progress `firstbuy_eligible`). `require_first_buy_reward`
+  (264) `{ID}` → 650 with type FIRSTBUY, granting the real `FirstBuyData` row
+  1 (XD 46400 / QJ 47400 / NQ 48400 weapon + gold 1001 x88888 + ingot 1002
+  x666 + 5012 x3 + 9002 x20), one-shot (`firstbuy_claimed`).
+  `FirstBuyRootLogic.OnClickBuyBtn` opens the claim via wait box 264; the sale
+  button hides through 650 FIRSTBUY's `parm2`.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 

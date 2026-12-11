@@ -621,6 +621,65 @@ def big_package_eligible(pack: dict, level: int) -> bool:
             or not pack.get("recharge_min")
             and pack["min_level"] <= level <= pack["max_level"])
 
+
+def big_package_rewards(pack: dict, profession: int) -> list[tuple]:
+    """Reward list for commercial grants: [(itemId, count, quality)].
+
+    Like `big_package_items` but keeps each reward's Quality column (the
+    client's SimpleRewardRootLogic colors the grant from it).
+    """
+    prefix = _PACK_PREFIX.get(profession, "XD")
+    rows = pack["rows"]
+    items = []
+    for i in range(1, 5):
+        iid = rows.get(prefix + "ItemID%d" % i)
+        if iid:
+            items.append((int(iid),
+                          int(rows.get(prefix + "ItemCount%d" % i) or 0),
+                          int(rows.get(prefix + "Quality%d" % i) or 0)))
+    if rows.get("ItemID5"):
+        items.append((int(rows["ItemID5"]),
+                      int(rows.get("ItemCount5") or 0),
+                      int(rows.get("Quality5") or 0)))
+    return items
+
+
+def pack_by_product(product_id) -> dict | None:
+    """BigPackageData row whose ProductId matches an IAP store SKU."""
+    if not product_id:
+        return None
+    pid = str(product_id).strip().lower()
+    for r in (GD.game_tables().get("BigPackageData") or []):
+        if str(r.get("ProductId") or "").strip().lower() == pid:
+            return _big_package_row(r)
+    return None
+
+
+def first_buy_data() -> dict | None:
+    """FirstBuyData row 1 -> {id, prof{XD: [...], QJ: [...], NQ: [...]},
+    items: [(itemId, count, quality)]} shared slots ItemID2..5."""
+    rows = GD.game_tables().get("FirstBuyData") or []
+    if not rows:
+        return None
+    r = rows[0]
+    prof_items, common = {}, []
+    for prof, prefix in _PACK_PREFIX.items():
+        entry = []
+        for i in range(1, 5):
+            iid = r.get(prefix + "ItemID%d" % i)
+            if iid:
+                entry.append((int(iid),
+                              int(r.get(prefix + "ItemCount%d" % i) or 0),
+                              int(r.get(prefix + "Quality%d" % i) or 0)))
+        prof_items[prof] = entry
+    for i in range(2, 6):
+        iid = r.get("ItemID%d" % i)
+        if iid:
+            common.append((int(iid),
+                           int(r.get("ItemCount%d" % i) or 0),
+                           int(r.get("Quality%d" % i) or 0)))
+    return {"id": str(r.get("ID")), "prof": prof_items, "items": common}
+
 # --- slot machine ------------------------------------------------------------
 # three reels of 0..5; three of a kind pays 10x, a pair pays 2x
 SLOT = {

@@ -350,6 +350,105 @@ async def test_request_big_pack_pushes(server):
         "same pack set for the shop panels"
     await c.close()
 
+@pytest.mark.asyncio
+async def test_check_purchase_iap_grant(server):
+    """check_purchase grants the BigPackageData IAP pack (ProductId SKU).
+
+    ret_commercail_reward(650) acks with CommercailTYPE BIGSALE, the pack is
+    marked bought, and a second purchase does not double-grant.
+    """
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "IapBuyer")
+
+    unknown_items = srv.db.get_item_count(char_id, 40102)
+    await c.send_request(P.CHECK_PURCHASE, {0: "no_such_sku",
+                                            1: "tok", 2: "pay", 3: "com"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret is not None, "check_purchase always acks with 650"
+    assert ret.body[7] == 1, "unknown SKU rejected with state 1"
+    assert srv.db.get_item_count(char_id, 40102) == unknown_items, \
+        "no grant for an unknown SKU"
+
+    pack = economy.pack_by_product("new_user_pack_499")
+    assert pack is not None and pack["id"] == "4"
+    rewards = economy.big_package_rewards(pack, 0)
+    await c.send_request(P.CHECK_PURCHASE, {0: "new_user_pack_499",
+                                            1: "tok", 2: "pay", 3: "com"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret is not None
+    assert ret.body[1] == 3, "CommercailTYPE.BIGSALE"
+    assert ret.body[7] == 0, "granted purchase acks with state 0"
+    assert ret.body[3] == "4"
+    items = {sproto.decode_typed(b, _REWARD_ITEM_SPEC)[0]:
+             sproto.decode_typed(b, _REWARD_ITEM_SPEC)[1]
+             for b in ret.body[0]}
+    _CURRENCY_ITEM = {1001: economy.CURRENCY_CASH,
+                      1002: economy.CURRENCY_INGOT,
+                      1003: economy.CURRENCY_DIAMOND}
+    for iid, cnt in [(i, cnt2) for i, cnt2, _q in rewards]:
+        if iid in _CURRENCY_ITEM:
+            got = srv.db.get_currency(char_id, _CURRENCY_ITEM[iid])
+        else:
+            got = srv.db.get_item_count(char_id, iid)
+        assert got >= cnt, f"IAP reward {iid}x{cnt} missing"
+    assert str(rewards[0][0]) in items, \
+        "650 items list carries the profession set"
+    assert srv.db.get_progress(char_id, "bigpack_bought_4") == 1
+    assert srv.db.get_progress(char_id, "firstbuy_eligible") == 1
+
+    pre = srv.db.get_item_count(char_id, rewards[0][0])
+    await c.send_request(P.CHECK_PURCHASE, {0: "new_user_pack_499",
+                                            1: "tok", 2: "pay", 3: "com"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret.body[7] == 0, "store token still consumes, but no double grant"
+    assert srv.db.get_item_count(char_id, rewards[0][0]) == pre, \
+        "duplicate purchase must not re-grant"
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_first_buy_request_and_claim(server):
+    """request_first_buy -> 647 {state}; first-buy gift claims via 650."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "FirstBuyer")
+
+    await c.send_request(P.REQUEST_FIRST_BUY)
+    ret = await c.next_push(P.RET_REQUEST_FIRST_BUY)
+    assert ret is not None, "request_first_buy must push ret_request_first_buy"
+    assert ret.body[0] == "1" and ret.body[1] == 0, \
+        "first-buy unavailable before any purchase"
+
+    # claiming before eligibility is rejected (state 1, no grant)
+    await c.send_request(P.REQUIRE_FIRST_BUY_REWARD, {0: "1"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret.body[1] == 2 and ret.body[7] == 1
+
+    # buy the IAP big pack -> unlocks first-buy
+    await c.send_request(P.CHECK_PURCHASE, {0: "new_user_pack_999",
+                                            1: "t", 2: "p", 3: "c"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret.body[7] == 0 and ret.body[1] == 3
+
+    await c.send_request(P.REQUEST_FIRST_BUY)
+    ret = await c.next_push(P.RET_REQUEST_FIRST_BUY)
+    assert ret.body[1] == 1, "first-buy eligible after a purchase"
+
+    cash_before = srv.db.get_currency(char_id, economy.CURRENCY_CASH)
+    await c.send_request(P.REQUIRE_FIRST_BUY_REWARD, {0: "1"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret.body[1] == 2, "CommercailTYPE.FIRSTBUY"
+    assert ret.body[7] == 0
+    assert ret.body[3] == "1"
+    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) >= \
+        cash_before + 88888, "first-buy gold (ItemID2 1001) granted"
+    assert srv.db.get_progress(char_id, "firstbuy_claimed") == 1
+
+    pre = srv.db.get_currency(char_id, economy.CURRENCY_CASH)
+    await c.send_request(P.REQUIRE_FIRST_BUY_REWARD, {0: "1"})
+    ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
+    assert ret.body[7] == 1, "first-buy reward is one-shot"
+    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) == pre
+    await c.close()
 
 @pytest.mark.asyncio
 async def test_rank_pvp_ladder_flow(server):

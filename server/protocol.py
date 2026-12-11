@@ -263,6 +263,11 @@ WATCH_VIDEO_INFO = 452      # rewarded-ad viewed; server credits a reward
 BUY_BIG_PACK = 272          # BigPackageData/DailyBuyData pack purchase {ID}
 REQUEST_BIG_PACK = 260      # ask for the welfare big-pack list (-> 648 push)
 REQUEST_SPECIAL_BIG_PACK = 274  # mystery-shop / big-sale packs (-> 656 push)
+REQUEST_FIRST_BUY = 259     # first-buy (FirstBuyData) panel state (-> 647 push)
+REQUIRE_FIRST_BUY_REWARD = 264  # claim the first-buy reward {ID} (-> 650 push)
+CHECK_PURCHASE = 266        # IAP store purchase {productId, token, payload, packageName} (-> 650 push)
+RET_REQUEST_FIRST_BUY = 647     # push: {ID(string), state}
+RET_COMMERCAIL_REWARD = 650     # push: commercial pack grant {items, type, parm1, parm2, productId, state}
 SIGN_BAR_FIGHT = 282        # enroll in the bar-fight time activity (State 1)
 ENTER_BAR_FIGHT = 207       # start the bar-scene brawl (State 2)
 REQUEST_BAR_FIGHT = 206     # (registered, never sent by the client)
@@ -624,6 +629,11 @@ TAG_NAMES = {
     REQUEST_SPECIAL_BIG_PACK: "request_special_big_pack",
     RET_REQUEST_BIG_PACK: "ret_request_big_pack",
     RET_SPECIAL_BIG_PACK: "ret_special_big_pack",
+    REQUEST_FIRST_BUY: "request_first_buy",
+    REQUIRE_FIRST_BUY_REWARD: "require_first_buy_reward",
+    CHECK_PURCHASE: "check_purchase",
+    RET_REQUEST_FIRST_BUY: "ret_request_first_buy",
+    RET_COMMERCAIL_REWARD: "ret_commercail_reward",
     SIGN_BAR_FIGHT: "sign_bar_fight",
     ENTER_BAR_FIGHT: "enter_bar_fight",
     REQUEST_BAR_FIGHT: "request_bar_fight",
@@ -1056,9 +1066,15 @@ REQUEST_SPECS = {
     BUY_BIG_PACK: {0: "s"},                    # pack ID (BigPackageData/DailyBuyData)
     REQUEST_BIG_PACK: {},                    # no fields; server pushes the pack list
     REQUEST_SPECIAL_BIG_PACK: {},            # no fields; server pushes the pack list
+    REQUEST_FIRST_BUY: {},                   # no fields; server pushes 647
+    REQUIRE_FIRST_BUY_REWARD: {0: "s"},      # first-buy reward pack ID
+    CHECK_PURCHASE: {0: "s", 1: "s", 2: "s", 3: "s"},
     # server-initiated pushes (decoded client-side with these request classes)
     RET_REQUEST_BIG_PACK: {0: "s", 1: "i", 2: "i", 3: "oa"},   # ID,state,end_time,map<string,special_big_pack>
     RET_SPECIAL_BIG_PACK: {0: "oa"},         # map<string, special_big_pack>
+    RET_REQUEST_FIRST_BUY: {0: "s", 1: "i"}, # {ID, state}
+    RET_COMMERCAIL_REWARD: {0: "oa", 1: "i", 2: "i", 3: "s",
+                            4: "s", 5: "s", 6: "s", 7: "i"},
     SIGN_BAR_FIGHT: {0: "s"},              # activity ID
     ENTER_BAR_FIGHT: {0: "s"},             # activity ID
     REQUEST_BAR_FIGHT: {},
@@ -1261,6 +1277,9 @@ RESPONSE_SPECS = {
     BUY_BIG_PACK: {0: "i"},
     RET_REQUEST_BIG_PACK: {0: "s", 1: "i", 2: "i", 3: "oa"},
     RET_SPECIAL_BIG_PACK: {0: "oa"},
+    RET_REQUEST_FIRST_BUY: {0: "s", 1: "i"},
+    RET_COMMERCAIL_REWARD: {0: "oa", 1: "i", 2: "i", 3: "s",
+                            4: "s", 5: "s", 6: "s", 7: "i"},
     SIGN_BAR_FIGHT: {0: "i"},
     ENTER_BAR_FIGHT: {0: "i"},
     REQUEST_BAR_FIGHT: {0: "i"},
