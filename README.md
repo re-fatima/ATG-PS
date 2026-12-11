@@ -18,7 +18,7 @@ the **original `Assembly-CSharp.dll` running headlessly under Mono**.
 ## Handoff status (2026-12-10)
 
 Everything below is committed on `main` and covered by the regression suite
-(**182 passed, 9 skipped** — the skips are real-client sim scenarios that
+(**187 passed, 9 skipped** — the skips are real-client sim scenarios that
 need `mono-complete`).
 
 | | System | Status |
@@ -32,6 +32,8 @@ need `mono-complete`).
 | — | Quick-use potion `change_potion` (185 → char.potionIndex tag 12) | ✔ committed, persists + rides spawn blob |
 | — | Mount customization (`mount_use_color` 241 → 632, `change_mount_state` 267, car list/equip rewired to 630/631 pushes, `MountData`/`ColorData` tables) | ✔ committed, colors persist in `characters.car_colors` |
 | — | Enemy-revenge warp `gather_other_player` (321) | ✔ committed, consumes `EnemyWarpToolItem` (5025), resolves target map/pos (online else DB), teleports via fresh `enter_map` + spawn push |
+| 16 | Mission dialogs / surveys (`update_misison_parm` 178 / `update_misison_complete` 182) | ✔ committed, sub-step advance until objectives met → complete pays reward + auto-accepts chain |
+| — | Team protocol audit (`gather_team` 177) | ✔ closed: registered but **never sent** by the client (dead protocol, no behavior guessed) |
 | — | README rewritten as this handoff; `pytest.ini` added | ✔ |
 
 On top of the long list of fully rebuilt systems (see
@@ -140,6 +142,11 @@ per-tag report is `docs/PROTOCOL_COVERAGE.md`. Quick summary:
   level packs, daily retrieve, daily active, daily buy, invest pack, VIP /
   monthly card, dance, download reward, wild boss raid, survive mode, tower,
   slot machine.
+- **Mission dialog flow (178/182)**: `update_misison_parm` advances one
+  sub-step per dialog OK until the `MissionData` count is met (state flips
+  to complete), `update_misison_complete` pays the reward + auto-accepts the
+  chain mission — both fire-and-forget pushes backed by the real 622-mission
+  `MissionData` table (`tests/test_mission_dialog.py`).
 - **Leaderboard (191→598)**: FIGHT / LEVEL / GUILD boards from real DB.
 - **Quick-use potion (185)**: selection persisted (`characters.potion_index`)
   and carried in the spawn blob (`character.potionIndex` field 12).
@@ -208,7 +215,7 @@ research/          client dumps, notes, extracted tables
 ## Testing
 
 ```bash
-python3 -m pytest tests/ -q     # full suite (173 passed, 9 skipped, ~1.5 min)
+python3 -m pytest tests/ -q     # full suite (187 passed, 9 skipped, ~1.5 min)
 ```
 
 Every handler ships integration tests that drive a real server over a socket
@@ -216,7 +223,8 @@ Every handler ships integration tests that drive a real server over a socket
 suites: `test_friends.py`, `test_team.py`, `test_economy.py`,
 `test_game_systems.py`, `test_guild_battle.py`, `test_world_entry.py` (incl.
 PvP HP-sync + leaderboard + potion), `test_pvp_dungeons.py`,
-`test_wild_survive.py`, `test_rank_list.py`.
+`test_wild_survive.py`, `test_rank_list.py`, `test_mission_dialog.py`,
+`test_gather_other_player.py`.
 
 ---
 
@@ -224,24 +232,36 @@ PvP HP-sync + leaderboard + potion), `test_pvp_dungeons.py`,
 
 Current coverage baseline (regenerate with
 `python3 tools/audit_protocol_coverage.py`): client tags **409**, server
-handlers **200**, request specs **161**, response specs **153**, unhandled
-client→server request tags (**<500**) **25**.
+handlers **202**, request specs **162**, response specs **155**, unhandled
+client→server request tags (**<500**) **23**.
 
 The audit table in `docs/PROTOCOL_COVERAGE.md` marks every unhandled tag.
 Ranked candidates to tackle next (each: client-path trace → implement →
 spec-audit → e2e test → real-client scenario):
 
-1. **Attribute inheritance** (`attribute_inhert` 351, `weapon_inhert` 305,
+1. **`ask_pickup_item` (119)** — dangling loot pickup. The client's
+   `ObjDropItem` walks over a drop (CheckPickRange 5f, interval 0.5f) and
+   sends `{serverId long}`; `drop_item_info` (527) pushes already exist in
+   `_spawn_test_env`, the pickup grant + `update_item`/`aoi`-broadcast and
+   loot-owner/permission rules are not yet implemented.
+2. **`select_pk_character` (135)** — pick a target G for PK in PK mode
+   (client `SelectPKCharacter` flow); request/response classes exist, no
+   handler yet (one of only 23 unhandled <500).
+3. **`real_pvp_register` (138) / `car_chase_result` (193) /
+   `request_guild_reward` (196)** — the discounted PvP "real battle"
+   registration, the car-chase minigame result, and guild reward claims all
+   have client classes but no server handler yet.
+4. **Attribute inheritance** (`attribute_inhert` 351, `weapon_inhert` 305,
    `equip_inlay` 304, `gem_use` 549/cluster). `EquipInhertRootLogic` copies
    a selected `random_attri` row between items; inlay/gem needs the gem +
    socket model neither server nor captures define — genuinely new ground.
-2. **Team matchmaking** (214/216/681) — the M14 lifecycle is verified but
+5. **Team matchmaking** (214/216/681) — the M14 lifecycle is verified but
    random/pvp matching is still stubbed in `server/handlers_team.py`.
-3. **`ask_confirm` (601)** — the one `SetResponse` tag without a server
+6. **`ask_confirm` (601)** — the one `SetResponse` tag without a server
    handler; we never emit the prompt today.
-4. **Self-host the streamed map-scene assets** (`Bundle/Scene/*.bundle`) so
+7. **Self-host the streamed map-scene assets** (`Bundle/Scene/*.bundle`) so
    the real 3D scene loads on device (see `AGENTS.md` "Asset download").
-5. **Two-client Mono sim variant** to push a real multiplayer handshake
+8. **Two-client Mono sim variant** to push a real multiplayer handshake
    (e.g. PvP damage) through two genuine clients.
 
 General continuation workflow (see `AGENTS.md` for the accumulated RE notes):

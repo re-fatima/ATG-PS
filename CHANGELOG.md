@@ -6,6 +6,46 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Mission dialogs / surveys (`update_misison_parm`/`update_misison_complete`, 178/182)
+
+- **Handlers** `h_update_misison_parm` + `h_update_misison_complete` in
+  `server/handlers.py`, dispatched at `P.UPDATE_MISISON_PARM` /
+  `P.UPDATE_MISISON_COMPLETE`. Both are **fire-and-forget** (no response
+  class in the decompiled client — verified in
+  `analysis/SprotoType/update_misison_parm.cs` and
+  `update_misison_complete.cs`): the server pushes state updates, never
+  replies with a session.
+- **Dialog OK = one sub-step.** `DialogMissionUIRoot.DialogUILogic.
+  OnClickOkBtn` (multi-delivery missions before the last step) and
+  `SurveyItemManager.FinishSurveyItem` send `update_misison_parm
+  {missionId string, paramType, paramValue}` to advance one sub-step;
+  `h_update_misison_parm` bumps `missions.progress` toward the
+  `MissionData` target count, flipping `state` to 1 (complete) only once
+  the count is met, then pushes `sync_mission` (540).
+- **`update_misison_complete` pays out.** The dialog's Complete/OK button
+  and `StoryDialogRootLogic` send `{missionId string}`; the server only
+  completes missions whose objectives are actually met (state 1,
+  progress ≥ count), then runs the same reward pipeline as
+  `h_complete_mission` (gold/diamond/items from the `MissionData` reward,
+  `show_reward_items_tips`(638) push, backpack sync) and auto-accepts the
+  chain's `next` mission. Unknown or objective-missing missions are logged
+  and ignored — the server is authoritative, the client cannot pay itself.
+- **Request specs** `UPDATE_MISISON_PARM: {0:"s",1:"i",2:"i"}` and
+  `UPDATE_MISISON_COMPLETE: {0:"s"}` (mission ids travel as strings, per
+  the SprouteType classes). Also discovered: the existing `ACCEPT/COMPLETE/
+  ABANDON_MISSION` (112/113/114) request specs are **string** mission ids
+  (`{0:"s",...}`), not `{0:"i"}` — the legacy tests were sending ints and
+  the string spec already coerced them; the new tests send the real string
+  wire form.
+- **Tests**: `tests/test_mission_dialog.py` (5 cases) — sub-step advance
+  (progress 1→2, state flips only at the target, no premature payout),
+  dialog complete pays + chains to 1002, incomplete-mission completion is
+  ignored, unknown mission is a no-op, and the legacy
+  `complete_mission(113)` path still works with a string mission id.
+- **Coverage**: unhandled client→server request tags drop 25 → **23**
+  (`tools/audit_protocol_coverage.py`). Full suite **187 passed,
+  9 skipped**.
+
 ## 2026-12-10 — Enemy-revenge warp (`gather_other_player`, 321)
 
 - **Handler** `h_gather_other_player` in `server/handlers_pvp.py`

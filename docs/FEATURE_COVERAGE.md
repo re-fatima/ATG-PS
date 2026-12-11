@@ -20,6 +20,8 @@ not implemented / no evidence.
 | Level rewards (welfare) | ✔ server | `req_level_reward(296)`/`receive_level_reward(297)` from real `LevelRewardData`; per-character bitset state (line rewards + diamond big reward) persisted in `progress` |
 | Level packs (obsolete table) | ✔ server | `request_level_pack(256)`/`require_level_reward(262)` on real `LevelPackageData` (row marked obsolete in v1.19); claim-at-level + paid tiers recorded but not billed |
 | Daily missions, sign-in | ✔ server | `request_daily_mission`, mission progress persisted |
+| **Story mission chain** | ✔ server | `accept_mission(112)`/`complete_mission(113)`/`abandon_mission(114)` on real `MissionData` (622 missions) with persisted progress/state; completing an objective-met mission pays the `MissionData` reward (gold/diamond/items), auto-accepts the `next` chain mission and pushes `sync_mission`/backpack/reward tips |
+| **Mission dialogs / surveys** | ✔ server | `update_misison_parm(178)`/`update_misison_complete(182)` (fire-and-forget, client = source of truth): the dialog OK button bumps one sub-step at a time (multi-delivery missions) until the count is met (state flips to complete), then `update_misison_complete` pays out + chains; unknown/incomplete missions are ignored |
 | **Daily retrieve (找回)** | ✔ server | `request_retrieve_info(278)` → `ret_request_retrieve_info(658)` state map; `request_retrieve(279)` charges real price columns (normal ingot / perfect diamond) + grants `ShowRewardData` items per `AdaptData` level key; day-scoped ledger; wait box closed by the 658 push (no 279 reply) |
 | Sign-in weekly/30-day | ✔ server | `request_sign_week_info(255)`/`request_sign_30_day_info(254)` from real `SignInWeekData`/`RechargeGiftData`; per-day claim state persisted; wait box closed by the ret push |
 | **Daily active (日环)** | ✔ server | `request_daily_active(261)` → `ret_request_daily_active(649)` task map + reward-tier map + score; tasks count from real actions (equip upgrade, refine, skill upgrade, PvP, tower, survive); `require_daily_active_reward(265)` grants `DailyActiveRewardData` tiers |
@@ -108,7 +110,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
 client tags **409**, server handlers **200**, RPC tags **19**, RPC handlers
-**18/19**, unhandled request tags (<500) **25**.)
+**18/19**, unhandled request tags (<500) **23**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
   (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
@@ -116,15 +118,26 @@ client tags **409**, server handlers **200**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **25 client→server requests (`<500`) with no handler** — mostly
+- **23 client→server requests (`<500`) with no handler** — mostly
   client-only UI effects (`use_dance_sound_box`, …) whose server side is
   nonexistent or purely broadcast. They are logged, never guessed.
-  (`local_character_attack` and `gather_other_player` moved OUT of this list
-  — the in-world PvP handler applies damage, and the revenge warp handler
-  consumes the warp tool and teleports the caller.)
+  (`local_character_attack`, `gather_other_player` and the mission-dialog
+  tags `update_misison_parm`/`update_misison_complete` moved OUT of this
+  list: the in-world PvP handler applies damage, the revenge warp handler
+  consumes the warp tool and teleports the caller, and the dialog handlers
+  advance/complete missions with payout + chain.)
 - **`equip_inlay`, `weapon_inhert`** — inlay/gem and weapon-inherit flows
   would need a gem/inlay model that neither the server nor the captured
   frames define.
+- **`gather_team` (177)** — *registered but never sent*. `Protocol.cs`
+  only registers the tag + an EMPTY `SprotoType.gather_team.request`
+  (decodes/encodes nothing); there is no response class and **no call site
+  anywhere in the decompiled client** (`strings` on `Assembly-CSharp.dll`
+  finds `gather_team` only as metadata — no literal, no `Send<gather_team>`
+  caller). It is the team-equivalent of the revenge warp (no body, server
+  would summon the team), but the client never invokes it, so the server
+  does not guess a behavior. Spec registered `{}` so a stray frame decodes
+  cleanly and is logged.
 
 This registry is the honest boundary: anything not listed here that carries a
 `ReqSpec`/`RespSpec` has a handler with tests derived from the decompiled

@@ -21,6 +21,8 @@
 | — — Friends | ✔ done | Friends + enemy list (apply/approve/refuse/del/search/random/useinfo); `test_friends.py` |
 | 15 — Mount customization | ✔ done | `MountData`/`ColorData` extraction; car list (235→630 push), equip (236→631), color buy/select (241→632), `change_mount_state` (267); colors persist in `characters.car_colors`; car UI wait boxes close on the ret pushes |
 | — — Enemy-revenge warp | ✔ done | `gather_other_player(321)` consumes `EnemyWarpToolItem` (5025), resolves the target's map/pos (online world, else DB), teleports the caller via a fresh `enter_map`+`main_player_create` push; `test_gather_other_player.py` |
+| 16 — Mission dialogs / surveys | ✔ done | `update_misison_parm(178)`/`update_misison_complete(182)`: dialog OK advances one sub-step until the `MissionData` count is met (state flips to complete), complete pays the reward + auto-accepts the chain mission; string mission ids; `test_mission_dialog.py` |
+| — — Team protocol audit | ✔ done | `gather_team(177)` registered but **never sent** by the client (metadata only, no call site) — closed as dead protocol with an empty request spec so a stray frame decodes and is logged |
 
 ## What Milestone 8 added
 

@@ -72,6 +72,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ACCEPT_MISSION: self.h_accept_mission,
             P.COMPLETE_MISSION: self.h_complete_mission,
             P.ABANDON_MISSION: self.h_abandon_mission,
+            P.UPDATE_MISISON_PARM: self.h_update_misison_parm,
+            P.UPDATE_MISISON_COMPLETE: self.h_update_misison_complete,
             P.USE_ITEM: self.h_use_item,
             P.SELL_ITEM: self.h_sell_item,
             P.REQUEST_CHANGE_PK_MODE: self.h_request_change_pk_mode,
@@ -1538,6 +1540,72 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.db.finish_mission(char_id, mission_id)
         s.respond(msg, {0: 0})
         self._sync_missions(s, char_id)
+
+    async def h_update_misison_parm(self, s: Session, msg) -> None:
+        """Multi-delivery / survey step advance (tag 178, fire-and-forget).
+
+        DialogMissionUIRoot.DialogUILogic.OnClickOkBtn (multi-delivery
+        missions not on the last step) and SurveyItemManager.FinishSurveyItem
+        send update_misison_parm {missionId, paramType:1, paramValue:1} to
+        advance one sub-step. No response class; the server bumps the
+        mission's progress up to its target and flips it to 'complete';
+        the explicit update_misison_complete then pays out.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        mission_id = self._int(msg.body.get(0))
+        mrow = self.server.db.get_mission(char_id, mission_id)
+        mdef = economy.MISSIONS.get(mission_id)
+        if mrow is None or mdef is None or mrow["state"] == 1:
+            return
+        value = self._int(msg.body.get(2), 1) or 1
+        target = mdef.get("count", 1)
+        progress = min(mrow["progress"] + value, target)
+        self.server.db.set_mission_progress(
+            char_id, mission_id, progress,
+            1 if progress >= target else 0)
+        self._sync_missions(s, char_id)
+        log.info("char %d mission %s param bump -> %d/%d", char_id,
+                 mission_id, progress, target)
+
+    async def h_update_misison_complete(self, s: Session, msg) -> None:
+        """Dialog / story mission completion (tag 182, fire-and-forget).
+
+        DialogMissionUIRoot.DialogUILogic.OnClickOkBtn, OnClickCompleteBtn
+        and StoryDialogRootLogic send update_misison_complete {missionId
+        string} when the player finishes a mission (or the last sub-delivery
+        of a multi-delivery mission). No response class; the server
+        authoritatively completes it ONLY when the objectives are met
+        (state 1), grants the MissionData reward and auto-accepts the next
+        mission, pushing the state + reward updates.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        mission_id = self._int(msg.body.get(0))
+        mrow = self.server.db.get_mission(char_id, mission_id)
+        mdef = economy.MISSIONS.get(mission_id)
+        if mrow is None or mdef is None:
+            log.info("char %d update_misison_complete: not accepted/unknown %s",
+                     char_id, msg.body.get(0))
+            return
+        if mrow["state"] != 1 or mrow["progress"] < mdef.get("count", 1):
+            log.info("char %d update_misison_complete: %s not complete",
+                     char_id, mission_id)
+            return
+        self.server.db.finish_mission(char_id, mission_id)
+        self._grant_mission_rewards(s, char_id, mdef.get("reward", {}))
+        self._sync_missions(s, char_id)
+        self._sync_backpack(s, char_id)
+        nxt = mdef.get("next")
+        if nxt and nxt in economy.MISSIONS:
+            self.server.db.accept_mission(char_id, nxt)
+            self._sync_missions(s, char_id)
+        log.info("char %d completed mission %s (dialog)", char_id,
+                 mission_id)
 
     # ------------------------------------------------------------------
     # items

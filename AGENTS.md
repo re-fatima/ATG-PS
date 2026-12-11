@@ -3,6 +3,33 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, mission-dialog session)
+
+- **Mission dialogs / surveys DONE & committed (M16).**
+  `update_misison_parm(178)` + `update_misison_complete(182)` are
+  **fire-and-forget** (no response class in the decompiled client;
+  `DialogMissionUIRoot.DialogUILogic.OnClickOkBtn`/`OnClickCompleteBtn` +
+  `SurveyItemManager.FinishSurveyItem` + `StoryDialogRootLogic` call sites).
+  `h_update_misison_parm` bumps `missions.progress` by one sub-step per OK
+  (paramValue), flipping state to 1 only once the `MissionData` count is
+  met, then pushes `sync_mission`; `h_update_misison_complete` completes a
+  mission ONLY when state 1 & progress >= count, then reuses
+  `_grant_mission_rewards` (gold/diamond/items + `show_reward_items_tips`
+  push + backpack sync) and auto-accepts the chain's `next` mission.
+  Unknown/incomplete missions are logged + ignored (server authoritative).
+- **Mission ids are STRINGS on the wire.** Both new request specs
+  (`UPDATE_MISISON_PARM: {0:"s",1:"i",2:"i"}`, `UPDATE_MISISON_COMPLETE:
+  {0:"s"}`) plus the existing `ACCEPT/COMPLETE/ABANDON_MISSION`
+  (`{0:"s",...}`) read the mission id as a string; handlers coerce with
+  `_int`. Tests in `tests/test_mission_dialog.py` (5).
+- **`gather_team(177)` closed as DEAD protocol.** `Protocol.cs` registers
+  the tag + an EMPTY `SprotoType.gather_team.request` but **no call site
+  anywhere** (`strings Assembly-CSharp.dll` finds it only as metadata). The
+  server registers `GATHER_TEAM: {}` so a stray frame decodes and is logged;
+  no behavior is guessed. Documented in FEATURE_COVERAGE.md.
+- Coverage: unhandled client→server request tags now **23**
+  (`tools/audit_protocol_coverage.py`). Full suite **187 passed, 9 skipped**.
+
 ## Latest changes (2026-12-10, mount customization session)
 
 - **Mount colors / car UI rewired (M15).** The car UI (`PlayerCarRootLogic`)
@@ -551,6 +578,14 @@ quickstart, then read this file for the full protocol/RE notes.
   101-111. Tests: `tests/test_gather_other_player.py` (online-target warp +
   two denial cases). Coverage: unhandled request tags 30 → 25; suite 182
   passed.
+- **`gather_team(177)` is a DEAD protocol — do not implement.** The client
+  registers the tag + an empty `SprotoType.gather_team.request` but has NO
+  response class and NO call site (the only `gather_team` bytes in
+  `Assembly-CSharp.dll` are metadata; no `Send<gather_team>` caller exists).
+  It is the team-equivalent of the revenge warp (summon the team), but the
+  v235 client never invokes it. Spec registered `{}` so a stray frame
+  decodes and logs instead of crashing. Next real feature candidates are
+  the 25 unhandled request tags in `docs/PROTOCOL_COVERAGE.md`.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 

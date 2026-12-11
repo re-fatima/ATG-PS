@@ -55,6 +55,8 @@ LEAVE_GAME = 234
 ACCEPT_MISSION = 112
 COMPLETE_MISSION = 113
 ABANDON_MISSION = 114
+UPDATE_MISISON_PARM = 178        # dialog/survey step advance (fire-and-forget)
+UPDATE_MISISON_COMPLETE = 182    # dialog/story completion (fire-and-forget)
 USE_ITEM = 115
 SELL_ITEM = 129
 SYNC_MISSION = 519
@@ -334,6 +336,7 @@ APPLY_JOIN_RESULT = 162         # leader agree/reject an applicant
 UPDATE_TEAM_SETTING = 163       # leader toggles isVerfiy
 TEAM_KICK = 164                 # leader kicks a member
 GET_TEAM_LIST = 165             # search teams by goalId
+GATHER_TEAM = 177               # registered but NEVER sent by the client
 LEAVE_TEAM = 166                # leave/disband
 REQ_CHANGE_TEAM_GOAL = 213      # leader reconfigures goal/limits/verify/recruit
 RANDOM_SELECT_TEAM = 214        # start auto-match for a copy goal
@@ -453,6 +456,8 @@ TAG_NAMES = {
     ACCEPT_MISSION: "accept_mission",
     COMPLETE_MISSION: "complete_mission",
     ABANDON_MISSION: "abandon_mission",
+    UPDATE_MISISON_PARM: "update_misison_parm",
+    UPDATE_MISISON_COMPLETE: "update_misison_complete",
     USE_ITEM: "use_item",
     SELL_ITEM: "sell_item",
     SYNC_MISSION: "sync_mission",
@@ -970,6 +975,7 @@ REQUEST_SPECS = {
     UPDATE_TEAM_SETTING: {0: "i"},                # isVerfiy
     TEAM_KICK: {0: "i"},                          # member characterId
     GET_TEAM_LIST: {0: "s"},                      # goalId
+    GATHER_TEAM: {},                             # empty request; client never sends it
     LEAVE_TEAM: {0: "i", 1: "i"},                 # teamid, characterId
     REQ_CHANGE_TEAM_GOAL: {0: "s", 1: "i", 2: "i", 3: "i", 4: "i"},
     RANDOM_SELECT_TEAM: {0: "s", 1: "i"},         # goal id, goal type
@@ -1074,6 +1080,8 @@ RESPONSE_SPECS = {
     ACCEPT_MISSION: {0: "i"},
     COMPLETE_MISSION: {0: "i"},
     ABANDON_MISSION: {0: "i"},
+    UPDATE_MISISON_PARM: {0: "s", 1: "i", 2: "i"},
+    UPDATE_MISISON_COMPLETE: {0: "s"},
     RET_ACCEPT_MISSION: {0: "i", 1: "i"},
     RET_COMPLETE_MISSION: {0: "i", 1: "i"},
     RET_ABANDON_MISSION: {0: "i", 1: "i"},
