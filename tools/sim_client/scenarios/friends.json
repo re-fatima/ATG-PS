@@ -1,0 +1,53 @@
+{
+  "name": "friends/social UI lists (search/random/useinfo) through the ORIGINAL client",
+  "timeout": 12.0,
+  "steps": [
+    { "rpc": "visitor", "request": {},
+      "save":  [{"path": "id", "var": "accountId"}, {"path": "key", "var": "accountKey"}],
+      "expect": {"state": 0} },
+    { "rpc": "verfiy",
+      "request": {"id": "$accountId", "key": "$accountKey", "versionCode": "1.012.017"},
+      "save":  [{"path": "session", "var": "sessionId"}],
+      "expect": {"state": 0, "dataVersionCode": "235"} },
+    { "rpc": "login",
+      "request": {"session": "$sessionId", "id": "$accountId", "logintype": 1,
+                  "version": "1.012.017", "unityVersion": "Unity4.7",
+                  "serverId": 1},
+      "expect": {"dataVersionCode": "235"} },
+    { "rpc": "character_list" },
+    { "rpc": "character_create",
+      "request": {"character": {"name": "MonoFriend", "profession": 1}},
+      "save":  [{"path": "character.id", "var": "charId"}],
+      "expect": {"errno": 0} },
+    { "rpc": "character_pick", "request": {"id": "$charId"},
+      "expect": {"errno": 1} },
+    { "wait_pushes": 5.0,
+      "see": [ {"tag": "enter_map", "expect": {"mapInfoId": 11}} ] },
+
+    { "rpc": "req_random_online_character_list", "mode": "fb", "request": {} },
+    { "wait_pushes": 3.0,
+      "see": [ {"tag": "ret_random_online_character_list",
+                "expect": {"HasFriend_list": true}} ] },
+
+    { "rpc": "search_online_character_by_name", "mode": "fb",
+      "request": {"name": "NobodyHere"} },
+    { "wait_pushes": 3.0,
+      "see": [ {"tag": "ret_search_online_character_by_name",
+                "expect": {"HasFriend_list": true}} ] },
+
+    { "rpc": "request_update_friend_useinfo", "mode": "fb",
+      "request": {"characterId": "$charId", "type": 0} },
+    { "wait_pushes": 3.0,
+      "see": [ {"tag": "ret_request_update_friend_useinfo",
+                "expect": {"HasFriend_list": true, "type": 0}} ] },
+
+    { "rpc": "request_update_friend_useinfo", "mode": "fb",
+      "request": {"characterId": "$charId", "type": 1} },
+    { "wait_pushes": 3.0,
+      "see": [ {"tag": "ret_request_update_friend_useinfo",
+                "expect": {"HasFriend_list": true, "type": 1}} ] },
+
+    { "pump": 0.5 },
+    { "rpc": "character_list" }
+  ]
+}

@@ -170,8 +170,13 @@ async def server():
 
     gate.close()
     game.close()
-    await gate.wait_closed()
-    await game.wait_closed()
+    # Bounded cleanup: a failed test may leave client sockets open, which
+    # would make wait_closed() block forever.
+    for server in (gate, game):
+        try:
+            await asyncio.wait_for(server.wait_closed(), 3)
+        except (asyncio.TimeoutError, OSError):
+            pass
     srv.db.close()
     config.DB_PATH = old_db
     config.STABLE_VISITOR = old_stable

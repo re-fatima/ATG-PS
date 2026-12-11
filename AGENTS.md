@@ -402,6 +402,65 @@ quickstart, then read this file for the full protocol/RE notes.
   cancel wire flows need no client data and work; a 235-resource `Data.bundle`
   may hydrate `ConsignPrice`.
 
+## Latest changes (2026-12-11, friends/social sub-system + M14 fixed/verified)
+
+- **Friends/social sub-system done & verified against the ORIGINAL client.**
+  Friend UI works end-to-end: `add_friend`(124)→`ret_add_friend`(533),
+  `notice_add_friend`(536), `approve_resverve_friend`(158)→`syn_friend_info`
+  (538) both ways on agree / `be_deleted_friend`(537) to requester on refuse,
+  `del_friend`(125)→`ret_del_friend`(535)+`be_deleted_friend`(537),
+  `search_online_character_by_name`(160)→`ret_search_online_character_by_name`
+  (571), `req_random_online_character_list`(159)→
+  `ret_random_online_character_list`(570),
+  `request_update_friend_useinfo`(126)→`ret_request_update_friend_useinfo`
+  (534). **The enemy half uses the SAME tags with `type=1`:**
+  `add_friend type=1` (HitOtherPLayerLogic "Add Enemy" / RebirthUIRootLogic
+  "Add Foe") → `ret_add_friend` friendType 6; `del_friend type=1` (one-way)
+  → `ret_del_friend`; `request_update_friend_useinfo type=1` → enemy list.
+  Tests: `tests/test_friends.py` (8 cases incl. enemy add/list/delete + the
+  removed-friend-id push), reshaped legacy
+  `test_game_systems::test_friends_flow` / `test_world_entry::test_syn_friend_info_single_object`
+  to the push model. Sim scenarios: `tools/sim_client/scenarios/friends.json`
+  (30 PASS / 0 FAIL); a pre-seeded non-empty enemy list decodes cleanly in
+  the genuine client (`friend_list=<dict 1>`, type 1).
+- **Key finding — friend replies are PUSHES, not responses.**
+  None of add_friend/del_friend/approve_resverve_friend/
+  req_random_online_character_list/search_online_character_by_name/
+  request_update_friend_useinfo register a client `SetResponse`; the client
+  consumes the reply via the `ret_*`/`notice_*` tags registered as NetReceiver
+  `AddHandler`s (decoded with the `request` class). So the server must
+  `s.push(tag, body)` for those — responding inline (`s.respond`) silently
+  drops the reply client-side (no session callback), and the friend list never
+  updates. `ask_character_info`(142) IS the exception (real `SetResponse`).
+  Check `SetResponse` in `analysis/Protocol.cs` before choosing respond-vs-push.
+- **ENEMY entries carry the client's friendId↔timeInfo SWAP** — in
+  `FriendInfo.AddFriend`/`FilterEnemy`, friendType 6 entries are stored as
+  `friendId ← timeInfo_wire; timeInfo ← friendId_wire`, so on the wire
+  `timeInfo` must hold the OTHER player's id and `friendId` the stored
+  `time_info` (after the swap the entry is keyed by the enemy's id).
+  `encode_friend_entry(..., friend_id=...)` exposes field 1 for this;
+  `_friend_entry_from_row(row, 6)` applies the orientation automatically.
+- **`del_friend` confirmation carries the REMOVED friend's id** —
+  `ret_del_friend.characterId(0)` must be the target's id (the client's
+  `ret_del_friend_handler` does `RemoveFriend(characterId)` so the deleted
+  entry is dropped locally), while `be_deleted_friend` to the target carries
+  the DELETER's id. Sending the deleter's own id would leave the deleted
+  friend stuck in the requester's list.
+- **`request_update_friend_useinfo` field 0 (`characterId`) is the
+  REQUESTER's own id** (TeamInvite sets `PlayerData.MainPlayerServerId`) or 0
+  (Social tab enemy list) — never a "which friend to refresh" filter. The
+  handler returns the requester's full friend list (type 0) or enemy list
+  (type 1).
+- **Wire validation for non-empty `friend_info`:** a pre-seeded friendship
+  (two `db.create_character` on one account + `db.add_friend` both ways, then
+  `verfiy` straight into the seeded account) returns `friend_list=<dict 1>`
+  and `syn_friend_info` 538 `friend=<friend_info>` — both decode cleanly in
+  the genuine client, confirming the full friend_info blob
+  (fields 0-11, `guildId` int / `guildName` string / name string) is right.
+- **Fixture teardown hardened:** `tests/test_e2e.py` `server` fixture now
+  bounds `wait_closed()` (3 s try/except) so a failing test that strands
+  client sockets can't hang teardown and hide the traceback.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

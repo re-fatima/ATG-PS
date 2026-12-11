@@ -20,7 +20,36 @@ the **original `Assembly-CSharp.dll` running headlessly under Mono**.
   `e84e921`), then M14 was verified end-to-end against the **original client**
   (`tools/sim_client/scenarios/team.json`, 34 PASS / 0 FAIL) after fixing a
   `GameServer.__init__` truncation bug that broke every `verfiy` (committed
-  with this README update). Full pytest suite: **170 passed**.
+  with this README update).
+- **Friends / social sub-system — DONE & verified against the original
+  client.** The Friend UI now works end-to-end: add (124 → `ret_add_friend`
+  533 push + `notice_add_friend` 536 push), apply/approve/refuse
+  (`approve_resverve_friend` 158 → `syn_friend_info` 538 pushes),
+  delete (125 → `ret_del_friend` 535 push + `be_deleted_friend` 537 push),
+  search-by-name (160 → `ret_search_online_character_by_name` 571 push),
+  random online list (159 → `ret_random_online_character_list` 570 push) and
+  friend/enemy list refresh (`request_update_friend_useinfo` 126 →
+  `ret_request_update_friend_useinfo` 534 push). The **enemy** half rides the
+  SAME protocols with `type=1`: `add_friend type=1` (popup "Add Enemy" /
+  rebirth "Add Foe") → `ret_add_friend` with friendType 6, `del_friend
+  type=1` → `ret_del_friend`, and `request_update_friend_useinfo type=1` →
+  the enemy list.
+  **Key wire fix:** none of these friend requests register a client
+  `SetResponse` — the client routes all feedback through `ret_*`/`notice_*`
+  PUSHES (NetReceiver `AddHandler`, pushes decode with the `request` class),
+  so the server must `push` these tags, never `s.respond`. Two other client-
+  source-driven fixes: `request_update_friend_useinfo` field 0 is the
+  requester's own id (never a friend filter), and ENEMY entries carry
+  friendType 6 with the client's **friendId↔timeInfo swap** in
+  `FriendInfo.AddFriend/FilterEnemy` (`timeInfo` = the other player's id on
+  the wire); `del_friend` confirmation must carry the REMOVED friend's id so
+  the client drops the right entry. The friend_info wire blob (fields 0-11
+  including `guildId` int / `guildName` string) and the enemy swap shape are
+  both validated by the genuine client (`friends.json` 30 PASS / 0 FAIL; a
+  seeded non-empty enemy list returns `friend_list=<dict 1>` cleanly). Full
+  pytest suite: **178 passed** (incl. `test_friends.py` apply/approve/refuse,
+  self/missing rejection, search, random list, useinfo, enemy add/list/delete
+  and deleted-friend id push).
 
 Implemented game systems (all handler-tested, ~170 pytest cases):
 
@@ -195,38 +224,49 @@ edits: `python3 tools/check_protocol_specs.py` — 0 issues = clean):
 ## Testing
 
 ```bash
-python3 -m pytest tests/ -q     # full suite (~170 tests, ~2 min)
+python3 -m pytest tests/ -q     # full suite (176 tests, ~2 min)
 ```
 
 Every handler ships integration tests that drive a real server over a socket
 (distinct accounts where multiple players are needed; no mocks). Multi-player
-suites: `test_team.py` (M14), `test_economy.py`, `test_game_systems.py`,
+suites: `test_friends.py` (apply/approve/refuse/search/random/useinfo),
+`test_team.py` (M14), `test_economy.py`, `test_game_systems.py`,
 `test_guild_battle.py`, `test_world_entry.py`, `test_pvp_dungeons.py`,
 `test_wild_survive.py`.
+
+Real-client scenarios (run against the original `Assembly-CSharp.dll` under
+Mono, see below): `team.json`, `consign.json`, `guild.json`, `signin.json`,
+`dance.json`, `friends.json` (search / random list / friend + enemy *useinfo*
+through the client's own sproto decode).
 
 ---
 
 ## Next steps for the next session
 
-Handoff state from the last verification run (2026-12-11):
+Handoff state (2026-12-11, after the friends/social sub-system):
 
-1. **M14 is verified and committed on `main`.** Full suite **170 passed**;
-   the team lifecycle was verified through the ORIGINAL client
-   (`tools/sim_client/scenarios/team.json`, 34 PASS / 0 FAIL) plus consign
-   (36/0), guild (49/0), signin (36/0) and dance (39/0).
-2. **The sim-harness `verfiy` timeout was NOT an env race** — it was a
-   real bug in the M14 `server/main.py` edit: the `advertise_ip` /
-   `_session_counter` init lines were accidentally swallowed into
-   `unregister_session`, so `next_session()` hit AttributeError on every
-   `verfiy`. Fixed (init lines dedented back into `GameServer.__init__`);
-   this also means no sandbox `/tmp` state is needed for the sim harness
-   besides `mono-complete` (`mcs`/`monodis` power `build.sh`).
+1. **M14 and the friends/social sub-system are committed/verified on
+   `main`.** Full suite **176 passed**. Real-client scenarios: team (34/0),
+   consign (36/0), guild (49/0), signin (36/0), dance (39/0) and friends
+   (30/0). A seeded non-empty friend_info blob also decodes cleanly in the
+   genuine client, so the friend/world-entry wire shapes are solid.
+2. **Friend/social wire convention (verified against the client):** these
+   friend requests have NO client `SetResponse` — the client consumes the
+   server reply via `ret_*`/`notice_*` PUSHES registered in NetReceiver
+   (decoded with the `request` class). Server replies for
+   add/del/search/random/useinfo must therefore be `s.push(...)`, and
+   `approve_resverve_friend` has no reply of its own (the confirmations are
+   the `syn_friend_info`/`be_deleted_friend` pushes). `ask_character_info`
+   (142) is the exception: it registers a `SetResponse`, so it stays an
+   inline `s.respond`.
 3. **Candidate next milestones** (each: client-path trace → implement →
    spec-audit → e2e test → real-client scenario):
+   - A two-client variant of the sim harness for real multiplayer pushes —
+     the friend apply/approve *push handshake* (notice_add_friend → approve →
+     syn_friend_info) is pytest-covered but not yet pushed through two Mono
+     clients;
    - Team matchmaking / random selection (tags 214/216/681) already stubbed
      in `server/handlers_team.py` but not yet fully verified;
-   - A two-client variant of the sim harness for real multiplayer pushes
-     (team join + multi-copy entry from two `SimClient.exe` instances);
    - `ask_confirm(601)` / remaining unhandled server push tags;
    - Self-host the streamed map-scene assets (`Bundle/Scene/*.bundle`) so the
      real 3D scene loads (see `AGENTS.md` "Asset download");

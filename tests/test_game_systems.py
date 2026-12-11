@@ -480,10 +480,11 @@ async def test_friends_flow(server):
     await a.drain(0.4)
 
     # the client sends the target characterId, not a name
-    resp = await a.rpc(P.ADD_FRIEND, {0: b_id})
-    # ret_add_friend carries a friend_info object:
-    # {characterId(0), friendId(1), name(2), level(3), ...}
-    fr = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+    # add_friend has no client SetResponse: ret_add_friend (533) is a PUSH.
+    await a.send_request(P.ADD_FRIEND, {0: b_id})
+    push = await a.next_push(P.RET_ADD_FRIEND, timeout=1.5)
+    assert push is not None
+    fr = sproto.decode_typed(sproto.as_bytes(push.body[0]),
                              {0: "i", 1: "i", 2: "s", 3: "i"})
     assert fr[1] == b_id and fr[2] == "FriendB"
     friends = {f["friend_id"] for f in srv.db.list_friends(a_id)}
@@ -493,14 +494,14 @@ async def test_friends_flow(server):
     assert a_id in friends_b
 
     resp = await a.rpc(P.ASK_CHARACTER_INFO, {0: b_id})
-    # the client's ask_character_info handler ignores the body (no-op), so we
-    # answer with the same friend_info object as ret_add_friend
+    # ask_character_info HAS a SetResponse; the entry mirrors ret_add_friend
     entry = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
                                 {0: "i", 1: "i", 2: "s", 3: "i"})
     assert entry[1] == b_id and entry[2] == "FriendB"
 
-    resp = await a.rpc(P.DEL_FRIEND, {0: b_id})
-    assert resp.body[0] == 0
+    await a.send_request(P.DEL_FRIEND, {0: b_id})
+    push = await a.next_push(P.RET_DEL_FRIEND, timeout=1.5)
+    assert push is not None
     assert srv.db.list_friends(a_id) == []
     await a.close()
     await b.close()

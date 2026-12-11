@@ -182,12 +182,19 @@ SYNC_GUILD_NEW_MEMBER = 580
 # --- friends / social ------------------------------------------------------
 ADD_FRIEND = 124
 DEL_FRIEND = 125
+REQUEST_UPDATE_FRIEND_USEINFO = 126
 ASK_CHARACTER_INFO = 142
+APPROVE_RESVERVE_FRIEND = 158
+REQ_RANDOM_ONLINE_CHARACTER_LIST = 159
+SEARCH_ONLINE_CHARACTER_BY_NAME = 160
 RET_ADD_FRIEND = 533
+RET_REQUEST_UPDATE_FRIEND_USEINFO = 534
 RET_DEL_FRIEND = 535
 NOTICE_ADD_FRIEND = 536
 BE_DELETED_FRIEND = 537
 SYN_FRIEND_INFO = 538
+RET_RANDOM_ONLINE_CHARACTER_LIST = 570
+RET_SEARCH_ONLINE_CHARACTER_BY_NAME = 571
 
 # --- mail ------------------------------------------------------------------
 SEND_MAIL = 122
@@ -531,12 +538,19 @@ TAG_NAMES = {
     SYNC_GUILD_NEW_MEMBER: "sync_guild_new_member",
     ADD_FRIEND: "add_friend",
     DEL_FRIEND: "del_friend",
+    REQUEST_UPDATE_FRIEND_USEINFO: "request_update_friend_useinfo",
     ASK_CHARACTER_INFO: "ask_character_info",
+    APPROVE_RESVERVE_FRIEND: "approve_resverve_friend",
+    REQ_RANDOM_ONLINE_CHARACTER_LIST: "req_random_online_character_list",
+    SEARCH_ONLINE_CHARACTER_BY_NAME: "search_online_character_by_name",
     RET_ADD_FRIEND: "ret_add_friend",
+    RET_REQUEST_UPDATE_FRIEND_USEINFO: "ret_request_update_friend_useinfo",
     RET_DEL_FRIEND: "ret_del_friend",
     NOTICE_ADD_FRIEND: "notice_add_friend",
     BE_DELETED_FRIEND: "be_deleted_friend",
     SYN_FRIEND_INFO: "syn_friend_info",
+    RET_RANDOM_ONLINE_CHARACTER_LIST: "ret_random_online_character_list",
+    RET_SEARCH_ONLINE_CHARACTER_BY_NAME: "ret_search_online_character_by_name",
     SEND_MAIL: "send_mail",
     MAIL_OPERATION: "mail_operation",
     SEND_MAIL_BOX: "send_mail_box",
@@ -940,7 +954,11 @@ REQUEST_SPECS = {
     # friends (provisional)
     ADD_FRIEND: {0: "i", 1: "i"},          # characterId, type
     DEL_FRIEND: {0: "i", 1: "i"},          # characterId, type
+    REQUEST_UPDATE_FRIEND_USEINFO: {0: "i", 1: "i"},  # characterId, type (0 friend, 1 enemy)
     ASK_CHARACTER_INFO: {0: "i"},          # characterId
+    APPROVE_RESVERVE_FRIEND: {0: "i", 1: "i"},  # requester characterId, isAgree (0 refuse, 1 agree)
+    REQ_RANDOM_ONLINE_CHARACTER_LIST: {0: "i"},   # characterId (unused by the client)
+    SEARCH_ONLINE_CHARACTER_BY_NAME: {0: "s"},    # name
     # mail (provisional)
     SEND_MAIL: {0: "i", 1: "s", 2: "s"},   # receiveId(int), title, body
     MAIL_OPERATION: {0: "i", 1: "i"},       # mail id, op (0 read, 1 collect, 2 delete)
@@ -1104,6 +1122,12 @@ RESPONSE_SPECS = {
     BE_DELETED_FRIEND: {0: "i"},
     # syn_friend_info: ONE friend_info object at tag 0, not an array
     SYN_FRIEND_INFO: {0: "o"},
+    # ret_request_update_friend_useinfo: friend_list is a map<long, friend_info>
+    # keyed by friendId (client read_map), decoded as an object array; type(1)
+    # echoes the request's type (0=friend list, 1=enemy list)
+    RET_REQUEST_UPDATE_FRIEND_USEINFO: {0: "oa", 1: "i"},
+    RET_RANDOM_ONLINE_CHARACTER_LIST: {0: "oa"},
+    RET_SEARCH_ONLINE_CHARACTER_BY_NAME: {0: "oa"},
     MAIL_UPDATE: {0: "o"},
     SEND_MAIL_BOX: {0: "oa"},
     MAIL_DELETE: {0: "i"},
@@ -1207,6 +1231,11 @@ RESPONSE_ALIASES = {
     SEARCH_GUILD: RET_SEARCH_GUILD,
     ADD_FRIEND: RET_ADD_FRIEND,
     DEL_FRIEND: RET_DEL_FRIEND,
+    REQUEST_UPDATE_FRIEND_USEINFO: RET_REQUEST_UPDATE_FRIEND_USEINFO,
+    REQ_RANDOM_ONLINE_CHARACTER_LIST: RET_RANDOM_ONLINE_CHARACTER_LIST,
+    SEARCH_ONLINE_CHARACTER_BY_NAME: RET_SEARCH_ONLINE_CHARACTER_BY_NAME,
+    # APPROVE_RESVERVE_FRIEND has no client response class (fire-and-forget);
+    # the server acks and pushes syn_friend_info / be_deleted_friend.
     # SIGN_WEEK / SIGN_30_DAY are fire-and-forget (no client response class);
     # the server ack (0/day) is decoded untyped, never via the ret_sign_*
     # push class (whose field 1 is a boolean sign-state, not the day int).
@@ -1786,17 +1815,38 @@ def encode_chat_item(sender_id: int, sender_name: str, chat_info: str,
 
 
 def encode_friend_entry(char_id: int, name: str, level: int = 1,
-                        online: bool = False) -> bytes:
+                        online: bool = False, profession: int = 0,
+                        comb_value: int = 0, friend_type: int = 0,
+                        guild_id: int = 0, guild_name: str = "",
+                        friend_score: int = 0, time_info: int = 0,
+                        friend_id: int = None) -> bytes:
     """friend_info object (SprotoType.friend_info).
 
     Fields: characterId(0), friendId(1), name(2), level(3), profession(4),
-    combValue(5), state(6), timeInfo(7), friendType(8). The client's friend
-    handlers (syn_friend_info / ret_add_friend / notice_add_friend) add ONE
-    friend_info per push — send a single object, never an array.
+    combValue(5), state(6), timeInfo(7), friendType(8), guildId(9),
+    guildName(10), friendScore(11). The client's friend handlers
+    (syn_friend_info / ret_add_friend / notice_add_friend) add ONE friend_info
+    per push — send a single object, never an array.
+
+    FriendType semantics (FriendInfo.FriendType): 0 NORMAL, 1 APPLY (the
+    requester's pending marker, dropped by FilterFriend), 2 APPLIED (lands in
+    the target's ApplyFriendDic), 3 ACCEPT (confirmed friend), 6 ENEMY.
+    Both characterId(0) and friendId(1) carry the OTHER player's character id
+    by default (the client keys its friend dictionaries by friendId and the
+    search/random result lists by characterId).
+
+    ENEMY entries (friend_type 6) are read back through the client's
+    friendId/timeInfo SWAP in FriendInfo.AddFriend/FilterEnemy:
+    `friendId_new = timeInfo_wire; timeInfo_new = friendId_wire`, so the wire
+    must carry timeInfo = the OTHER player's id and friendId = the stored
+    time_info (that value ends up in the entry's timeInfo slot after swap).
     """
+    if friend_id is None:
+        friend_id = char_id
     return _enc.encode_object({
-        0: char_id, 1: char_id, 2: name, 3: level, 4: 0,
-        6: 1 if online else 0,
+        0: char_id, 1: friend_id, 2: name, 3: level, 4: profession,
+        5: comb_value, 6: 1 if online else 0, 7: time_info,
+        8: friend_type, 9: guild_id, 10: guild_name, 11: friend_score,
     })
 
 

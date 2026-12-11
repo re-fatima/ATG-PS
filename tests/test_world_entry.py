@@ -505,9 +505,11 @@ async def test_syn_friend_info_single_object(server):
         await c.next_push(P.MAIN_PLAYER_CREATE)
     await a.drain(0.3)
 
-    resp = await a.rpc(P.ADD_FRIEND, {0: b_id})
-    # ret_add_friend must carry a friend_info OBJECT
-    fr = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+    # ret_add_friend must be a PUSH (no client SetResponse on add_friend)
+    await a.send_request(P.ADD_FRIEND, {0: b_id})
+    push_add = await a.next_push(P.RET_ADD_FRIEND, timeout=1.5)
+    assert push_add is not None
+    fr = sproto.decode_typed(sproto.as_bytes(push_add.body[0]),
                              {0: "i", 1: "i", 2: "s", 3: "i"})
     assert fr[0] == b_id and fr[1] == b_id and fr[2] == "FriendSyncB"
 

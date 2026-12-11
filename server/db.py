@@ -196,6 +196,13 @@ CREATE TABLE IF NOT EXISTS friends (
     friend_id   INTEGER NOT NULL REFERENCES characters(id),
     UNIQUE(char_id, friend_id)
 );
+CREATE TABLE IF NOT EXISTS enemies (
+    char_id      INTEGER NOT NULL REFERENCES characters(id),
+    enemy_id     INTEGER NOT NULL REFERENCES characters(id),
+    friend_score INTEGER NOT NULL DEFAULT 0,
+    time_info    INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(char_id, enemy_id)
+);
 
 CREATE TABLE IF NOT EXISTS mails (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -464,6 +471,18 @@ class Database:
         return self._conn.execute(
             "SELECT * FROM characters WHERE id = ?", (char_id,)
         ).fetchone()
+
+    def get_character_by_name(self, name: str):
+        return self._conn.execute(
+            "SELECT * FROM characters WHERE name = ?", (name,)
+        ).fetchone()
+
+    def list_all_characters(self):
+        """Every character across accounts (used by the random "add friend"
+        list — the dev server returns strangers regardless of account)."""
+        return self._conn.execute(
+            "SELECT * FROM characters ORDER BY id"
+        ).fetchall()
 
     def set_current_character(self, account_id: int, char_id: int) -> None:
         self._conn.execute(
@@ -1464,6 +1483,29 @@ class Database:
             (char_id, friend_id),
         )
         self._conn.commit()
+
+    def list_enemies(self, char_id: int):
+        return self._conn.execute(
+            "SELECT * FROM enemies WHERE char_id = ? ORDER BY friend_score DESC",
+            (char_id,),
+        ).fetchall()
+
+    def add_enemy(self, char_id: int, enemy_id: int,
+                  friend_score: int = 0, time_info: int = 0) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO enemies (char_id, enemy_id, friend_score,"
+            " time_info) VALUES (?, ?, ?, ?)",
+            (char_id, enemy_id, friend_score, time_info),
+        )
+        self._conn.commit()
+
+    def remove_enemy(self, char_id: int, enemy_id: int) -> bool:
+        cur = self._conn.execute(
+            "DELETE FROM enemies WHERE char_id = ? AND enemy_id = ?",
+            (char_id, enemy_id),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
 
     # -- mail ---------------------------------------------------------------
     def list_mails(self, char_id: int):

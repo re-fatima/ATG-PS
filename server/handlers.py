@@ -152,6 +152,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # friends
             P.ADD_FRIEND: self.h_add_friend,
             P.DEL_FRIEND: self.h_del_friend,
+            P.REQUEST_UPDATE_FRIEND_USEINFO: self.h_request_update_friend_useinfo,
+            P.APPROVE_RESVERVE_FRIEND: self.h_approve_resverve_friend,
+            P.REQ_RANDOM_ONLINE_CHARACTER_LIST: self.h_req_random_online_character_list,
+            P.SEARCH_ONLINE_CHARACTER_BY_NAME: self.h_search_online_character_by_name,
             P.ASK_CHARACTER_INFO: self.h_ask_character_info,
             P.SYN_FRIEND_INFO: self.h_sync_friend_info,
             # mail
@@ -3455,46 +3459,197 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             "SELECT * FROM characters WHERE name = ?", (name,)
         ).fetchone()
 
+    def _friend_entry_from_row(self, row: dict, friend_type: int = 0,
+                               online: bool = None, friend_score: int = 0,
+                               time_info: int = 0) -> bytes:
+        """Full friend_info blob (all SprotoType.friend_info fields) for a
+        character row, mirroring the chat sender payload."""
+        db = self.server.db
+        equip = db.list_equipped_quality(row["id"])
+        attr_map = db.list_item_attrs(row["id"])
+        power, _ = W.compute_power(row["level"], equip,
+                                   profession=row["profession"],
+                                   attrs=attr_map,
+                                   refine=db.get_refine_levels(row["id"]))
+        guild = db.get_guild_by_member(row["id"])
+        if online is None:
+            online = self.server.world.get_player_anywhere(
+                row["id"]) is not None
+        if friend_type == 6:
+            # ENEMY wire shape: the client's AddFriend/FilterEnemy SWAPS
+            # friendId<->timeInfo for friendType 6, so timeInfo must carry the
+            # enemy's id and friendId the stored time_info (which lands in the
+            # entry's timeInfo slot after the swap).
+            return P.encode_friend_entry(
+                row["id"], row["name"], row["level"], online=online,
+                profession=row["profession"], comb_value=power,
+                friend_type=6,
+                guild_id=guild["id"] if guild else 0,
+                guild_name=guild["name"] if guild else "",
+                friend_score=friend_score, time_info=row["id"],
+                friend_id=time_info)
+        return P.encode_friend_entry(
+            row["id"], row["name"], row["level"], online=online,
+            profession=row["profession"], comb_value=power,
+            friend_type=friend_type,
+            guild_id=guild["id"] if guild else 0,
+            guild_name=guild["name"] if guild else "",
+            friend_score=friend_score, time_info=time_info)
+
     async def h_add_friend(self, s: Session, msg) -> None:
+        """add_friend {characterId(0), type(1)} — optimistic friend add.
+
+        The friendship is created immediately and the requester gets a
+        confirmed friend entry (friendType 3). The target receives a
+        notice_add_friend push marked friendType 2 (APPLIED), which lands in
+        the client's apply queue; approving there (approve_resverve_friend)
+        keeps the friendship, refusing removes it and pushes be_deleted_friend
+        back to the requester.
+        """
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
-        # client sends the target characterId (SprotoType.add_friend)
         target_id = self._int(msg.body.get(0))
         target = db.get_character(target_id) if target_id else None
-        if target is None:
-            s.respond(msg, {0: 2})
+        if target is None or target["id"] == row["id"]:
+            return
+        req_type = self._int(msg.body.get(1), 0)
+        if req_type == 1:
+            # add ENEMY (popup "Add Enemy" / rebirth "Add Foe")
+            when = int(time.time())
+            db.add_enemy(row["id"], target["id"],
+                         friend_score=0, time_info=when)
+            s.push(P.RET_ADD_FRIEND,
+                   {0: self._friend_entry_from_row(target, 6,
+                                                   time_info=when)})
             return
         db.add_friend(row["id"], target["id"])
         db.add_friend(target["id"], row["id"])
-        # ret_add_friend carries ONE friend_info object (see encode_friend_entry)
-        online = self.server.world.get_player_anywhere(target["id"]) is not None
-        s.respond(msg, {0: P.encode_friend_entry(
-            target["id"], target["name"], target["level"], online)})
-        other = self.server.world.get_player_anywhere(target["id"])
-        if other is not None:
-            other.conn.push(P.NOTICE_ADD_FRIEND, {0: P.encode_friend_entry(
-                row["id"], row["name"], row["level"], True)})
+        # The client has no SetResponse for add_friend: the "reply" is a
+        # ret_add_friend PUSH (533) to the requester (NetReceiver routes it).
+        s.push(P.RET_ADD_FRIEND, {0: self._friend_entry_from_row(target, 3)})
+        self._push_to_char(target["id"], P.NOTICE_ADD_FRIEND,
+                           {0: self._friend_entry_from_row(row, 2)})
 
     async def h_del_friend(self, s: Session, msg) -> None:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         target_id = self._int(msg.body.get(0))
+        req_type = self._int(msg.body.get(1), 0)
+        if req_type == 1:
+            # delete ENEMY (one-way; no notice to the target)
+            if db.remove_enemy(row["id"], target_id):
+                s.push(P.RET_DEL_FRIEND, {0: target_id})
+            return
         target = db.get_character(target_id) if target_id else None
         if target is None:
-            s.respond(msg, {0: 2})
             return
         db.remove_friend(row["id"], target["id"])
         db.remove_friend(target["id"], row["id"])
-        s.respond(msg, {0: 0})
-        other = self.server.world.get_player_anywhere(target["id"])
-        if other is not None:
-            other.conn.push(P.BE_DELETED_FRIEND, {0: row["id"]})
+        # No SetResponse for del_friend: the confirmation is pushed as
+        # ret_del_friend (535) to the requester (carrying the REMOVED friend's
+        # id so the client's RemoveFriend drops them from the list) and
+        # be_deleted_friend (537) to the target.
+        s.push(P.RET_DEL_FRIEND, {0: target["id"]})
+        self._push_to_char(target["id"], P.BE_DELETED_FRIEND, {0: row["id"]})
+
+    async def h_approve_resverve_friend(self, s: Session, msg) -> None:
+        """approve_resverve_friend {characterId(0), isAgree(1)} — the target
+        of a friend request confirms (keeps the optimistic friendship) or
+        refuses (removes it). No client response class; the confirmation is
+        delivered as syn_friend_info pushes to both sides and the refusal as
+        a be_deleted_friend push to the requester."""
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        requester_id = self._int(msg.body.get(0))
+        agree = self._int(msg.body.get(1), 0)
+        requester = db.get_character(requester_id) if requester_id else None
+        if requester is None or requester["id"] == row["id"]:
+            return
+        if agree:
+            db.add_friend(row["id"], requester["id"])
+            db.add_friend(requester["id"], row["id"])
+            self._push_to_char(row["id"], P.SYN_FRIEND_INFO,
+                               {0: self._friend_entry_from_row(requester, 3)})
+            self._push_to_char(requester["id"], P.SYN_FRIEND_INFO,
+                               {0: self._friend_entry_from_row(row, 3)})
+        else:
+            db.remove_friend(row["id"], requester["id"])
+            db.remove_friend(requester["id"], row["id"])
+            self._push_to_char(requester["id"], P.BE_DELETED_FRIEND,
+                               {0: row["id"]})
+
+    async def h_request_update_friend_useinfo(self, s: Session, msg) -> None:
+        """request_update_friend_useinfo {characterId(0), type(1)} — full
+        friend list (type 0) or enemy list (type 1); ret_ carries it as a
+        map<long, friend_info> keyed by friendId. A positive characterId
+        scopes the reply to that one friend (per-player refresh)."""
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        req_type = self._int(msg.body.get(1), 0)
+        if req_type == 1:
+            entries = [self._friend_entry_from_row(
+                db.get_character(e["enemy_id"]), 6,
+                friend_score=e["friend_score"], time_info=e["time_info"])
+                for e in db.list_enemies(row["id"])]
+        else:
+            # field 0 (characterId) is the requester's OWN id (TeamInvite) or
+            # 0 (Social tab) — never a friend filter. Return the full list.
+            entries = [self._friend_entry_from_row(
+                db.get_character(f["friend_id"]), 3)
+                for f in db.list_friends(row["id"])]
+            entries = [e for e in entries if e is not None]
+        # Pushed (no client SetResponse on 126); ret_request_update_friend_
+        # useinfo (534) closes the client's wait box and refreshes the lists.
+        s.push(P.RET_REQUEST_UPDATE_FRIEND_USEINFO,
+               {0: P._enc.encode_object_array(entries), 1: req_type})
+
+    async def h_req_random_online_character_list(self, s: Session, msg) -> None:
+        """req_random_online_character_list — online players to add as
+        friends (friendType 0, keyed by characterId). Online strangers are
+        preferred; existing friends and the requester are excluded."""
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        friend_ids = {f["friend_id"] for f in db.list_friends(row["id"])}
+        rows = db.list_all_characters()
+        online = [c for c in rows if self.server.world.get_player_anywhere(
+            c["id"]) is not None]
+        online.sort(key=lambda c: c["level"], reverse=True)
+        picks = [c for c in online
+                 if c["id"] != row["id"] and c["id"] not in friend_ids][:6]
+        if len(picks) < 6:
+            others = [c for c in rows
+                      if c["id"] != row["id"] and c["id"] not in friend_ids
+                      and c not in picks][:6 - len(picks)]
+            picks += others
+        s.push(P.RET_RANDOM_ONLINE_CHARACTER_LIST,
+               {0: P._enc.encode_object_array(
+                   [self._friend_entry_from_row(c, 0) for c in picks])})
+
+    async def h_search_online_character_by_name(self, s: Session, msg) -> None:
+        """search_online_character_by_name {name(0)} — find a character to
+        add. One entry (or an empty list, which shows the client's
+        'not found' notify)."""
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        name = str(msg.body.get(0, "") or "").strip()
+        target = db.get_character_by_name(name) if name else None
+        entries = []
+        if target is not None and target["id"] != row["id"]:
+            entries = [self._friend_entry_from_row(target, 0)]
+        s.push(P.RET_SEARCH_ONLINE_CHARACTER_BY_NAME,
+               {0: P._enc.encode_object_array(entries)})
 
     async def h_ask_character_info(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -3507,9 +3662,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if target is None:
             s.respond(msg, {0: 2})
             return
-        online = self.server.world.get_player_anywhere(target["id"]) is not None
-        s.respond(msg, {0: P.encode_friend_entry(
-            target["id"], target["name"], target["level"], online)})
+        s.respond(msg, {0: self._friend_entry_from_row(target, 0)})
 
     async def h_sync_friend_info(self, s: Session, msg) -> None:
         await self._push_friend_info(s)
@@ -3526,9 +3679,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             fr = db.get_character(f["friend_id"])
             if fr is None:
                 continue
-            online = self.server.world.get_player_anywhere(fr["id"]) is not None
-            s.push(P.SYN_FRIEND_INFO, {0: P.encode_friend_entry(
-                fr["id"], fr["name"], fr["level"], online)})
+            s.push(P.SYN_FRIEND_INFO, {0: self._friend_entry_from_row(fr, 3)})
 
     # ------------------------------------------------------------------
     # mail
