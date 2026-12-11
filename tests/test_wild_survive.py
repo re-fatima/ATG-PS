@@ -16,7 +16,7 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import server  # noqa: F401  (pytest fixture)
-from tests.test_economy import login_and_pick
+from tests.test_economy import decode_object_array, login_and_pick
 
 
 @pytest.mark.asyncio
@@ -27,10 +27,14 @@ async def test_wild_boss_info_and_enter(server):
     kind_def = economy.NPC_KINDS[economy.WILD_BOSS["kind"]]
     boss_npcdataid = kind_def["npcdataid"]
 
+    # ret_request_wild_boss_info(605) {activity_info(0)} — every PVP==0 row
+    # (activity Type 5) surfaces; state is 1 while its daily window is open
     resp = await c.rpc(P.REQUEST_WILD_BOSS_INFO, {})
-    assert sproto.as_str(resp.body[0]) == kind_def["name"]
-    assert resp.body[3] == kind_def["max_hp"]
-    assert resp.body[4] == 1            # alive
+    acts = [sproto.decode_typed(b, {0: "s", 2: "i", 3: "i", 8: "i"})
+            for b in decode_object_array(resp.body[0])]
+    assert acts, "at least one wild-boss activity row"
+    assert all(a[0] and a[2] == 5 for a in acts)   # ID strings, Type 5
+    assert any(a[3] in (0, 1) for a in acts)
 
     resp = await c.rpc(P.ENTER_WILD_BOSS, {})
     assert resp.body[0] == 0
@@ -66,14 +70,16 @@ async def test_survive_run_full_flow(server):
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
 
     # leaderboard starts empty for this character
+    # ret_request_survive_top(636) {score_infos(0), my_rank, my_score, end_time}
     resp = await c.rpc(P.REQUEST_SURVIVE_TOP, {})
     entries = resp.body[0]              # decoded "oa"
     names_before = []
     if entries:
         elems = entries if isinstance(entries, list) else [entries]
         for e in elems:
-            d = sproto.decode_typed(sproto.as_bytes(e), {0: "s", 1: "i"})
-            names_before.append(d[0])
+            d = sproto.decode_typed(sproto.as_bytes(e), {0: "i", 1: "s", 2: "i"})
+            names_before.append(d[1])
+    assert resp.body[1] == 0            # not yet ranked
 
     # enter survive wave 0 -> 2 thugs spawn
     resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: 0})
@@ -119,15 +125,13 @@ async def test_survive_run_full_flow(server):
         else [resp.body[0]]
     found = False
     for e in elems:
-        if isinstance(e, list):
-            name, best = e[0], e[1]
-        else:
-            d = sproto.decode_typed(sproto.as_bytes(e), {0: "s", 1: "i"})
-            name, best = d[0], d[1]
+        d = sproto.decode_typed(sproto.as_bytes(e), {0: "i", 1: "s", 2: "i"})
+        name, best = d[1], d[2]
         if name == "Survivor":
             assert best == 3
             found = True
     assert found, "survivor appears on the leaderboard"
+    assert resp.body[1] >= 1            # my_rank is 1..N after scoring
     await c.close()
 
 

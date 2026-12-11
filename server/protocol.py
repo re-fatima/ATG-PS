@@ -400,6 +400,8 @@ DOWNLOAD_FINISH = 270
 RE_NAME = 301
 CHANGE_SHOW_TYPE = 223
 IMPACT_NPC = 298
+RET_RE_NAME = 680           # ret_re_name (see RESPONSE_SPECS)
+RET_WATCH_VIDEO_INFO = 693  # ret_watch_video_info
 
 LOGIN_MAX_COUNT = 578
 RETRIEVE_ACCOUNT = 660
@@ -1201,9 +1203,9 @@ RESPONSE_SPECS = {
     ACCEPT_MISSION: {0: "i"},
     COMPLETE_MISSION: {0: "i"},
     ABANDON_MISSION: {0: "i"},
-    RET_ACCEPT_MISSION: {0: "i", 1: "i"},
-    RET_COMPLETE_MISSION: {0: "i", 1: "i"},
-    RET_ABANDON_MISSION: {0: "i", 1: "i"},
+    RET_ACCEPT_MISSION: {0: "s", 1: "i", 2: "i"},  # missionId s, quality, ret
+    RET_COMPLETE_MISSION: {0: "s", 1: "i"},        # missionId s, ret
+    RET_ABANDON_MISSION: {0: "s", 1: "i"},         # missionId s, ret
     SYNC_MISSION: {0: "oa"},
     RET_USE_ITEM: {0: "i", 1: "i"},
     # update_item push body: {containertype(0) i, indexId(1) i, gameitem(2) o}
@@ -1234,7 +1236,7 @@ RESPONSE_SPECS = {
     ATTRIBUTE_INHERT: {0: "i"},  # {state} (0 success / 2 invalid / 3 no gold)
     WEAPON_INHERT: {0: "i"},
     BADGE_MERGE: {0: "i"},
-    RET_OPEN_ITEM_PACKAGE: {0: "i", 1: "oa"},
+    RET_OPEN_ITEM_PACKAGE: {0: "oa"},   # items(0): List<item>
     RET_REQUEST_UPDATE_STORAGEPACK: {0: "oa"},
     REQUEST_RANDOM_NAME: {0: "s"},
     SYNC_BADGEPACK_ITEM: {0: "oa"},
@@ -1252,14 +1254,14 @@ RESPONSE_SPECS = {
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>
     SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i"},
-    RET_GUILD_CREATE: {0: "i", 1: "i"},
-    RET_GUILD_JOIN: {0: "i", 1: "i"},
-    RET_GUILD_LEAVE: {0: "i"},
-    RET_GUILD_KICK: {0: "i"},
+    RET_GUILD_CREATE: {0: "o", 1: "i"},        # guild_info obj, state
+    RET_GUILD_JOIN: {0: "i"},                  # guildId
+    RET_GUILD_LEAVE: {0: "i", 1: "i"},         # guildId, dismissTime
+    RET_GUILD_KICK: {0: "i", 1: "b"},          # characterId, state bool
     RET_GUILD_REQ_LIST: {0: "oa", 1: "ia", 2: "i", 3: "i", 4: "i"},
     RET_GUILD_REQ_INFO: {0: "o", 1: "oa", 2: "i", 3: "b", 4: "i"},
     RET_GUILD_APPROVE_RESVERVE: {0: "i", 1: "i", 2: "b"},
-    RET_GUILD_JOB_CHANGE: {0: "i"},
+    RET_GUILD_JOB_CHANGE: {0: "i", 1: "i", 2: "b"},  # characterId, job, state
     RET_GUILD_MEMBER_INFO: {0: "oa"},
     RET_OPEN_GUILD_SHOP: {0: "i", 1: "oa"},
     RET_BUY_GUILD_GOODS: {0: "s", 1: "i", 2: "i", 3: "i"},
@@ -1298,7 +1300,7 @@ RESPONSE_SPECS = {
     RET_MOUNT_INFO: {0: "oa"},        # mount_info: map<string, mount>
     RET_MOUNT_EQUIP: {0: "oa", 1: "s"},   # mount_info, ID
     RET_MOUNT_USE_COLOR: {0: "oa", 1: "s", 2: "s"},  # mount_info, mountId, colorId
-    RET_BUY_CAR_SHOP: {0: "i"},
+    RET_BUY_CAR_SHOP: {0: "s", 1: "i"},   # mountId s, state
     ENTER_COPY_SCENE: {0: "i"},
     COPY_SCENE_RESULT: {0: "i", 1: "i", 2: "i"},
     NEXT_WAVE: {0: "i"},
@@ -1306,7 +1308,7 @@ RESPONSE_SPECS = {
     # ret_request_random_rank_pvp_opponent (542): {opponentNum(0),
     # characters(1)=List<character_look>, rankPos(2)=List<int>}
     RET_REQUEST_RANDOM_RANK_PVP_OPPONENT: {0: "i", 1: "oa", 2: "ia"},
-    RET_REQUEST_TOP_RANK_PVP_LIST: {0: "oa"},
+    RET_REQUEST_TOP_RANK_PVP_LIST: {0: "i", 1: "i", 2: "oa"},  # curPage, maxPage, sort_items
     RET_TOP_RANK_LIST: {0: "oa", 1: "i"},   # sort_items, sortType
     # syn_rank_pvp_data (541): {combValue,times,rankPos,bestRankPos,rewards,
     # preRankPos,winCount,winRewards} — push decoded via that request class
@@ -1319,19 +1321,21 @@ RESPONSE_SPECS = {
     TIANTTI_RESULT: {0: "b", 1: "oa", 2: "i", 3: "i", 4: "i"},
     # tianti_req_win_count_rewards (157) ack: {state(0), gold(1)}
     TIANTI_REQ_WIN_COUNT_REWARDS: {0: "i", 1: "i"},
-    RET_REQUEST_TOWER_COPY_INFO: {0: "i", 1: "i"},
-    RET_GRANT_TOWER_REWARD: {0: "i", 1: "i"},
-    RET_TOWER_RESET: {0: "i"},
-    RET_TOWER_WIPE_OUT: {0: "i"},
-    RET_SLOT_INFO: {0: "i", 1: "i"},
-    RET_SPIN_SLOT: {0: "ia", 1: "i"},
-    RET_SLOT_SUM_REWARD: {0: "i"},
+    RET_REQUEST_TOWER_COPY_INFO: {0: "o", 2: "oa"},   # tower_info, special rewards
+    RET_GRANT_TOWER_REWARD: {0: "i", 1: "i", 2: "oa", 3: "o", 4: "oa"},
+    RET_TOWER_RESET: {0: "b"},         # state bool
+    RET_TOWER_WIPE_OUT: {0: "o"},      # tower_info
+    RET_SLOT_INFO: {0: "o", 1: "oa", 2: "oa"},   # slot_info, slot_datas, slot_items
+    RET_SPIN_SLOT: {0: "o", 1: "oa"},  # slot_info, slot_items
+    RET_SLOT_SUM_REWARD: {0: "oa", 1: "i"},  # items, sumNum
     UPDATE_LINE_STATE: {0: "ia"},
     SYNC_COPYSCENES_INFO: {0: "oa"},
     COPY_SWIPE_OUT: {0: "i"},
     USE_SKILL_BUFF: {0: "i"},
     CAR_CHASE_RESULT: {0: "i"},
     WATCH_VIDEO_INFO: {0: "i"},
+    RET_RE_NAME: {0: "s", 1: "i"},       # newName s, state
+    RET_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # cur, max, every, state
     BUY_BIG_PACK: {0: "i"},
     RET_REQUEST_BIG_PACK: {0: "s", 1: "i", 2: "i", 3: "oa"},
     RET_SPECIAL_BIG_PACK: {0: "oa"},
@@ -1346,21 +1350,21 @@ RESPONSE_SPECS = {
     CHANGE_SCENE_LINE: {0: "i"},
     ENTER_TELEPORT_POINT: {0: "i"},
     UPDATE_PLAYER_MAP_INFO: {0: "i", 1: "s", 2: "o"},  # state, mapid, pos
-    RET_REQUEST_WILD_BOSS_INFO: {0: "s", 1: "i", 2: "i", 3: "i", 4: "i"},
-    RET_REQUEST_SURVIVE_TOP: {0: "oa"},
+    RET_REQUEST_WILD_BOSS_INFO: {0: "oa"},       # activity_info map keyed by ID
+    RET_REQUEST_SURVIVE_TOP: {0: "oa", 1: "i", 2: "i", 3: "i"},  # score_infos, my_rank, my_score, end_time
     SURVIVE_BATTLE_FINISH: {0: "i", 1: "i", 2: "i"},
     # title promote reply: {title_level(0), title_exp(1)} — decoded by the
     # client's SprotoType.ret_title_req_level_up.request class
     RET_TITLE_REQ_LEVEL_UP: {0: "i", 1: "i"},
-    RET_GUILD_BATTLE_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "oa"},
+    RET_GUILD_BATTLE_INFO: {0: "o"},   # guild_battle_info object
     RET_ENTER_GUILD_BATTLE: {0: "i"},
-    RET_GUILD_BATTLE_RANK: {0: "oa"},
-    RET_GUILD_BATTLE_MEMBER: {0: "oa"},
+    RET_GUILD_BATTLE_RANK: {0: "oa"},  # guild_info list
+    RET_GUILD_BATTLE_MEMBER: {0: "oa"},  # guild_member_info list
     RET_SET_GUILD_BATTLE_MEMBER: {0: "i"},
-    RET_GUILD_BATTLE_GUESS: {0: "s", 1: "i"},
-    RET_GUILD_SCORE_INFO: {0: "i", 1: "i"},
+    RET_GUILD_BATTLE_GUESS: {0: "i"},      # guildId
+    RET_GUILD_SCORE_INFO: {0: "o"},     # guild_battle_score_info object
     GUILD_BATTLE_START: {0: "i"},
-    RET_GUILD_BATTLE_STATE: {0: "i"},
+    RET_GUILD_BATTLE_STATE: {0: "o"},   # guild_battle_info object
     # login-time info burst — list/object payloads matching the client's
     # SprotoType decode switch order (see handlers.h_info_burst)
     RET_REQUEST_ACTIVITY_INFO: {0: "oa"},
@@ -1442,6 +1446,8 @@ RESPONSE_ALIASES = {
     REQUEST_SLOT_INFO: RET_SLOT_INFO,
     SPIN_SLOT: RET_SPIN_SLOT,
     REQUEST_SLOT_SUM_REWARD: RET_SLOT_SUM_REWARD,
+    RE_NAME: RET_RE_NAME,
+    WATCH_VIDEO_INFO: RET_WATCH_VIDEO_INFO,
     REQUEST_LINE_STATE: UPDATE_LINE_STATE,
     ASK_COPYSCENES_INFO: SYNC_COPYSCENES_INFO,
     REQUEST_WILD_BOSS_INFO: RET_REQUEST_WILD_BOSS_INFO,
@@ -1455,7 +1461,6 @@ RESPONSE_ALIASES = {
     REQ_GUILD_BATTLE_MEMBER: RET_GUILD_BATTLE_MEMBER,
     SET_GUILD_BATTLE_MEMBER: RET_SET_GUILD_BATTLE_MEMBER,
     GUILD_BATTLE_GUESS: RET_GUILD_BATTLE_GUESS,
-    REQ_GUILD_BATTLE_GUESS: RET_GUILD_BATTLE_GUESS,
     REQ_GUILD_BATTLE_RANK: RET_GUILD_BATTLE_RANK,
     REQ_GUILD_SCORE_INFO: RET_GUILD_SCORE_INFO,
     REQ_GUILD_BATTLE_STATE: RET_GUILD_BATTLE_STATE,
@@ -1768,6 +1773,114 @@ def encode_sort_item(id_: int, score: int, name: str, profession: int,
 def encode_sort_item_list(entries) -> bytes:
     """Object-array blob for ret_top_rank_list.sort_items (tag 0)."""
     return _enc.encode_object_array([encode_sort_item(*e) for e in entries])
+
+
+def encode_tower_info(floor: int, cur_floor: int, times: int = 0,
+                      sum_time: int = 0, wipe_out_state: int = 0,
+                      wipe_time: int = 0, max_floor: int = 0) -> bytes:
+    """SprotoType.tower_info {floor(0), cur_floor(1), times(2), sum_time(3),
+    wipe_out_state(4), wipe_time(5), max_floor(6)}."""
+    return _enc.encode_object({0: floor, 1: cur_floor, 2: times,
+                               3: sum_time, 4: wipe_out_state, 5: wipe_time,
+                               6: max_floor})
+
+
+def encode_slot_info(cur_num: int, sum_num: int) -> bytes:
+    """SprotoType.slot_info {curNum(1), sumNum(2)}."""
+    return _enc.encode_object({1: cur_num, 2: sum_num})
+
+
+def encode_slot_data(row: dict) -> bytes:
+    """SprotoType.slot_data {ID(0) s, RewardMap(1) s, RewardEffect(2) s,
+    Desc(3) s, Rank(4) i, ShowRewardID(5) s, PriceType(6) i, PriceCost(7) i}."""
+    return _enc.encode_object({
+        0: str(row.get("ID", "")),
+        1: str(row.get("RewardMap", "")),
+        2: str(row.get("RewardEffect", "")),
+        3: str(row.get("Desc", "")),
+        4: int(row.get("Rank") or 0),
+        5: str(row.get("ShowRewardID", "")),
+        6: int(row.get("PriceType") or 0),
+        7: int(row.get("PriceCost") or 0),
+    })
+
+
+def encode_win_item(item_id, count: int, quality: int = 0) -> bytes:
+    """SprotoType.item element (ret_open_item_package / slot rewards):
+    {itemId(0) STRING, itemCount(1), quality(3)}."""
+    return _enc.encode_object({0: str(item_id), 1: count, 3: quality})
+
+
+def encode_score_info(id_, name, value: int) -> bytes:
+    """SprotoType.score_info {id(0), name(1) STRING, value(2)}."""
+    return _enc.encode_object({0: int(id_), 1: str(name), 2: int(value)})
+
+
+def encode_activity_info(ID, cur_num: int, typ: int, state: int,
+                         parm: int = 0, parmstr: str = "", sign: int = 0,
+                         time: int = 0, nxt: int = 0) -> bytes:
+    """SprotoType.activity_info {ID(0) STRING, CurNum(1), Type(2), State(3),
+    Parm(4), Parmstr(5) STRING, sign(6), time(7), next(8)}."""
+    return _enc.encode_object({0: str(ID), 1: int(cur_num), 2: int(typ),
+                               3: int(state), 4: int(parm),
+                               5: str(parmstr), 6: int(sign), 7: int(time),
+                               8: int(nxt)})
+
+
+def encode_guild_battle_team(guild_id, guild_name, index, state=0) -> bytes:
+    """SprotoType.guild_battle_team {guildId(0), guildName(1) s, index(2),
+    state(3)}."""
+    return _enc.encode_object({0: int(guild_id), 1: str(guild_name),
+                               2: int(index), 3: int(state)})
+
+
+def encode_guild_battle_round(teams, state: int = 0) -> bytes:
+    """SprotoType.guild_battle_round {battle_team(0) map keyed by each
+    team's index, state(1)}. The map body is the consecutive (u32 len +
+    object) element stream used by read_map (key derived from the value)."""
+    return _enc.encode_object({
+        0: _enc.encode_object_array(encode_guild_battle_team(*t)
+                                      for t in teams),
+        1: int(state)})
+
+
+def encode_guild_battle_info(state: int, time: int, battle_id: str = "",
+                             guild_id: int = 0, champion: str = "",
+                             rounds=()) -> bytes:
+    """SprotoType.guild_battle_info {state(0), battle_round_1..3(1..3),
+    time(4), ID(5) s, guildId(6), championName(7) s}."""
+    fields = {0: int(state), 4: int(time), 5: str(battle_id),
+              6: int(guild_id), 7: str(champion)}
+    for i, r in enumerate(rounds):
+        if r is not None:
+            fields[1 + i] = r
+    return _enc.encode_object(fields)
+
+
+def encode_guild_battle_item_info(id_, name, guild_id, guild_name,
+                                  kill_num: int = 0, continue_kill: int = 0,
+                                  score: int = 0) -> bytes:
+    """SprotoType.guild_battle_item_info {id(0), name(1) s, guildId(2),
+    guildName(3) s, killNum(4), continueKill(5), score(6)}."""
+    return _enc.encode_object({0: int(id_), 1: str(name),
+                               2: int(guild_id), 3: str(guild_name),
+                               4: int(kill_num), 5: int(continue_kill),
+                               6: int(score)})
+
+
+def encode_guild_battle_score_info(items, score1: int = 0, score2: int = 0,
+                                   self_kill: int = 0, self_score: int = 0,
+                                   guild_name1: str = "", guild_name2: str = "",
+                                   win: int = 0, icon1: int = 0,
+                                   icon2: int = 0) -> bytes:
+    """SprotoType.guild_battle_score_info {item_info(0) obj_list, score1(1),
+    score2(2), selfKillNum(3), selfScore(4), guildName1(5) s,
+    guildName2(6) s, win(7), guildIcon1(8), guildIcon2(9)}."""
+    return _enc.encode_object({
+        0: _enc.encode_object_array(items),
+        1: int(score1), 2: int(score2), 3: int(self_kill),
+        4: int(self_score), 5: str(guild_name1), 6: str(guild_name2),
+        7: int(win), 8: int(icon1), 9: int(icon2)})
 
 
 def encode_drop_item_info(server_id: int, item_id: int, count: int,

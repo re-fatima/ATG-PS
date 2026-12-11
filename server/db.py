@@ -1714,17 +1714,20 @@ class Database:
         return 1 + (row["n"] if row else 0)
 
     def top_pvp_scores(self, limit: int = 10):
-        """Top ladder scores joined with character names."""
+        """Top ladder scores joined with character names/profession."""
         progress = self._conn.execute(
             "SELECT char_id, value FROM progress WHERE key = 'pvp_score'"
             " ORDER BY value DESC LIMIT ?", (limit,)).fetchall()
         out = []
         for r in progress:
             row = self._conn.execute(
-                "SELECT name FROM characters WHERE id = ?", (r["char_id"],)
+                "SELECT name, profession FROM characters WHERE id = ?",
+                (r["char_id"],)
             ).fetchone()
             if row is not None:
-                out.append({"name": row["name"], "score": r["value"]})
+                out.append({"char_id": r["char_id"], "name": row["name"],
+                            "profession": row["profession"],
+                            "score": r["value"]})
         return out
 
     # -- guild battle (weekly guild-vs-guild war) ----------------------------
@@ -1808,8 +1811,21 @@ class Database:
                 "SELECT name FROM characters WHERE id = ?", (r["char_id"],)
             ).fetchone()
             if row is not None:
-                out.append({"name": row["name"], "best": r["value"]})
+                out.append({"char_id": r["char_id"], "name": row["name"],
+                            "best": r["value"]})
         return out
+
+    def survive_best_rank(self, char_id: int) -> tuple:
+        """(rank, best_wave) of a character in the survive leaderboard,
+        or (0, 0) when the character has no recorded score."""
+        rows = self._conn.execute(
+            "SELECT char_id, value FROM progress"
+            " WHERE key = 'survive_best' ORDER BY value DESC"
+        ).fetchall()
+        for i, r in enumerate(rows):
+            if r["char_id"] == char_id:
+                return i + 1, r["value"]
+        return 0, 0
 
     # -- cars / mounts ----------------------------------------------------------
     def list_cars(self, char_id: int):

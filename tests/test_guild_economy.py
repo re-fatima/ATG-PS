@@ -44,12 +44,14 @@ async def _new_guild(srv, game_port, name):
     leader, leader_id = await login_and_pick(game_port, name + "L")
     member, member_id = await login_and_pick(
         game_port, name + "M", account=fresh_account(srv))
+    # ret_guild_create(567): {guild_info, state} — the guild id rides the
+    # guild_info object field 0; ret_guild_join(566) echoes {guildId}
     resp = await leader.rpc(P.GUILD_CREATE, {0: name, 1: 1})
-    assert resp.body[0] == 0
-    guild_id = resp.body[1]
+    assert resp.body[1] == 0
+    guild_id = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                                   {0: "i"})[0]
     resp = await member.rpc(P.GUILD_JOIN, {0: guild_id})
-    assert resp.body[0] == 0
-    await member.next_push(P.RET_GUILD_JOIN)
+    assert resp.body[0] == guild_id
     return leader, member, guild_id, leader_id, member_id
 
 
@@ -61,10 +63,8 @@ async def test_guild_shop_dedicated_handlers(server):
     leader, member, guild_id, leader_id, member_id = \
         await _new_guild(srv, game_port, "Shop")
 
-    resp = await member.rpc(P.REQ_OPEN_GUILD_SHOP)
-    assert resp.body == {}
-    shop = await member.next_push(P.RET_OPEN_GUILD_SHOP)
-    assert shop is not None and shop.body[0] == 3
+    shop = await member.rpc(P.REQ_OPEN_GUILD_SHOP)
+    assert shop.body[0] == 3
     goods = [sproto.decode_typed(g, SHOP_ITEM_SPEC)
              for g in decode_object_array(shop.body[1])]
     assert sorted(int(g[0]) for g in goods) == \
@@ -79,11 +79,9 @@ async def test_guild_shop_dedicated_handlers(server):
     good = next(x for x in economy.GUILD_SHOP
                 if x["currency"] == economy.CURRENCY_CONTRIBUTE)
     srv.db.add_currency(member_id, economy.CURRENCY_CONTRIBUTE, good["price"])
-    resp = await member.rpc(P.REQ_BUY_GUILD_GOODS,
-                            {0: str(good["goods_id"]), 1: 1})
-    buy = await member.next_push(P.RET_BUY_GUILD_GOODS)
-    assert resp.body == {}
-    assert buy is not None and buy.body[0] == str(good["item_id"])
+    buy = await member.rpc(P.REQ_BUY_GUILD_GOODS,
+                           {0: str(good["goods_id"]), 1: 1})
+    assert buy.body[0] == str(good["item_id"])
     assert buy.body[2] == good["price"]
     assert srv.db.get_item_count(member_id, good["item_id"]) >= good["count"]
     assert srv.db.get_currency(member_id, economy.CURRENCY_CONTRIBUTE) == 0
@@ -92,10 +90,9 @@ async def test_guild_shop_dedicated_handlers(server):
     other = next(x for x in economy.GUILD_SHOP
                  if x["currency"] == economy.CURRENCY_CONTRIBUTE
                  and x["goods_id"] != good["goods_id"])
-    resp = await member.rpc(P.REQ_BUY_GUILD_GOODS,
-                            {0: str(other["goods_id"]), 1: 1})
-    buy = await member.next_push(P.RET_BUY_GUILD_GOODS)
-    assert buy is not None and buy.body[2] == other["price"]
+    buy = await member.rpc(P.REQ_BUY_GUILD_GOODS,
+                           {0: str(other["goods_id"]), 1: 1})
+    assert buy.body[2] == other["price"]
     assert srv.db.get_item_count(member_id, other["item_id"]) == 0
 
     await leader.close()
@@ -120,10 +117,9 @@ async def test_guild_shop_via_generic_shop_type3(server):
     good = next(x for x in economy.GUILD_SHOP
                 if x["currency"] == economy.CURRENCY_CONTRIBUTE)
     srv.db.add_currency(member_id, economy.CURRENCY_CONTRIBUTE, good["price"])
-    resp = await member.rpc(P.BUY_SHOP_ITEM,
-                            {0: str(good["goods_id"]), 1: 1, 2: 3})
-    buy = await member.next_push(P.RET_BUY_SHOP_ITEM)
-    assert buy is not None and buy.body[0] == 0
+    buy = await member.rpc(P.BUY_SHOP_ITEM,
+                           {0: str(good["goods_id"]), 1: 1, 2: 3})
+    assert buy.body[0] == 0
     assert srv.db.get_item_count(member_id, good["item_id"]) >= good["count"]
 
     await leader.close()
@@ -145,24 +141,20 @@ async def test_guild_donate_and_limits(server):
     srv.db.add_currency(leader_id, economy.CURRENCY_CASH, 200000 * 10)
 
     for i in range(10):
-        resp = await leader.rpc(P.GUILD_DONATE, {0: opt})
-        donate = await leader.next_push(P.RET_GUILD_DONATE)
-        assert resp.body[0] == 0
-        assert donate is not None and donate.body[0] == 0
+        donate = await leader.rpc(P.GUILD_DONATE, {0: opt})
+        assert donate.body[0] == 0
         assert donate.body[2] == 60 * (i + 1)
         assert donate.body[3] == 60 * (i + 1)
         assert donate.body[5] == 600 * (i + 1)
 
     # 11th effort within the same day must fail (daily cap reached)
-    resp = await leader.rpc(P.GUILD_DONATE, {0: opt})
-    donate = await leader.next_push(P.RET_GUILD_DONATE)
-    assert donate is not None and donate.body[0] == 3
+    donate = await leader.rpc(P.GUILD_DONATE, {0: opt})
+    assert donate.body[0] == 3
 
     # an unknown donate id fails with state 2 and spends nothing
     cash_now = srv.db.get_currency(leader_id, economy.CURRENCY_CASH)
-    resp = await leader.rpc(P.GUILD_DONATE, {0: "999"})
-    donate = await leader.next_push(P.RET_GUILD_DONATE)
-    assert donate is not None and donate.body[0] == 2
+    donate = await leader.rpc(P.GUILD_DONATE, {0: "999"})
+    assert donate.body[0] == 2
     assert srv.db.get_currency(leader_id, economy.CURRENCY_CASH) == cash_now
 
     # guild exp/level persisted in the guilds table
@@ -187,9 +179,7 @@ async def test_guild_skill_list_and_level(server):
     leader, member, guild_id, leader_id, member_id = \
         await _new_guild(srv, game_port, "Skil")
 
-    resp = await leader.rpc(P.REQ_GUILD_SKILL)
-    skills = await leader.next_push(P.RET_REQ_GUILD_SKILL)
-    assert resp.body == {}
+    skills = await leader.rpc(P.REQ_GUILD_SKILL)
     rows = [sproto.decode_typed(g, GUILD_SKILL_SPEC)
             for g in decode_object_array(skills.body[0])]
     assert sorted(int(r[0]) for r in rows) == \
@@ -202,9 +192,7 @@ async def test_guild_skill_list_and_level(server):
     cash0 = srv.db.get_currency(member_id, economy.CURRENCY_CASH)
     srv.db.add_currency(member_id, economy.CURRENCY_CASH, 1000000)
     srv.db.add_currency(member_id, economy.CURRENCY_CONTRIBUTE, 1000000)
-    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
-    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
-    assert resp.body == {}
+    out = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
     assert out.body[0] == 0, "state ok"
     assert out.body[1] == 0
     assert out.body[3] == 1
@@ -212,15 +200,13 @@ async def test_guild_skill_list_and_level(server):
     assert srv.db.get_currency(member_id, economy.CURRENCY_CASH) == cash0 + 990000
 
     # level 2 is blocked: skill level may never exceed the guild level (1)
-    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
-    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    out = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
     assert out.body[0] == 3
     assert srv.db.get_guild_skill(guild_id, 0) == 1
 
     # unknown skill type fails without spending
     cash = srv.db.get_currency(member_id, economy.CURRENCY_CASH)
-    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 99})
-    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    out = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 99})
     assert out.body[0] == 2
     assert srv.db.get_currency(member_id, economy.CURRENCY_CASH) == cash
 
@@ -229,8 +215,7 @@ async def test_guild_skill_list_and_level(server):
     srv.db.add_currency(member_id, economy.CURRENCY_CASH, -cash0 - 970000)
     srv.db.add_currency(member_id, economy.CURRENCY_CASH, -100)
     assert srv.db.get_currency(member_id, economy.CURRENCY_CASH) == 19900
-    resp = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
-    out = await member.next_push(P.RET_GUILD_SKILL_LEVEL)
+    out = await member.rpc(P.GUILD_SKILL_LEVEL, {0: 0})
     assert out.body[0] == 4
     assert srv.db.get_guild_skill(guild_id, 0) == 1
 
@@ -248,9 +233,7 @@ async def test_guild_star_chart_and_upgrade(server):
         await _new_guild(srv, game_port, "Star")
     gd = __import__("server.game_data", fromlist=["guild_star_rows"])
 
-    resp = await leader.rpc(P.REQ_GUILD_STAR)
-    chart = await leader.next_push(P.RET_GUILD_STAR)
-    assert resp.body == {}
+    chart = await leader.rpc(P.REQ_GUILD_STAR)
     stars = [sproto.decode_typed(g, GUILD_STAR_SPEC)
              for g in decode_object_array(chart.body[0])]
     assert len(stars) == len(gd.guild_star_rows())
@@ -264,16 +247,13 @@ async def test_guild_star_chart_and_upgrade(server):
 
     # out-of-order upgrade (a later star) is rejected before any spend
     later = gd.guild_star_rows()[1]
-    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: later["ID"]})
-    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
-    assert out is not None and out.body == {}, "failure push carries no map"
+    out = await leader.rpc(P.UPDATE_GUILD_STAR, {0: later["ID"]})
+    assert out.body == {}, "failure push carries no map"
     assert srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE) == cost1
 
     # locking the first star succeeds and spends both currencies
     cash0 = srv.db.get_currency(leader_id, economy.CURRENCY_CASH)
-    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: first["ID"]})
-    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
-    assert resp.body == {}
+    out = await leader.rpc(P.UPDATE_GUILD_STAR, {0: first["ID"]})
     assert out is not None, "success push carries the refreshed chart"
     assert srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE) == 0
     assert srv.db.get_currency(leader_id, economy.CURRENCY_CASH) == cash0 - cost2
@@ -284,16 +264,14 @@ async def test_guild_star_chart_and_upgrade(server):
     assert dict((r[0], r[1]) for r in stars2)[first["ID"]] == 1
 
     # repeated activation is rejected (empty chart push, no state change)
-    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: first["ID"]})
-    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
-    assert out is not None and out.body == {}
+    out = await leader.rpc(P.UPDATE_GUILD_STAR, {0: first["ID"]})
+    assert out.body == {}
     assert srv.db.get_guild_star_states(guild_id)[first["ID"]] == 1
 
     # unknown star rejected
     acont = srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE)
-    resp = await leader.rpc(P.UPDATE_GUILD_STAR, {0: "9999"})
-    out = await leader.next_push(P.RET_UPDATE_GUILD_STAR)
-    assert out is not None and out.body == {}
+    out = await leader.rpc(P.UPDATE_GUILD_STAR, {0: "9999"})
+    assert out.body == {}
     assert srv.db.get_currency(leader_id, economy.CURRENCY_CONTRIBUTE) == acont
 
     await leader.close()
@@ -311,7 +289,6 @@ async def test_guild_member_info_and_logs(server):
 
     srv.db.add_currency(leader_id, economy.CURRENCY_CASH, 200000)
     await leader.rpc(P.GUILD_DONATE, {0: "1"})
-    await leader.next_push(P.RET_GUILD_DONATE)
 
     resp = await leader.rpc(P.REQ_GUILD_MEMBER_INFO, {0: guild_id})
     mlist = await leader.next_push(P.RET_GUILD_MEMBER_INFO)

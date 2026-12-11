@@ -76,35 +76,33 @@ class GuildBattleHandlersMixin:
     # ------------------------------------------------------------------
     # info / state
     # ------------------------------------------------------------------
+    def _battle_info_blob(self, s: Session, guild=None) -> bytes:
+        """guild_battle_info object for req_guild_battle_info/state."""
+        now = int(time.time())
+        rnd = _current_round(now)
+        state = 2 * max(0, rnd) + (1 if rnd >= 0 else 0)
+        # real GuildBattleData row id (the client dereferences it via
+        # GetGuildBattleDataById and null-guards everything else)
+        rows = GD.guild_battle_rows()
+        battle_id = str(rows[0].get("ID") or "1501") if rows else "1501"
+        return P.encode_guild_battle_info(
+            state, now + _next_round_time(now) if rnd >= 0 else now,
+            battle_id=battle_id, guild_id=guild["id"] if guild else 0)
+
     async def h_req_guild_battle_info(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
-        if row is None:
-            s.respond(msg, {0: 1})
-            return
-        now = int(time.time())
-        week = _week_index(now)
-        if g is None:
+        if row is None or g is None:
             s.respond(msg, {0: 2})
             return
-        members = self.server.db.list_guild_battle_members(
-            g["id"], week)
-        s.respond(msg, {
-            0: 0,
-            1: _next_round_time(now),
-            2: GB["duration"],
-            3: GB["max_members"],
-            4: sproto.encode_object_array([
-                sproto.encode_object({0: m["name"], 1: m["job"]})
-                for m in members]),
-        })
+        s.push(P.RET_GUILD_BATTLE_INFO, {0: self._battle_info_blob(s, g)})
 
     async def h_req_guild_battle_state(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        rnd = _current_round(int(time.time()))
-        s.respond(msg, {0: 1 if rnd >= 0 else 0, 1: max(0, rnd)})
+        g = self.server.db.get_guild_by_member(row["id"])
+        s.push(P.RET_GUILD_BATTLE_STATE, {0: self._battle_info_blob(s, g)})
 
     # ------------------------------------------------------------------
     # signup (leader/officer sets the fighter list)
@@ -132,7 +130,8 @@ class GuildBattleHandlersMixin:
             return
         week = _week_index(int(time.time()))
         db.set_guild_battle_members(g["id"], week, [str(n) for n in names])
-        s.respond(msg, {0: 0})
+        # ret_set_guild_battle_member(666) {state}
+        s.push(P.RET_SET_GUILD_BATTLE_MEMBER, {0: 0})
 
     async def h_req_guild_battle_member(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
@@ -144,8 +143,12 @@ class GuildBattleHandlersMixin:
             return
         week = _week_index(int(time.time()))
         members = self.server.db.list_guild_battle_members(g["id"], week)
-        s.respond(msg, {0: sproto.encode_object_array([
-            sproto.encode_object({0: m["name"]}) for m in members])})
+        # ret_guild_battle_member(665): obj_list<guild_member_info> — field 2
+        # is the NAME (field 0 guildId, 9 job)
+        s.push(P.RET_GUILD_BATTLE_MEMBER, {
+            0: sproto.encode_object_array(
+                P.encode_guild_member_info(g["id"], 0, m["name"], job=m["job"])
+                for m in members)})
 
     # ------------------------------------------------------------------
     # betting (gold bars on which guild wins the round)
@@ -165,7 +168,8 @@ class GuildBattleHandlersMixin:
         week = _week_index(int(time.time()))
         db.set_guild_battle_guess(row["id"], week, str(guild_name), amount)
         db.add_currency(row["id"], economy.CURRENCY_GOLD, -amount)
-        s.respond(msg, {1: 0})   # ret_guild_battle_guess {state(1)}
+        # ret_guild_battle_guess(669) {guildId}
+        s.push(P.RET_GUILD_BATTLE_GUESS, {0: 0})
 
     async def h_req_guild_battle_guess(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -188,9 +192,18 @@ class GuildBattleHandlersMixin:
             return
         week = _week_index(int(time.time()))
         ranked = db.top_guild_battle_scores(week)
-        s.respond(msg, {0: sproto.encode_object_array([
-            sproto.encode_object({0: r["name"], 1: r["score"]})
-            for r in ranked])})
+        blobs = []
+        for r in ranked:
+            g = db.get_guild(r["guild_id"])
+            if g is None:
+                continue
+            # ret_guild_battle_rank(663): obj_list<guild_info>; the item row
+            # reads guildName(1)/guildChiefName(2)/guildLevel(6)/guildCombo(8)
+            blobs.append(P.encode_guild_info(
+                r["guild_id"], g["name"], g["leader"],
+                level=g["level"], combo=r["score"], icon=g["icon"] or 0))
+        s.push(P.RET_GUILD_BATTLE_RANK,
+               {0: sproto.encode_object_array(blobs)})
 
     async def h_req_guild_score_info(self, s: Session, msg) -> None:
         db = self.server.db
@@ -203,10 +216,23 @@ class GuildBattleHandlersMixin:
             return
         week = _week_index(int(time.time()))
         score = db.get_guild_battle_score(g["id"], week)
+        others = [r for r in db.top_guild_battle_scores(week)
+                  if r["guild_id"] != g["id"]]
+        other = (db.get_guild(others[0]["guild_id"]) if others else None)
         rank = next((i + 1 for i, r in
                      enumerate(db.top_guild_battle_scores(week))
                      if r["guild_id"] == g["id"]), 0)
-        s.respond(msg, {0: score, 1: rank})
+        items = [P.encode_guild_battle_item_info(
+            g["id"], g["name"], g["id"], g["name"], score=score)]
+        # ret_guild_score_info(667): guild_battle_score_info object
+        s.push(P.RET_GUILD_SCORE_INFO, {
+            0: P.encode_guild_battle_score_info(
+                items, score1=score,
+                score2=others[0]["score"] if others else 0,
+                guild_name1=g["name"],
+                guild_name2=other["name"] if other else "",
+                win=0, icon1=g["icon"] or 0,
+                icon2=other["icon"] if other else 0)})
 
     # ------------------------------------------------------------------
     # entering the battle
@@ -228,7 +254,8 @@ class GuildBattleHandlersMixin:
         if not db.get_flag(row["id"], key):
             db.set_flag(row["id"], key, 1)
             db.add_guild_battle_score(g["id"], week, 100)
-        s.respond(msg, {0: 0})
+        # ret_enter_guild_battle(677) {state}; closes the client wait box
+        s.push(P.RET_ENTER_GUILD_BATTLE, {0: 0})
         # broadcast the battle-open push to the guild
         for m in db.list_guild_members(g["id"]):
             other = self.server.world.get_player_anywhere(m["char_id"])

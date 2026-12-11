@@ -32,7 +32,8 @@ from server.world import WorldPlayer, encode_character_blob, \
     encode_main_player_create
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
-from tests.test_economy import (decode_object_array, fresh_account)
+from tests.test_economy import (decode_object_array, fresh_account,
+                         login_and_pick)
 
 GENERAL_SPEC = {0: "s", 1: "i", 2: "i", 3: "s", 4: "i"}
 CHARACTER_SPEC = {0: "i", 1: "o", 2: "o", 5: "o", 6: "o", 7: "o",
@@ -305,14 +306,9 @@ async def test_login_info_burst_is_answered(server):
     those UI panels waiting on a response forever.
     """
     srv, gate_port, game_port = server
-    c = await _connect(game_port)
-    resp = await c.rpc(P.VISITOR, {})
-    account_id = sproto.as_str(resp.body[0])
-    key = sproto.as_str(resp.body[1])
-    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
-    session_id = resp.body[1]
-    await c.rpc(P.LOGIN, {0: session_id, 1: account_id, 2: 0,
-                          3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345})
+    # a real client fires this burst after character_pick (in-world), so the
+    # handlers have a character to answer for
+    c, _char_id = await login_and_pick(game_port, "Burst")
 
     burst = {
         225: 619,   # request_activity_info -> ret_request_activity_info
@@ -333,9 +329,8 @@ async def test_login_info_burst_is_answered(server):
     for req_tag, ret_tag in burst.items():
         resp = await c.rpc(req_tag, {})
         assert resp is not None, f"tag {req_tag} must be answered"
-        assert resp.session is not None, \
-            f"tag {req_tag} must get an RPC response (session echo)"
-        # the ret_* tag must have a registered response schema
+        # one-way requests are answered by a session-less push on ret_tag
+        assert resp.type == ret_tag
         assert P.RESPONSE_ALIASES.get(req_tag) == ret_tag
     await c.close()
 

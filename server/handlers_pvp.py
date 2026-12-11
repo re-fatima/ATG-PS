@@ -387,13 +387,18 @@ class PvpHandlersMixin:
             db.set_progress(char_id, "ad_watched", 0)
         n = db.get_progress(char_id, "ad_watched") or 0
         cap = economy.VIDEO_REWARD["daily_cap"]
-        if n >= cap:
-            s.respond(msg, {0: 2})   # no more rewamped ads today
-            return
-        s.respond(msg, {0: 0})
-        db.set_progress(char_id, "ad_watched", n + 1)
         diamond = economy.VIDEO_REWARD["diamond_per_ad"]
+        if n >= cap:
+            # ret_watch_video_info(693) {cur,max,every,state}
+            s.push(P.RET_WATCH_VIDEO_INFO,
+                   {0: n, 1: cap, 2: diamond, 3: 0})
+            return
+        db.set_progress(char_id, "ad_watched", n + 1)
         db.add_currency(char_id, economy.CURRENCY_DIAMOND, diamond)
+        # the client's ret_watch_video_info handler sets the ad counters and,
+        # on state==1, posts the "reward released" notice
+        s.push(P.RET_WATCH_VIDEO_INFO,
+               {0: n + 1, 1: cap, 2: diamond, 3: 1})
         s.push(P.SHOW_REWARD_ITEMS_TIPS,
                P.encode_reward_tips([(1003, diamond)]))
         self._sync_backpack(s, char_id)
@@ -1136,11 +1141,13 @@ class PvpHandlersMixin:
         s.respond(msg, {0: sproto.encode_object_array(blobs)})
 
     async def h_request_top_rank_pvp_list(self, s: Session, msg) -> None:
-        """ret_request_top_rank_pvp_list: top {name(0), score(1)} entries."""
+        """ret_request_top_rank_pvp_list (543): top ladder ranks as real
+        sort_items {curPage(0), maxPage(1), sort_items(2)}."""
         rows = self.server.db.top_pvp_scores(10)
-        blobs = [sproto.encode_object({0: r["name"], 1: r["score"]})
-                 for r in rows]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        s.push(P.RET_REQUEST_TOP_RANK_PVP_LIST,
+               {0: 1, 1: 1, 2: P.encode_sort_item_list([
+                   (r["char_id"], r["score"], r["name"],
+                    r.get("profession", 0), "") for r in rows])})
 
     async def h_tianti_rewards(self, s: Session, msg) -> None:
         """tianti_req_win_count_rewards — pay per 5 cumulative wins."""
@@ -1166,14 +1173,16 @@ class PvpHandlersMixin:
     # tower (endless climb)
     # ------------------------------------------------------------------
     async def h_request_tower_info(self, s: Session, msg) -> None:
-        """ret_request_tower_copy_info {floor(0), max_floor(1)}."""
+        """ret_request_tower_copy_info (606) {tower_info, special_rewards}."""
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
         floor = self.server.db.get_progress(row["id"], "tower_floor")
-        s.respond(msg, {0: floor,
-                        1: economy.TOWER["max_floor"]})
+        tinfo = P.encode_tower_info(floor, floor, times=0, sum_time=0,
+                                    wipe_out_state=0, wipe_time=0,
+                                    max_floor=economy.TOWER["max_floor"])
+        s.push(P.RET_REQUEST_TOWER_COPY_INFO, {0: tinfo})
 
     async def h_continue_tower_copy(self, s: Session, msg) -> None:
         """Enter (or continue) the tower: spawn the current floor's NPC."""
@@ -1217,7 +1226,10 @@ class PvpHandlersMixin:
         db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
         db.add_exp(char_id, exp)
         db.set_progress(char_id, "tower_paid_floor", floor)
-        s.respond(msg, {0: 0, 1: gold})
+        # ret_grant_tower_reward(625) {type, id, items, tower_info}
+        tinfo = P.encode_tower_info(floor, floor,
+                                    max_floor=economy.TOWER["max_floor"])
+        s.push(P.RET_GRANT_TOWER_REWARD, {0: 0, 1: 0, 2: b"", 3: tinfo})
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips([(1001, gold)]))
 
     async def h_tower_reset(self, s: Session, msg) -> None:
@@ -1235,7 +1247,8 @@ class PvpHandlersMixin:
         db.add_currency(char_id, economy.CURRENCY_DIAMOND, -cost)
         db.set_progress(char_id, "tower_floor", 0)
         db.set_progress(char_id, "tower_paid_floor", 0)
-        s.respond(msg, {0: 0})
+        # ret_tower_reset(626) {state bool}
+        s.push(P.RET_TOWER_RESET, {0: True})
 
     async def h_tower_wipe_out(self, s: Session, msg) -> None:
         """tower_wipe_out — instantly clear the current floor (paid feature)."""
@@ -1250,20 +1263,33 @@ class PvpHandlersMixin:
             s.respond(msg, {0: 2})
             return
         db.set_progress(char_id, "tower_floor", floor)
-        s.respond(msg, {0: 0, 1: floor})
+        # ret_tower_wipe_out(607) {tower_info}; wipe_out_state 2 shows the
+        # rewards page covering cur_floor..floor
+        tinfo = P.encode_tower_info(
+            floor, db.get_progress(char_id, "tower_floor") - 1,
+            wipe_out_state=2, wipe_time=0,
+            max_floor=economy.TOWER["max_floor"])
+        s.push(P.RET_TOWER_WIPE_OUT, {0: tinfo})
 
     # ------------------------------------------------------------------
     # slot machine
     # ------------------------------------------------------------------
     async def h_request_slot_info(self, s: Session, msg) -> None:
-        """ret_slot_info {cost(0), sum_pool(1)}."""
+        """request_slot_info (242) -> ret_slot_info (633): machine state."""
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        s.respond(msg, {0: economy.SLOT["spin_cost"],
-                        1: self.server.db.get_progress(row["id"],
-                                                       "slot_pool")})
+        char_id = row["id"]
+        spins = self.server.db.get_progress(char_id, "slot_spins")
+        pool = self.server.db.get_progress(char_id, "slot_pool")
+        data_blobs = [P.encode_slot_data(r) for r in
+                      (economy.GD.game_tables().get("SlotData") or [])]
+        s.push(P.RET_SLOT_INFO, {
+            0: P.encode_slot_info(spins, pool),
+            1: sproto.encode_object_array(data_blobs),
+            2: b"",   # slot_items: no persistent win queue on the server
+        })
 
     async def h_spin_slot(self, s: Session, msg) -> None:
         """spin_slot — deduct the cost, roll 3 reels, push ret_spin_slot."""
@@ -1279,7 +1305,9 @@ class PvpHandlersMixin:
             s.respond(msg, {0: 2})
             return
         db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
-        reels = [_random.randrange(economy.SLOT["reels"]) for _ in range(3)]
+        rows = economy.GD.game_tables().get("SlotData") or []
+        n = max(len(rows), economy.SLOT["reels"])
+        reels = [_random.randrange(n) for _ in range(3)]
         payout = 0
         if reels[0] == reels[1] == reels[2]:
             payout = cost * economy.SLOT["triple_multiplier"]
@@ -1292,7 +1320,20 @@ class PvpHandlersMixin:
         pool = db.get_progress(char_id, "slot_pool") \
             + max(0, cost - payout) // 10
         db.set_progress(char_id, "slot_pool", pool)
-        s.respond(msg, {0: sproto.encode_integer_array(reels), 1: payout})
+
+        # ret_spin_slot(634) {slot_info, slot_items}; the client animates the
+        # reels from the map (keyed by uuid) and reads reels[0] for the win
+        slot_blobs = []
+        for i, reel in enumerate(reels):
+            row_id = str(rows[reel % len(rows)].get("ID")) if rows else str(reel)
+            slot_blobs.append(sproto.encode_object(
+                {0: str(i), 1: row_id, 2: b""}))
+        # slot_items is a map keyed by uuid => consecutive (len+object) stream
+        s.push(P.RET_SPIN_SLOT, {
+            0: P.encode_slot_info(
+                db.get_progress(char_id, "slot_spins"), pool),
+            1: sproto.encode_object_array(slot_blobs),
+        })
 
     async def h_request_slot_sum_reward(self, s: Session, msg) -> None:
         """Claim the accumulated slot pool (ret_slot_sum_reward {pool(0)})."""
@@ -1308,7 +1349,10 @@ class PvpHandlersMixin:
             return
         db.add_currency(char_id, economy.CURRENCY_GOLD, pool)
         db.set_progress(char_id, "slot_pool", 0)
-        s.respond(msg, {0: pool})
+        # ret_slot_sum_reward(635) {items list<item>, sumNum}; the payout is
+        # credited server-side, the push carries the previewed sum
+        s.push(P.RET_SLOT_SUM_REWARD,
+               {0: b"", 1: pool})
 
     async def h_request_slot_reward(self, s: Session, msg) -> None:
         """Ack a per-win slot reward claim.
@@ -1362,9 +1406,10 @@ class PvpHandlersMixin:
                 "UPDATE characters SET name = ? WHERE id = ?",
                 (new_name, row["id"]))
             db._conn.commit()
-            s.respond(msg, {0: 0})
+            # ret_re_name(680) {name, state}; state==1 renames
+            s.push(P.RET_RE_NAME, {0: new_name, 1: 1})
         except Exception:
-            s.respond(msg, {0: 3})   # name taken
+            s.push(P.RET_RE_NAME, {0: new_name, 1: 3})   # name taken
 
     async def h_change_show_type(self, s: Session, msg) -> None:
         row = self._require_char(s)

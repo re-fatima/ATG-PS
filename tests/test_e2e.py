@@ -111,7 +111,19 @@ class Client:
 
     async def rpc(self, tag: int, body: dict = None, timeout: float = 5.0):
         await self.send_request(tag, body)
+        # one-way requests are answered by a ret_*/sync_* push (no response
+        # class); race-resolve to that push instead of a session echo
+        alias = P.RESPONSE_ALIASES.get(tag)
+        if alias is not None and alias != tag:
+            return await self.next_push(alias, timeout)
         return await self.recv_response(timeout)
+
+    async def push_rpc(self, tag: int, body: dict = None,
+                       push_tag: int = None, timeout: float = 5.0):
+        """Send a request that the server answers with a *push* on `push_tag`
+        (no echoed session), and wait for that push."""
+        await self.send_request(tag, body)
+        return await self.next_push(push_tag, timeout)
 
     async def drain(self, quiet: float = 0.3, timeout: float = 2.0):
         """Read and discard frames until the socket is quiet for `quiet` s."""

@@ -275,12 +275,15 @@ async def test_watch_video_info_reward(server):
     per = economy.VIDEO_REWARD["diamond_per_ad"]
     dia_before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
     for i in range(cap):
+        # ret_watch_video_info(693) {cur, max, every, state}; state==1 pays
         resp = await c.rpc(P.WATCH_VIDEO_INFO, {0: 0})
-        assert resp.body[0] == 0, "ad #%d accepted" % (i + 1)
+        assert resp.body[3] == 1, "ad #%d accepted" % (i + 1)
+        assert resp.body[0] == i + 1
     assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
         dia_before + per * cap
     resp = await c.rpc(P.WATCH_VIDEO_INFO, {0: 0})
-    assert resp.body[0] == 2, "ad cap reached"
+    assert resp.body[3] == 0, "ad cap reached"
+    assert resp.body[0] == cap
     assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
         dia_before + per * cap
     await c.close()
@@ -529,9 +532,12 @@ async def test_tower_climb_and_rewards(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Climber")
 
+    TI = {0: "i", 1: "i", 4: "i", 6: "i"}   # tower_info decode
+    # ret_request_tower_copy_info(606) {tower_info(0), special rewards(2)}
     resp = await c.rpc(P.REQUEST_TOWER_COPY_INFO, {})
-    assert resp.body[0] == 0            # current floor
-    assert resp.body[1] == economy.TOWER["max_floor"]
+    tower = sproto.decode_typed(resp.body[0], TI)
+    assert tower[0] == 0            # current floor
+    assert tower[6] == economy.TOWER["max_floor"]
 
     resp = await c.rpc(P.CONTINUE_TOWER_COPY, {})
     assert resp.body[0] == 0
@@ -539,20 +545,23 @@ async def test_tower_climb_and_rewards(server):
     f = await _collect_push(c, P.NPC_CREATE)
     assert f is not None, "tower floor npc spawned"
 
+    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
     resp = await c.rpc(P.GRANT_TOWER_REWARD, {})
     assert resp.body[0] == 0
-    assert resp.body[1] == economy.TOWER["gold_per_floor"]
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
+        gold_before + economy.TOWER["gold_per_floor"]
 
-    # wipe out advances a floor instantly
+    # wipe out advances a floor instantly (ret_tower_wipe_out(607) tower_info)
     resp = await c.rpc(P.TOWER_WIPE_OUT, {})
-    assert resp.body[0] == 0
-    assert resp.body[1] == 2
+    tower = sproto.decode_typed(resp.body[0], TI)
+    assert tower[0] == 2
+    assert tower[4] == 2            # wipe_out_state 2 = rewards page shown
     assert srv.db.get_progress(char_id, "tower_floor") == 2
 
-    # reset spends diamonds and rewinds
+    # reset spends diamonds and rewinds (ret_tower_reset(626) state bool)
     diamonds = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
     resp = await c.rpc(P.TOWER_RESET, {})
-    assert resp.body[0] == 0
+    assert resp.body[0] is True
     assert srv.db.get_progress(char_id, "tower_floor") == 0
     assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
         diamonds - economy.TOWER["reset_diamond_cost"]
@@ -566,14 +575,26 @@ async def test_slot_machine_spin_and_pool(server):
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 10000)
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
 
+    SLOT_ITEM = {0: "s", 1: "s", 2: "oa"}
+    # ret_slot_info(633) {slot_info(0), slot_datas(1), slot_items(2)}
     resp = await c.rpc(P.REQUEST_SLOT_INFO, {})
-    assert resp.body[0] == economy.SLOT["spin_cost"]
+    assert resp.body[1] is not None
+    datas = decode_object_array(resp.body[1])
+    assert len(datas) == 31, "real SlotData rows surfaced"
+    entries = [sproto.decode_typed(d, {0: "s", 7: "i"}) for d in datas]
+    assert all(e[0] for e in entries)
+    # rows 1..30 price their spin (10/99 gold); row 9999 is free (jackpot)
+    assert len([e for e in entries if e[7] > 0]) == 30
 
     spins = 5
     for _ in range(spins):
         resp = await c.rpc(P.SPIN_SLOT, {})
-        reels = resp.body[0]          # decoded via RET_SPIN_SLOT "ia" spec
-        assert isinstance(reels, list) and len(reels) == 3
+        # ret_spin_slot(634) {slot_info(0), slot_items(1) map keyed by uuid}
+        reels = [sproto.decode_typed(r, SLOT_ITEM)
+                 for r in decode_object_array(resp.body[1])]
+        assert len(reels) == 3
+        for r in reels:
+            assert int(r[1]) > 0     # every reel maps to a SlotData row
     # each spin cost the entry fee (minus any payout)
     spent = spins * economy.SLOT["spin_cost"]
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) <= \
@@ -584,8 +605,9 @@ async def test_slot_machine_spin_and_pool(server):
     if pool == 0:
         srv.db.set_progress(char_id, "slot_pool", 50)
         pool = 50
+    # ret_slot_sum_reward(635) {items(0), sumNum(1)}
     resp = await c.rpc(P.REQUEST_SLOT_SUM_REWARD, {})
-    assert resp.body[0] == pool
+    assert resp.body[1] == pool
     assert srv.db.get_progress(char_id, "slot_pool") == 0
     await c.close()
 
@@ -649,7 +671,8 @@ async def test_misc_progress_tags(server):
     assert srv.db.get_progress(char_id, "unlock_func_7") == 1
 
     resp = await c.rpc(P.RE_NAME, {0: "NewAlias"})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "NewAlias"  # ret_re_name {newName, state}
+    assert resp.body[1] == 1
     assert srv.db.get_character(char_id)["name"] == "NewAlias"
 
     resp = await c.rpc(P.CHANGE_SHOW_TYPE, {0: 2})

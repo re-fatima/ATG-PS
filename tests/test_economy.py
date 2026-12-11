@@ -77,7 +77,7 @@ async def test_shop_list_and_buy(server):
 
     # ask shop list: ret_ask_shop_list {type(0), curPage(1), maxPage(2),
     # shop_list(3), subType(4)} (SprotoType.ret_ask_shop_list.request)
-    resp = await c.rpc(P.ASK_SHOP_LIST, {0: 1})
+    resp = await c.push_rpc(P.ASK_SHOP_LIST, {0: 1}, P.RET_ASK_SHOP_LIST)
     assert resp.body[0] == 1
     assert resp.body[1] == 1
     goods = [sproto.decode_typed(g, {0: "s", 1: "s", 2: "i", 3: "i",
@@ -89,10 +89,9 @@ async def test_shop_list_and_buy(server):
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
     item_before = srv.db.get_item_count(char_id, good["item_id"])
 
-    # buy: the result is pushed as ret_buy_shop_item(652) with state(0)
+    # buy: the result is the pushed ret_buy_shop_item(652) with state(0)
     resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 1})
-    push = await c.next_push(P.RET_BUY_SHOP_ITEM)
-    assert push is not None and push.body[0] == 0, "purchase must succeed"
+    assert resp is not None and resp.body[0] == 0, "purchase must succeed"
 
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
         gold_before - good["price"]
@@ -101,8 +100,7 @@ async def test_shop_list_and_buy(server):
 
     # buying more than the balance can afford must fail with errno 3
     resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 100000})
-    push = await c.next_push(P.RET_BUY_SHOP_ITEM)
-    assert push is not None and push.body[0] == 3
+    assert resp is not None and resp.body[0] == 3
 
     await c.close()
 
@@ -117,24 +115,23 @@ async def test_mission_accept_buy_complete_flow(server):
     good = next(g for g in economy.SHOPS[1]["goods"]
                 if g["item_id"] == mdef["item_id"])
 
-    # accept
-    resp = await c.rpc(P.ACCEPT_MISSION, {0: str(mission_id)})
-    assert resp.body[0] == 0
+    # accept; the result is pushed as ret_accept_mission(520) {missionId s, quality, ret}
+    resp = await c.push_rpc(P.ACCEPT_MISSION, {0: str(mission_id)}, P.RET_ACCEPT_MISSION)
+    assert resp.body[2] == 0
     assert srv.db.get_mission(char_id, mission_id) is not None
 
     # duplicate accept rejected
-    resp = await c.rpc(P.ACCEPT_MISSION, {0: str(mission_id)})
-    assert resp.body[0] == 3
+    resp = await c.push_rpc(P.ACCEPT_MISSION, {0: str(mission_id)}, P.RET_ACCEPT_MISSION)
+    assert resp.body[2] == 3
 
     # completing before the objective is met must fail
-    resp = await c.rpc(P.COMPLETE_MISSION, {0: str(mission_id)})
-    assert resp.body[0] == 3
+    resp = await c.push_rpc(P.COMPLETE_MISSION, {0: str(mission_id)}, P.RET_COMPLETE_MISSION)
+    assert resp.body[1] == 3
 
     # buy enough to satisfy the mission (2x item 1 -> two purchases)
     for _ in range(mdef["count"] // good["count"] + mdef["count"] % good["count"]):
         resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 1})
-        push = await c.next_push(P.RET_BUY_SHOP_ITEM)
-        assert push is not None and push.body[0] == 0
+        assert resp is not None and resp.body[0] == 0
 
     mrow = srv.db.get_mission(char_id, mission_id)
     assert mrow["progress"] >= mdef["count"]
@@ -143,8 +140,8 @@ async def test_mission_accept_buy_complete_flow(server):
     # claim the reward
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
     diamond_before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
-    resp = await c.rpc(P.COMPLETE_MISSION, {0: str(mission_id)})
-    assert resp.body[0] == 0
+    resp = await c.push_rpc(P.COMPLETE_MISSION, {0: str(mission_id)}, P.RET_COMPLETE_MISSION)
+    assert resp.body[1] == 0
 
     reward = mdef["reward"]
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
@@ -159,8 +156,8 @@ async def test_mission_accept_buy_complete_flow(server):
     assert srv.db.get_mission(char_id, mdef["next"]) is not None
 
     # abandon the chained mission
-    resp = await c.rpc(P.ABANDON_MISSION, {0: str(mdef["next"])})
-    assert resp.body[0] == 0
+    resp = await c.push_rpc(P.ABANDON_MISSION, {0: str(mdef["next"])}, P.RET_ABANDON_MISSION)
+    assert resp.body[1] == 0
     assert srv.db.get_mission(char_id, mdef["next"]) is None
 
     await c.close()
@@ -172,8 +169,8 @@ async def test_visit_mission_completes_on_map_entry(server):
     c, char_id = await login_and_pick(game_port, "Visitor")
 
     mission_id = 2001   # type=visit map "1"
-    resp = await c.rpc(P.ACCEPT_MISSION, {0: str(mission_id)})
-    assert resp.body[0] == 0
+    resp = await c.push_rpc(P.ACCEPT_MISSION, {0: str(mission_id)}, P.RET_ACCEPT_MISSION)
+    assert resp.body[2] == 0
 
     # a move inside the target map advances the mission (move has no ack;
     # the server answers with a sync_mission push)
@@ -186,8 +183,8 @@ async def test_visit_mission_completes_on_map_entry(server):
     assert mrow["progress"] >= 1
     assert mrow["state"] == 1, "visit mission should complete after moving"
 
-    resp = await c.rpc(P.COMPLETE_MISSION, {0: str(mission_id)})
-    assert resp.body[0] == 0
+    resp = await c.push_rpc(P.COMPLETE_MISSION, {0: str(mission_id)}, P.RET_COMPLETE_MISSION)
+    assert resp.body[1] == 0
     assert srv.db.get_mission(char_id, mission_id) is None
 
     await c.close()
@@ -201,13 +198,13 @@ async def test_use_item_consumes_from_backpack(server):
     srv.db.add_item(char_id, 1, 3)   # 3x Health Potion
     idx = srv.db.get_item_index(char_id, 1)
 
-    resp = await c.rpc(P.USE_ITEM, {0: idx, 1: 1})
-    assert resp.body[0] == 0
+    resp = await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
+    assert resp.body[0] == 1
     assert srv.db.get_item_count(char_id, 1) == 2
 
     # using more than owned fails
-    resp = await c.rpc(P.USE_ITEM, {0: idx, 1: 99})
-    assert resp.body[0] == 2
+    resp = await c.push_rpc(P.USE_ITEM, {0: idx, 1: 99}, P.RET_USE_ITEM)
+    assert resp.body[0] == 0
     assert srv.db.get_item_count(char_id, 1) == 2
 
     await c.close()

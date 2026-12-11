@@ -3,6 +3,26 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10 evening, one-way ret_* reply model — full suite green 210 passed)
+
+- **One-way request tags (in `protocol.py` `RESPONSE_ALIASES`) are answered
+  ONLY by their `ret_*/sync_*` PUSH, never an echoed session frame** — the v235
+  client has no `response` class for them and drops echoes. `Session.respond`
+  on an aliased msg DEFERS the body: `session.run` flushes it after dispatch
+  only if (a) the handler didn't push that ret this cycle (no double-send —
+  `RET_BUY_GUILD_GOODS` was emitting a blank ret ahead of the real one), (b)
+  field 0 of the deferred body is type-compatible with the ret's field-0 spec
+  (int errno is never templated onto an object/array-first ret — that would
+  desync sproto), and (c) the body is non-empty. Empty acks emit nothing.
+- **Handlers must reply via `s.push(RET_..., ...)`** on both success AND error
+  paths; `s.respond(msg, ...)` on aliased tags is only an error-state fall-back.
+  Guild create/join/donate/shop/skill/star, guild battle/city/map, pvp
+  tower/slot/spin, wild, title/daily-active/activity/vip/dance/invest/retrieve/
+  sign, shop, line-state handlers now emit schema-exact ret frames.
+- **Test harness** `tests/test_e2e.py` `Client.rpc()` race-resolves aliases
+  (`next_push(P.RESPONSE_ALIASES[tag])`) so one-way request tests drive the
+  real reply. Full suite: `python3 -m pytest tests/` → 210 passed, 9 skipped.
+
 ## Latest changes (2026-12-10, M19 time-activity bar fight)
 
 - **Bar-fight time activity wired end-to-end.** `activity_info` (type 4)

@@ -37,7 +37,7 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
-from tests.test_accounts import create_character, register_and_login  # noqa
+from tests.test_economy import login_and_pick  # noqa
 
 MAP_SPEC = {0: "s", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i"}
 BOSS_SPEC = {0: "s", 1: "i", 2: "i", 3: "i", 4: "oa"}
@@ -52,15 +52,11 @@ def _rows(frame, spec, field=0):
 @pytest.mark.asyncio
 async def test_guild_city_panels_match_tables(server):
     srv, _gate, game_port = server
-    c = await _connect(game_port)
     try:
-        await register_and_login(c, game_port)
-        await create_character(c, "GuildCity")
+        c, _char_id = await login_and_pick(game_port, "GuildCity")
 
         # -- 319/689: every GuildCaptureData node reported, none captured
-        await c.rpc(P.REQUEST_GUILD_MAP_INFO, {})
-        frame = await c.next_push(P.RET_REQUEST_GUILD_MAP_INFO)
-        assert frame is not None
+        frame = await c.rpc(P.REQUEST_GUILD_MAP_INFO, {})
         rows = _rows(frame, MAP_SPEC)
         assert [r[0] for r in rows] == \
             [str(r["ID"]) for r in GD.guild_capture_rows()]
@@ -68,9 +64,7 @@ async def test_guild_city_panels_match_tables(server):
         assert all(r[5] == 0 for r in rows)          # state 0 = unconquered
 
         # -- 310/684: every DominData building reported, all unowned
-        await c.rpc(P.REQUEST_DOMIN_INFO, {})
-        frame = await c.next_push(P.RET_DOMIN_INFO)
-        assert frame is not None
+        frame = await c.rpc(P.REQUEST_DOMIN_INFO, {})
         rows = _rows(frame, DOMIN_SPEC)
         assert [r[0] for r in rows] == \
             [str(r["ID"]) for r in GD.domin_rows()]
@@ -79,9 +73,7 @@ async def test_guild_city_panels_match_tables(server):
                    for i, d in enumerate(GD.domin_rows()))
 
         # -- 195/599: every GuildBossData row + guild level + the city map
-        await c.rpc(P.REQUEST_GUILD_BOSS, {})
-        frame = await c.next_push(P.RET_REQUEST_GUILD_BOSS)
-        assert frame is not None
+        frame = await c.rpc(P.REQUEST_GUILD_BOSS, {})
         bosses = _rows(frame, BOSS_SPEC)
         assert [b[0] for b in bosses] == \
             [str(r["ID"]) for r in GD.guild_boss_rows()]
@@ -92,14 +84,12 @@ async def test_guild_city_panels_match_tables(server):
             [str(r["ID"]) for r in GD.guild_capture_rows()]
 
         # -- 318/688: city damage ranking is empty on a fresh server
-        await c.rpc(P.REQUEST_GUILD_MAP_DOMINE_TOP, {0: "101"})
-        frame = await c.next_push(P.RET_GUILD_MAP_DOMINE_TOP)
-        assert frame is not None
+        frame = await c.rpc(P.REQUEST_GUILD_MAP_DOMINE_TOP, {0: "101"})
         assert frame.body[0] == [] and frame.body[1] == []
         assert frame.body[2] == -1 and frame.body[4] == -1
 
-        # -- 320/690: no guild -> the claim is a quiet no-op (no push)
-        await c.rpc(P.REQUEST_GUILD_MAP_REWARD, {0: "101"})
-        assert await c.next_push(P.RET_GUILD_MAP_REWARD, timeout=0.5) is None
+        # -- 320/690: no guild -> no reward push (nothing claimable)
+        frame = await c.rpc(P.REQUEST_GUILD_MAP_REWARD, {0: "101"})
+        assert frame is None
     finally:
         await c.close()

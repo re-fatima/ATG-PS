@@ -60,8 +60,8 @@ def _tip_items(frame):
 
 
 async def _open_retrieve(c, char_id):
-    await c.rpc(P.REQUEST_RETRIEVE_INFO, {})
-    frame = await c.next_push(P.RET_REQUEST_RETRIEVE_INFO)
+    # request_retrieve_info is one-way: the reply IS the 658 push
+    frame = await c.rpc(P.REQUEST_RETRIEVE_INFO, {})
     assert frame is not None, "server must push ret_request_retrieve_info"
     return _retrieve_rows(frame)
 
@@ -221,8 +221,7 @@ async def test_retrieve_state_survives_reconnect(server):
     c2 = await _connect(game_port)
     try:
         await register_and_login(c2, game_port, account=account)
-        await c2.rpc(P.REQUEST_RETRIEVE_INFO, {})
-        frame = await c2.next_push(P.RET_REQUEST_RETRIEVE_INFO)
+        frame = await c2.rpc(P.REQUEST_RETRIEVE_INFO, {})
         by_id = {d[0]: d[1] for d in _retrieve_rows(frame)}
         assert by_id["1"] == 2, "claimed state must persist across reconnect"
     finally:

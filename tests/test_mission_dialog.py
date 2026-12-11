@@ -130,7 +130,8 @@ async def test_legacy_complete_still_works(server):
         c.pushes.clear()
 
         resp = await c.rpc(P.COMPLETE_MISSION, {0: "1001"})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "1001"     # ret_complete_mission {missionId, ret}
+        assert resp.body[1] == 0
         assert _mission_row(srv.db, char_id, 1001) is None
         # reward chain: gold +1000 and next mission accepted
         assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) \

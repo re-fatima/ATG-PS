@@ -34,26 +34,24 @@ async def test_title_promote_and_persist(server):
     need0 = economy.TITLE_LADDER[0]
     assert economy.title_exp_for_level(0) == need0
 
-    # short on honor: ack without a ret push (no fake promotion)
+    # short on honor: no ret push (no fake promotion)
     srv.db.set_title(char_id, 0, need0 - 50)
     resp = await c.rpc(P.TITLE_REQ_LEVEL_UP, {})
-    assert resp.body == {}
+    assert resp is None
     assert await c.next_push(P.RET_TITLE_REQ_LEVEL_UP, timeout=0.2) is None
     assert srv.db.get_title(char_id) == {"level": 0, "exp": need0 - 50}
 
     # enough honor: level 0 -> 1 consumes the full first threshold; the
-    # client reads the pushed ret_title_req_level_up frame
+    # client reads the ret_title_req_level_up push
     srv.db.set_title(char_id, 0, need0)
-    await c.rpc(P.TITLE_REQ_LEVEL_UP, {})
-    pushed = await c.next_push(P.RET_TITLE_REQ_LEVEL_UP, timeout=2.0)
+    pushed = await c.rpc(P.TITLE_REQ_LEVEL_UP, {})
     assert pushed is not None
     assert pushed.body[0] == 1 and pushed.body[1] == 0
     assert srv.db.get_title(char_id) == {"level": 1, "exp": 0}
 
     # second promotion owes the second threshold
     srv.db.set_title(char_id, 1, economy.TITLE_LADDER[1] + 7)
-    await c.rpc(P.TITLE_REQ_LEVEL_UP, {})
-    pushed = await c.next_push(P.RET_TITLE_REQ_LEVEL_UP, timeout=2.0)
+    pushed = await c.rpc(P.TITLE_REQ_LEVEL_UP, {})
     assert pushed is not None
     assert pushed.body[0] == 2 and pushed.body[1] == 7
     assert srv.db.get_title(char_id) == {"level": 2, "exp": 7}
@@ -71,7 +69,7 @@ async def test_title_cap_no_fake_promotion(server):
 
     srv.db.set_title(char_id, economy.TITLE_MAX_LEVEL, 999999)
     resp = await c.rpc(P.TITLE_REQ_LEVEL_UP, {})
-    assert resp.body == {}
+    assert resp is None
     assert await c.next_push(P.RET_TITLE_REQ_LEVEL_UP, timeout=0.2) is None
     assert srv.db.get_title(char_id) == {
         "level": economy.TITLE_MAX_LEVEL, "exp": 999999}

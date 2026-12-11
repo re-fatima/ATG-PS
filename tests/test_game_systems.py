@@ -384,10 +384,10 @@ async def test_open_item_package(server):
     c, char_id = await login_and_pick(game_port, "Opener")
     srv.db.add_item(char_id, 40, 1)   # Starter Crate: 3x potion + 5x bandage
 
-    resp = await c.rpc(P.OPEN_ITEM_PACKAGE, {0: 40})
-    assert resp.body[0] == 0
-    contents = [sproto.decode_typed(e, {0: "s", 1: "i", 2: "i"})
-                for e in decode_object_array(resp.body[1])]
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: 40}, P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    contents = [sproto.decode_typed(e, {0: "s", 1: "i", 3: "i"})
+                for e in decode_object_array(resp.body[0])]
     assert {int(x[0]): x[1] for x in contents} == {1: 3, 2: 5}
     assert srv.db.get_item_count(char_id, 40) == 0
     assert srv.db.get_item_count(char_id, 1) == 3
@@ -403,18 +403,16 @@ async def test_guild_create_join_donate_buy(server):
                                            account=fresh_account(srv))
 
     # create (real request: name(0), icon int(1), notice(2), costType(3))
-    resp = await leader.rpc(P.GUILD_CREATE, {0: "Corleone", 1: 1})
-    assert resp.body[0] == 0
-    guild_id = resp.body[1]
+    resp = await leader.push_rpc(P.GUILD_CREATE, {0: "Corleone", 1: 1}, P.RET_GUILD_CREATE)
+    blob = sproto.decode_typed(resp.body[0], {0: "i", 1: "s", 6: "i"})
+    guild_id = blob[0]
     g = srv.db.get_guild(guild_id)
     assert g["leader"] == "Don"
 
-    # member joins an OPEN guild -> immediate member (job 3), ret_guild_join
-    # push + ret_guild_req_info push follow
+    # member joins an OPEN guild -> immediate member (job 3); the
+    # ret_guild_join push carries the guild id
     resp = await member.rpc(P.GUILD_JOIN, {0: guild_id})
-    assert resp.body[0] == 0
-    join_push = await member.next_push(P.RET_GUILD_JOIN)
-    assert join_push is not None and join_push.body[0] == guild_id
+    assert resp.body[0] == guild_id
     member_row = srv.db.get_guild_member(guild_id, capo_id)
     assert member_row is not None and member_row["job"] == 3
 
@@ -436,8 +434,7 @@ async def test_guild_create_join_donate_buy(server):
 
     # donate (option "1" = 200k cash): grants member contribution + guild exp
     srv.db.add_currency(leader_id, economy.CURRENCY_CASH, 200000)
-    resp = await leader.rpc(P.GUILD_DONATE, {0: "1"})
-    donate = await leader.next_push(P.RET_GUILD_DONATE)
+    donate = await leader.rpc(P.GUILD_DONATE, {0: "1"})
     assert donate is not None and donate.body[0] == 0
     assert donate.body[5] >= 600, "guild exp grew"
     assert srv.db.get_guild_member(guild_id, leader_id)["contribute"] == 60
@@ -451,21 +448,21 @@ async def test_guild_create_join_donate_buy(server):
     goods = [sproto.decode_typed(g, {0: "s", 1: "s", 3: "i", 4: "i"})
              for g in decode_object_array(resp.body[3])]
     assert any(int(x[0]) == good["goods_id"] for x in goods)
-    resp = await member.rpc(P.BUY_SHOP_ITEM,
-                            {0: str(good["goods_id"]), 1: 1, 2: 3})
-    buy = await member.next_push(P.RET_BUY_SHOP_ITEM)
+    buy = await member.rpc(P.BUY_SHOP_ITEM,
+                           {0: str(good["goods_id"]), 1: 1, 2: 3})
     assert buy is not None and buy.body[0] == 0
     assert srv.db.get_item_count(capo_id, good["item_id"]) >= good["count"]
 
     # search (respond {guild_info(0), rank(1)})
-    resp = await member.rpc(P.SEARCH_GUILD, {0: "Corleone"})
+    resp = await member.push_rpc(P.SEARCH_GUILD, {0: "Corleone"}, P.RET_SEARCH_GUILD)
     blob = sproto.decode_typed(resp.body[0],
                                {0: "i", 1: "s", 2: "s", 3: "i", 6: "i"})
     assert blob[1] == "Corleone"
 
-    # kick the member (characterId on the wire)
-    resp = await leader.rpc(P.GUILD_KICK, {0: capo_id})
-    assert resp.body[0] == 0
+    # kick the member (characterId on the wire) -> ret_guild_kick(590)
+    resp = await leader.push_rpc(P.GUILD_KICK, {0: capo_id}, P.RET_GUILD_KICK)
+    assert resp.body[0] == capo_id
+    assert resp.body[1] is True
     await leader.close()
     await member.close()
 
@@ -570,8 +567,7 @@ async def test_sign_in_rewards(server):
         gold_before + d1[1001]
 
     # request_sign_week_info pushes the panel state (641)
-    await c.rpc(P.REQUEST_SIGN_WEEK_INFO, {})
-    info = await c.next_push(P.RET_REQUEST_SIGN_WEEK_INFO)
+    info = await c.rpc(P.REQUEST_SIGN_WEEK_INFO, {})
     assert info is not None
     assert info.body[0] == 1
     assert info.body[1] is False        # already signed today
@@ -613,8 +609,8 @@ async def test_buy_car_and_use_mount(server):
     c, char_id = await login_and_pick(game_port, "Driver")
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
 
-    resp = await c.rpc(P.BUY_CAR_SHOP, {0: "901"})
-    assert resp.body[0] == 0
+    resp = await c.push_rpc(P.BUY_CAR_SHOP, {0: "901"}, P.RET_BUY_CAR_SHOP)
+    assert resp.body[1] == 1
     # goods 901 is the real North Star voucher exchanging into CarData 1001
     assert srv.db.get_character(char_id)["car_id"] == 1001
 

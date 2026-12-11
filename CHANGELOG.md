@@ -6,6 +6,30 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (evening) — one-way ret_* reply model, full suite green
+
+- **One-way requests are answered ONLY by their ret_*/sync_* push, never an
+  echoed session frame** (the v235 client silently drops echoes for tags that
+  have no `response` class). `Session.respond` now defers the reply body and:
+  - a handler that pushes its real ret_* reply this cycle wins (no duplicate
+    frame — fixes the double-send that previously emitted a blank ret ahead of
+    the real one, e.g. `RET_BUY_GUILD_GOODS`);
+  - a bare error-state ack is flushed as the ret push only when its field 0
+    matches the ret's field-0 wire kind (an int errno is never templated onto an
+    object/array-first ret, which would desync the client sproto decode);
+  - an empty ack emits nothing (safe for no-op paths — the client wait box
+    times out instead of decoding a blank object).
+- **Test harness `Client.rpc()` race-resolves aliases**: when
+  `RESPONSE_ALIASES[tag]` exists it waits for that ret push instead of a
+  session echo, so every one-way request test now drives the real reply shape.
+- **Handlers audited against the client ret classes** (guild create/join/donate/
+  shop/skill/star, guild battle/city/map, pvp tower/slot/spin, wild,
+  title/daily-active/activity/vip/dance/invest/retrieve/sign, shop, line
+  state): each pushes the schema-exact ret (state + payload fields) on success
+  AND error paths.
+- **Milestone-7 wire-type audit (0 issues) still passes**; full pytest suite:
+  **210 passed, 9 skipped**.
+
 ## 2026-12-10 — Inherit system + full client-tag handler coverage
 
 - **Equipment "inherit" (transplant attribute) system** from the decompiled

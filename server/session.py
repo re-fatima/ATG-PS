@@ -31,6 +31,12 @@ class Session:
         self.logged_in = False
         self.world_player = None      # set once the character enters the map
         self.closed = False
+        # ret_* tags pushed while handling the current inbound message
+        self._cycle_pushed = set()
+        # respond() on a one-way tag is deferred so a handler that pushes the
+        # real ret_* reply first is never double-sent; bare error-state acks
+        # are flushed as the ret after dispatch (_flush_pending_respond)
+        self._respond_pending = None
 
     # -- outbound -------------------------------------------------------
     def send_raw(self, frame: bytes) -> None:
@@ -45,11 +51,50 @@ class Session:
         self.send_raw(P.encode_frame(tag, session, body))
 
     def respond(self, msg: P.IncomingMessage, body: dict) -> None:
-        """Reply to a client request, echoing its session id."""
+        """Reply to a client request, echoing its session id.
+
+        One-way requests the v235 client answers ONLY through a ret_*/sync_*
+        push (no `response` class) must be emitted as a session-less push on
+        that tag; an echoed-session frame would be silently dropped.
+        """
+        push_tag = P.RESPONSE_ALIASES.get(msg.type, msg.type)
+        if push_tag != msg.type:
+            # One-way request: the reply IS the ret_* push, never an echoed
+            # session frame (the client silently drops those). Defer the body:
+            # a handler that pushes its full ret_* reply this cycle wins, a
+            # bare error-state ack is flushed as the ret after dispatch.
+            self._respond_pending = (push_tag, body)
+            return
         self.send_raw(P.encode_frame(msg.type, msg.session, body))
+
+    def _flush_pending_respond(self) -> None:
+        """Emit a deferred one-way reply if the handler didn't push the ret."""
+        if self._respond_pending is None:
+            return
+        tag, body = self._respond_pending
+        self._respond_pending = None
+        if tag in self._cycle_pushed or not body:
+            return
+        # A deferred body is safe to remap onto the ret only when its field 0
+        # matches the ret's field-0 wire kind; a mismatched frame (e.g. an int
+        # errno where the client expects an object) would desync the client's
+        # sproto decode and silently drop the reply.
+        kind = P.RESPONSE_SPECS.get(tag, {}).get(0)
+        ok = False
+        if kind == "i":
+            ok = isinstance(body.get(0), int)
+        elif kind in ("s",):
+            ok = isinstance(body.get(0), str)
+        elif kind == "b":
+            ok = isinstance(body.get(0), bool)
+        elif kind in ("ia", "oa"):
+            ok = isinstance(body.get(0), (bytes, bytearray, list))
+        if ok:
+            self.push(tag, body)
 
     def push(self, tag: int, body: dict = None) -> None:
         """Server-initiated push (no session)."""
+        self._cycle_pushed.add(tag)
         self.send(tag, body, session=None)
 
     def push_raw(self, tag: int, body_bytes: bytes) -> None:
@@ -66,7 +111,10 @@ class Session:
                 for payload in self.decoder.feed(data):
                     try:
                         msg = P.parse_frame(payload)
+                        self._cycle_pushed = set()
+                        self._respond_pending = None
                         await self.server.dispatch(self, msg)
+                        self._flush_pending_respond()
                     except sproto.SprotoError as exc:
                         # A frame we can't parse must NOT kill the connection
                         # (the client would show the reconnect dialog and

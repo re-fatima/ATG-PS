@@ -67,8 +67,7 @@ async def test_welfare_content_matches_tables(server):
         char_id = await create_character(c, "Welfare")
 
         # daily active: every DA row present with fresh counts, score 0
-        await c.rpc(P.REQUEST_DAILY_ACTIVE, {})
-        frame = await c.next_push(P.RET_REQUEST_DAILY_ACTIVE)
+        frame = await c.rpc(P.REQUEST_DAILY_ACTIVE, {})
         assert frame is not None
         rows = _da(frame)
         assert [d[0] for d in rows] == [str(r["ID"]) for r in GD.daily_active_rows()]
@@ -77,15 +76,13 @@ async def test_welfare_content_matches_tables(server):
         assert reward_states["13"] == 0              # 50-score tier locked
 
         # daily buy: every DailyBuyData row reported available (state 0)
-        await c.rpc(P.REQUEST_DAILY_BUY, {})
-        frame = await c.next_push(P.RET_REQUEST_DAILY_BUY)
+        frame = await c.rpc(P.REQUEST_DAILY_BUY, {})
         assert frame is not None
         buy_rows = [d[0] for d in _invest(frame)]
         assert buy_rows == [str(r["ID"]) for r in GD.daily_buy_rows()]
 
         # invest: every InvestData row reported, none bought (state -1)
-        await c.rpc(P.REQUEST_INVEST_PACK, {})
-        frame = await c.next_push(P.RET_REQUEST_INVEST_PACK)
+        frame = await c.rpc(P.REQUEST_INVEST_PACK, {})
         assert frame is not None
         invest_rows = _invest(frame)
         assert [d[0] for d in invest_rows] == [
@@ -108,8 +105,7 @@ async def test_daily_active_score_and_claim(server):
         # task when its count target is met, not per extra action)
         for atype in (4, 5, 7, 15, 18):
             srv.handlers._bump_daily_active(char_id, atype)
-        await c.rpc(P.REQUEST_DAILY_ACTIVE, {})
-        frame = await c.next_push(P.RET_REQUEST_DAILY_ACTIVE)
+        frame = await c.rpc(P.REQUEST_DAILY_ACTIVE, {})
         assert frame is not None
         by_id = {d[0]: d for d in _da(frame)}
         assert by_id["6"][1] == 1                    # tower task completed
@@ -147,8 +143,7 @@ async def test_activity_info_panel(server):
         await register_and_login(c, game_port)
         await create_character(c, "Activities")
 
-        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
-        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
         assert frame is not None
         by_id = {a[0]: a for a in _activity(frame)}
 
@@ -196,8 +191,7 @@ async def test_sign_and_enter_bar_fight(server):
         await create_character(c, "BarFight")
 
         # State 1 = sign-up open, sign 0
-        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
-        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
         bf = {a[0]: a for a in _activity(frame)}["1"]
         assert bf[3] == 1 and bf[6] == 0
 
@@ -212,8 +206,7 @@ async def test_sign_and_enter_bar_fight(server):
         assert resp.body[0] == 2, "already signed"
 
         # State 2 = fight open, sign 1
-        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
-        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
         bf = {a[0]: a for a in _activity(frame)}["1"]
         assert bf[3] == 2 and bf[6] == 1
 
@@ -245,8 +238,7 @@ async def test_sex_mini_score_and_rank(server):
         await c.rpc(P.UPDATE_SEX_MINI_SCORE, {0: "1301", 1: 900})
         assert srv.db.list_top_sex_mini() == [(char_id, 1234)]
 
-        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
-        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
         sex = {a[0]: a for a in _activity(frame)}["1301"]
         assert sex[1] == 2, "two plays recorded as CurNum (best kept once)"
 
@@ -289,17 +281,16 @@ async def test_vip_panel(server):
         await register_and_login(c, game_port)
         await create_character(c, "Vip")
 
-        await c.rpc(P.REQUIRE_VIP_INFO, {})
-        frame = await c.next_push(P.RET_REQUIRE_VIP_INFO)
+        frame = await c.rpc(P.REQUIRE_VIP_INFO, {})
         assert frame is not None
         vip = sproto.decode_typed(frame.body[0], {0: "s", 1: "i", 2: "i"})
         # no IAP verification on the revival server -> the card sits unowned
         assert vip[0] == "1" and vip[2] == -1 and vip[1] == 0
 
         # claiming without an active card is rejected (state -1): the server
-        # acks and pushes nothing (the wait box relies on the ret push)
+        # pushes nothing (the wait box relies on the ret push)
         resp = await c.rpc(P.REQUIRE_VIP_REWARD, {})
-        assert resp is not None and resp.body == {}
+        assert resp is None
         assert await c.next_push(P.RET_REQUIRE_VIP_REWARD, 0.5) is None
     finally:
         await c.close()
@@ -326,11 +317,8 @@ async def test_vip_claim_active_card(server):
         first = int(monthly["ItemID1"])
         before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
 
-        resp = await c.rpc(P.REQUIRE_VIP_REWARD, {})
-        assert resp is not None and resp.body == {}
-
         # the new card state is pushed (679) and the daily items granted
-        frame = await c.next_push(P.RET_REQUIRE_VIP_REWARD)
+        frame = await c.rpc(P.REQUIRE_VIP_REWARD, {})
         assert frame is not None
         vip = sproto.decode_typed(frame.body[0], {0: "s", 1: "i", 2: "i"})
         assert vip[0] == "1" and vip[1] == 2 and vip[2] == 1
@@ -351,8 +339,7 @@ async def test_dance_panel_and_use(server):
         char_id = await create_character(c, "Dancer")
 
         # request_dance_info -> push ret_request_dance_info, map keyed by ID
-        await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
-        frame = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        frame = await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
         assert frame is not None
         dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
                   for b in frame.body[1]]
@@ -369,8 +356,7 @@ async def test_dance_panel_and_use(server):
         resp = await c.rpc(P.USE_DANCE, {0: "10002"})
         assert resp.body == {0: 2}
         assert await c.next_push(P.START_PARTICIPATE_DANCE, 0.3) is None
-        await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
-        f0 = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        f0 = await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
         dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
                   for b in f0.body[1]]
         assert next(d for d in dances if d[0] == "10002")[1] is False
@@ -385,8 +371,7 @@ async def test_dance_panel_and_use(server):
         await c.rpc(P.USE_DANCE, {0: "10001"})
         f2 = await c.next_push(P.START_PARTICIPATE_DANCE)
         assert f2 is not None and f2.body[0] == "10001"
-        await c.rpc(P.REQUEST_DANCE_INFO, {0: 1})
-        f3 = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        f3 = await c.rpc(P.REQUEST_DANCE_INFO, {0: 1})
         assert f3.body[0] == "10001" and f3.body[2] == 1
         dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
                   for b in f3.body[1]]
@@ -395,13 +380,11 @@ async def test_dance_panel_and_use(server):
 
         # pause_participate_dance(228) clears the current dance
         await c.rpc(P.PAUSE_PARTICIPATE_DANCE, {})
-        await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
-        f6 = await c.next_push(P.RET_REQUEST_DANCE_INFO)
+        f6 = await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
         assert f6.body[0] == ""
 
         # request_dance_state_info(313) -> sync(default) 686 city event rows
-        await c.rpc(P.REQUEST_DANCE_STATE_INFO, {})
-        ev = await c.next_push(P.SYNC_DANCE_STATE_INFO)
+        ev = await c.rpc(P.REQUEST_DANCE_STATE_INFO, {})
         assert ev is not None
         rows = [sproto.decode_typed(b, {0: "i", 1: "s", 2: "i", 3: "i",
                                         4: "i", 5: "i", 6: "i", 7: "i",

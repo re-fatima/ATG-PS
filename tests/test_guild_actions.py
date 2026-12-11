@@ -42,7 +42,8 @@ async def test_open_guild_boss_subpanel(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "BossOpener")
     try:
-        await c.rpc(P.GUILD_CREATE, {0: "OpenGang"})
+        await c.send_request(P.GUILD_CREATE, {0: "OpenGang"})
+        await c.next_push(P.RET_GUILD_CREATE)
         # 233 -> 628: ok + the requested boss's guild_boss element
         await c.rpc(P.OPEN_GUILD_BOSS, {0: "1001"})
         frame = await c.next_push(P.RET_OPEN_GUILD_BOSS)
@@ -66,7 +67,8 @@ async def test_require_domin_rewards_collects_owned_building(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "DomCollect")
     try:
-        await c.rpc(P.GUILD_CREATE, {0: "DomGang"})
+        await c.send_request(P.GUILD_CREATE, {0: "DomGang"})
+        await c.next_push(P.RET_GUILD_CREATE)
         guild = srv.db.get_guild_by_member(char_id)
         now = int(time.time())
         # the guild owns building 1; resource 1 started 500 s ago

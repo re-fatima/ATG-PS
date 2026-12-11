@@ -1529,12 +1529,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         mission_id = self._int(msg.body.get(0))
         mdef = economy.MISSIONS.get(mission_id)
         if mdef is None:
-            s.respond(msg, {0: 2})   # unknown mission
+            # ret_accept_mission(520) {missionId s, missionquality, ret}
+            s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 2})
             return
         if not self.server.db.accept_mission(char_id, mission_id):
-            s.respond(msg, {0: 3})   # already active
+            s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 3})
             return
-        s.respond(msg, {0: 0})
+        s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 0})
         self._sync_missions(s, char_id)
         log.info("char %d accepted mission %d", char_id, mission_id)
 
@@ -1548,13 +1549,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         mrow = self.server.db.get_mission(char_id, mission_id)
         mdef = economy.MISSIONS.get(mission_id)
         if mrow is None or mdef is None:
-            s.respond(msg, {0: 2})   # not accepted / unknown
+            # ret_complete_mission(521) {missionId s, ret}
+            s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 2})
             return
         target = mdef.get("count", 1)
         if mrow["progress"] < target or mrow["state"] != 1:
-            s.respond(msg, {0: 3})   # objectives not met
+            s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 3})
             return
-        s.respond(msg, {0: 0})
+        s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 0})
         # pay out and remove the mission (rewards push after the response)
         self.server.db.finish_mission(char_id, mission_id)
         self._grant_mission_rewards(s, char_id, mdef.get("reward", {}))
@@ -1574,10 +1576,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         char_id = row["id"]
         mission_id = self._int(msg.body.get(0))
         if self.server.db.get_mission(char_id, mission_id) is None:
-            s.respond(msg, {0: 2})
+            # ret_abandon_mission(522) {missionId s, ret}
+            s.push(P.RET_ABANDON_MISSION, {0: str(mission_id), 1: 2})
             return
         self.server.db.finish_mission(char_id, mission_id)
-        s.respond(msg, {0: 0})
+        s.push(P.RET_ABANDON_MISSION, {0: str(mission_id), 1: 0})
         self._sync_missions(s, char_id)
 
     async def h_update_misison_parm(self, s: Session, msg) -> None:
@@ -1658,15 +1661,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         index_id = msg.body.get(0)
         brow = self.server.db.get_item_by_index(char_id, index_id)
         if brow is None:
-            s.respond(msg, {0: 2})   # unknown item
+            # ret_use_item(526) {success, indexId}; success==1 means used
+            s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
             return
         item_id = brow["item_id"]
         count = msg.body.get(1, 1)
         if brow["count"] < count:
-            s.respond(msg, {0: 2})   # not enough items
+            s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
             return
         self.server.db.add_item(char_id, item_id, -count)
-        s.respond(msg, {0: 0})
+        s.push(P.RET_USE_ITEM, {0: 1, 1: index_id})
         left = self.server.db.get_item_count(char_id, item_id)
         if left > 0:
             s.push(P.UPDATE_ITEM, P.encode_update_item(
@@ -1916,7 +1920,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             shop = economy.SHOPS.get(shop_type)
             goods = shop["goods"] if shop else None
         if goods is None:
-            s.respond(msg, {0: shop_type, 1: 1, 2: 1, 3: None, 4: 0})
+            # ret_ask_shop_list(554) {type, curPage, maxPage, shop_list, subType}
+            s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1,
+                                         3: None, 4: 0})
             return
         page_size = 20
         start = (cur_page - 1) * page_size
@@ -1927,7 +1933,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     g["price"], limit=g.get("limit", 0))
                  for g in page]
         max_page = max(1, -(-len(goods) // page_size))
-        s.respond(msg, {
+        s.push(P.RET_ASK_SHOP_LIST, {
             0: shop_type, 1: cur_page, 2: max_page,
             3: sproto.encode_object_array(blobs), 4: 0,
         })
@@ -2115,8 +2121,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         without progress) come back empty and the client just shows no rows.
         """
         sort_type = self._int(msg.body.get(0), 0)
-        s.respond(msg, {0: P.encode_sort_item_list(self._rank_items(sort_type)),
-                        1: sort_type})
+        # ret_top_rank_list(598) {sort_items(0) obj[], sortType(1) int}
+        s.push(P.RET_TOP_RANK_LIST,
+               {0: P.encode_sort_item_list(self._rank_items(sort_type)),
+                1: sort_type})
 
     def _rank_items(self, sort_type: int) -> list:
         """Top-50 sort_item tuples (id, score, name, profession, sortType)."""
@@ -2900,10 +2908,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if gold:
             db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
         stacks = []
+        if gold:
+            stacks.append(P.encode_win_item(1001, gold))
         for iid, cnt in contents.items():
             db.add_item(char_id, iid, cnt)
-            stacks.append(P.encode_reward_item(iid, cnt))
-        s.respond(msg, {0: 0, 1: sproto.encode_object_array(stacks)})
+            stacks.append(P.encode_win_item(str(iid), cnt))
+        # ret_open_item_package(617) {items(0) list<item>}
+        s.push(P.RET_OPEN_ITEM_PACKAGE,
+               {0: sproto.encode_object_array(stacks)})
         self._sync_backpack(s, char_id)
 
     async def h_request_update_storagepack(self, s: Session, msg) -> None:
@@ -3441,7 +3453,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         db.add_guild_member(g["id"], row["id"], row["name"], job=0)
         db.add_guild_log(g["id"], "%s founded the guild" % row["name"])
-        s.respond(msg, {0: 0, 1: g["id"]})
+        # ret_guild_create(567) {guild_info, state, donate_records}
+        s.push(P.RET_GUILD_CREATE, {0: self._guild_blob(g, 0), 1: 0})
 
     async def h_guild_join(self, s: Session, msg) -> None:
         db = self.server.db
@@ -3466,7 +3479,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                else self._G_JOB_MEMBER)
         db.add_guild_member(guild_id, row["id"], row["name"], job=job)
         db.add_guild_log(guild_id, "%s joined the guild" % row["name"])
-        s.respond(msg, {0: 0, 1: guild_id})
+        # ret_guild_join(566) {guildId}
         s.push(P.RET_GUILD_JOIN, {0: guild_id})
         me = db.get_guild_member(guild_id, row["id"])
         self._push_guild_info(s, db.get_guild(guild_id), me["job"], row)
@@ -3490,7 +3503,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         db.remove_guild_member(g["id"], row["id"])
         db.add_guild_log(g["id"], "%s left the guild" % row["name"])
-        s.respond(msg, {0: 0})
+        # ret_guild_leave(565) {guildId, dismissTime}
+        s.push(P.RET_GUILD_LEAVE, {0: g["id"], 1: 0})
 
     async def h_guild_kick(self, s: Session, msg) -> None:
         db = self.server.db
@@ -3514,7 +3528,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.remove_guild_member(g["id"], target["char_id"])
         db.add_guild_log(g["id"], "%s kicked %s" %
                          (row["name"], target["name"]))
-        s.respond(msg, {0: 0})
+        # ret_guild_kick(590) {characterId, state}
+        s.push(P.RET_GUILD_KICK, {0: target_id, 1: True})
 
     async def h_guild_job_change(self, s: Session, msg) -> None:
         db = self.server.db
@@ -3532,7 +3547,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         for m in db.list_guild_members(g["id"]):
             if m["char_id"] == target_id:
                 db.set_guild_job(g["id"], m["char_id"], job)
-                s.respond(msg, {0: 0})
+                # ret_guild_job_change(589) {characterId, job, state}
+                s.push(P.RET_GUILD_JOB_CHANGE,
+                       {0: target_id, 1: job, 2: True})
                 return
         s.respond(msg, {0: 3})
 
@@ -3552,7 +3569,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         applied = db.list_guild_ids_for_char(row["id"])
         blobs = [self._guild_blob(g) for g in page]
         max_page = max(1, -(-len(guilds) // page_size))
-        s.respond(msg, {
+        # ret_guild_req_list(562) {guild_info map, applyGuildId, curPage,
+        #                         maxPage, leave_time}
+        s.push(P.RET_GUILD_REQ_LIST, {
             0: sproto.encode_object_array(blobs),
             1: sproto.encode_integer_array(applied),
             2: cur_page,
@@ -3956,11 +3975,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             guilds = []
         g = (guilds or [None])[0]
         if g is None:
-            s.respond(msg, {1: 0})
+            # ret_search_guild(586) {guild, rank}
+            s.push(P.RET_SEARCH_GUILD, {1: 0})
             return
         rank = 1 + next((i for i, x in enumerate(db.list_guilds())
                          if x["id"] == g["id"]), 0)
-        s.respond(msg, {0: self._guild_blob(g), 1: rank})
+        s.push(P.RET_SEARCH_GUILD, {0: self._guild_blob(g), 1: rank})
 
     # ------------------------------------------------------------------
     # friends
@@ -4589,12 +4609,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         for g in economy.SHOPS.get(9, {"goods": []})["goods"]:
             if g["goods_id"] == goods_id:
                 good = g
+        empty = str(good["car_id"]) if good else ""
         if good is None:
-            s.respond(msg, {0: 2})
+            # ret_buy_car_shop(691) {mountId s, state int}
+            s.push(P.RET_BUY_CAR_SHOP, {0: "", 1: 0})
             return
         if db.get_currency(row["id"], good["currency"]) < good["price"]:
-            s.respond(msg, {0: 3})
+            s.push(P.RET_BUY_CAR_SHOP, {0: empty, 1: 0})
             return
         db.add_currency(row["id"], good["currency"], -good["price"])
         db.buy_car(row["id"], good["car_id"])
-        s.respond(msg, {0: 0})
+        s.push(P.RET_BUY_CAR_SHOP, {0: empty, 1: 1})

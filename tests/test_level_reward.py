@@ -49,9 +49,8 @@ async def test_req_level_reward_pushes_all_states(server):
         await register_and_login(c, game_port)
         char_id = await create_character(c, "Rewarder")
         assert char_id
-        resp = await c.rpc(P.REQ_LEVEL_REWARD, {})
-        assert resp is not None
-        frame = await c.next_push(P.RET_LEVEL_REWARD)
+        # ret_level_reward(674) is the direct reply to req_level_reward
+        frame = await c.rpc(P.REQ_LEVEL_REWARD, {})
         assert frame is not None
         rows = _rewards(frame)
         assert [d[0] for d in rows] == [str(i) for i in range(1, 8)]
@@ -73,8 +72,7 @@ async def test_receive_line_reward_grants_and_sets_bit(server):
         gold0 = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
         diamond0 = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
 
-        await c.rpc(P.REQ_LEVEL_REWARD, {})
-        await c.next_push(P.RET_LEVEL_REWARD)        # drain initial state
+        await c.rpc(P.REQ_LEVEL_REWARD, {})        # drain initial state
 
         # line 0 needs level 3; XD (profession 0) reward 700001 grants
         # 1001 cash x20000 + 3001 material x20 + 10003 Chest Lv.1.
@@ -205,9 +203,8 @@ async def test_level_rewards_isolated_between_accounts(server):
             game_port, "IsolB", account=srv.db.create_account())
         assert int(srv.db.get_level_rewards(b_id).get("1", 0) or 0) == 0
         gold_b = srv.db.get_currency(b_id, economy.CURRENCY_GOLD)
-        b_resp = await b.rpc(P.REQ_LEVEL_REWARD, {})
-        assert b_resp is not None
-        frame = await b.next_push(P.RET_LEVEL_REWARD)
+        frame = await b.rpc(P.REQ_LEVEL_REWARD, {})
+        assert frame is not None
         rows = _rewards(frame)
         assert all(d[1] == 0 for d in rows)
         assert srv.db.get_currency(

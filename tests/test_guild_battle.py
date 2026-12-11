@@ -76,9 +76,10 @@ async def test_real_cars_in_car_shop(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "CarFan")
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
-    # Thunder (goods 902 -> CarData 1002)
+    # Thunder (goods 902 -> CarData 1002); ret_buy_car_shop {mountId, state}
     resp = await c.rpc(P.BUY_CAR_SHOP, {0: "902"})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "1002"
+    assert resp.body[1] == 1   # state 1 = bought
     assert srv.db.get_character(char_id)["car_id"] == 1002
     # all 7 shop cars are real CarData vehicles (1008 is the variant model)
     goods = economy.SHOPS[9]["goods"]
@@ -102,25 +103,30 @@ async def test_guild_battle_full_flow(server):
                        {0: sproto.encode_integer_array([a_id])})
     assert resp.body[0] == 0
     resp = await a.rpc(P.REQ_GUILD_BATTLE_MEMBER, {})
-    names = [sproto.decode_typed(e, {0: "s"})[0]
-             if isinstance(e, (bytes, bytearray)) else e[0]
+    # guild_member_info's name rides field 2
+    names = [sproto.decode_typed(e, {0: "i", 2: "s", 9: "i"})[2]
+             if isinstance(e, (bytes, bytearray)) else e[2]
              for e in resp.body[0]]
     assert names == [str(a_id)]
     # battle info: next round time + duration + max members
+    # ret_guild_battle_info(662): guild_battle_info object {state(0),
+    # time(4), ID(5) s, guildId(6)} — ID must be the real GuildBattleData row
     resp = await a.rpc(P.REQ_GUILD_BATTLE_INFO, {})
-    assert resp.body[1] > 0
-    assert resp.body[2] == game_data.GUILD_BATTLE["duration"]
-    assert resp.body[3] == game_data.GUILD_BATTLE["max_members"]
+    gbi = sproto.decode_typed(resp.body[0], {0: "i", 4: "i", 5: "s", 6: "i"})
+    assert gbi[5] == "1501"
+    assert gbi[4] > 0
     # state outside the weekly window is idle (window-aware: when the test
-    # runs during a real round the state is legitimately 1)
+    # runs during a real round the state is legitimately odd = battle live)
     from server.handlers_guild_battle import _current_round
+    rnd = _current_round(int(time.time()))
+    expected = 0 if rnd < 0 else 2 * rnd + 1
     resp = await a.rpc(P.REQ_GUILD_BATTLE_STATE, {})
-    expected = 1 if _current_round(int(time.time())) >= 0 else 0
-    assert resp.body[0] == expected
+    gbi = sproto.decode_typed(resp.body[0], {0: "i", 5: "s"})
+    assert gbi[0] == expected
     # betting gold bars on RedGang
     srv.db.add_currency(a_id, economy.CURRENCY_GOLD, 500)
     resp = await a.rpc(P.GUILD_BATTLE_GUESS, {0: "RedGang", 1: 200})
-    assert resp.body[1] == 0   # ret_guild_battle_guess {state(1)}
+    assert resp.body[0] == 0   # ret_guild_battle_guess {guildId}
     resp = await a.rpc(P.REQ_GUILD_BATTLE_GUESS, {})
     assert sproto.as_str(resp.body[0]) == "RedGang"
     assert resp.body[1] == 200
@@ -130,7 +136,8 @@ async def test_guild_battle_full_flow(server):
         len(decode_object_array(resp.body[0])) == 0
     # score info before entering
     resp = await a.rpc(P.REQ_GUILD_SCORE_INFO, {})
-    assert resp.body[0] == 0
+    gbsi = sproto.decode_typed(resp.body[0], {0: "oa", 1: "i", 5: "s"})
+    assert gbsi[1] == 0   # score1 for my guild
     # entering outside the battle window is rejected (state 2); inside the
     # window the enter succeeds (0)
     from server.handlers_guild_battle import _current_round
@@ -157,19 +164,20 @@ async def test_guild_battle_entry_scores_once_per_round(server):
     found = False
     for e in entries:
         if isinstance(e, (bytes, bytearray)):
-            d = sproto.decode_typed(e, {0: "s", 1: "i"})
-            name, score = d[0], d[1]
+            # guild_info: guildName(1), guildCombo(8)=battle score
+            d = sproto.decode_typed(e, {0: "i", 1: "s", 8: "i"})
+            name, score = d[1], d[8]
         elif isinstance(e, list):
-            name, score = e[0], e[1]
+            name, score = e[1], e[8]
         else:
-            name, score = sproto.as_str(e[0]), e[1]
+            name, score = sproto.as_str(e[1]), e[8]
         if name == "ScoreGang":
             assert score == 250
             found = True
     assert found, "guild appears in the battle ranking"
     resp = await a.rpc(P.REQ_GUILD_SCORE_INFO, {})
-    assert resp.body[0] == 250
-    assert resp.body[1] == 1
+    gbsi = sproto.decode_typed(resp.body[0], {0: "oa", 1: "i", 5: "s"})
+    assert gbsi[1] == 250
     await a.close()
 
 

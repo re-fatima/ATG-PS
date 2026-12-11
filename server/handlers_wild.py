@@ -47,23 +47,47 @@ class WildHandlersMixin:
             self.server.world.bosses[map_id] = boss
         return boss
 
+    def _wild_boss_slot(self, row: dict) -> int:
+        """The index of the currently-open daily wild-boss window for a row,
+        or -1 when every window is closed (client hides those rows)."""
+        import time
+        starts = (row.get("StartTime") or "").split("#")
+        starts = [int(x) for x in starts if str(x).strip().isdigit()]
+        try:
+            duration = int(row.get("DurationTime") or 0)
+        except (TypeError, ValueError):
+            duration = 0
+        now = int(time.time()) % 86400
+        for i, s in enumerate(starts):
+            if s <= now < s + max(duration, 60):
+                return i
+        return -1
+
     async def h_request_wild_boss_info(self, s: Session, msg) -> None:
-        """request_wild_boss_info -> boss name, level, hp, max hp, alive."""
+        """request_wild_boss_info -> ret_request_wild_boss_info (605) with an
+        activity_info map (keyed by ID). The client's SyncWildBossInfoData
+        keeps Type==5 rows whose `next` equals the session count (Time)."""
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        map_id = s.world_player.map_id if s.world_player \
-            else economy.MAIN_CITY_MAP
-        boss = self._boss_npc(map_id)
-        kind_def = economy.NPC_KINDS[economy.WILD_BOSS["kind"]]
-        s.respond(msg, {
-            0: kind_def["name"],
-            1: boss.level,
-            2: boss.hp,
-            3: boss.max_hp,
-            4: 0 if boss.dead else 1,
-        })
+        db = self.server.db
+        blobs = []
+        for bdef in (economy.GD.game_tables().get("WildBossData") or []):
+            if str(bdef.get("PVP") or "") not in ("0", ""):
+                continue
+            typ = int(bdef.get("Type") or 5)
+            nxt = self._wild_boss_slot(bdef)
+            state = 1 if nxt >= 0 else 0
+            boss_key = "_".join(["wild", str(bdef.get("ID"))])
+            dead = db.get_progress(row["id"], boss_key)
+            blobs.append(P.encode_activity_info(
+                str(bdef.get("ID")), cur_num=0, typ=typ,
+                state=(0 if dead else state), sign=0,
+                time=int(bdef.get("DurationTime") or 0), nxt=nxt))
+        # activity_info is a map keyed by ID => consecutive (len+object) stream
+        s.push(P.RET_REQUEST_WILD_BOSS_INFO,
+               {0: sproto.encode_object_array(blobs)})
 
     async def h_enter_wild_boss(self, s: Session, msg) -> None:
         """enter_wild_boss -> sync the boss state to the entering player."""
@@ -87,15 +111,22 @@ class WildHandlersMixin:
     # survive (survival assault mode)
     # ------------------------------------------------------------------
     async def h_request_survive_top(self, s: Session, msg) -> None:
-        """request_survive_top -> ranked best-wave list (ret tag 636)."""
+        """request_survive_top -> ret_request_survive_top (636):
+        {score_infos list<score_info>, my_rank, my_score, end_time}."""
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        entries = self.server.db.top_survive_scores()
-        blobs = [sproto.encode_object(
-            {0: e["name"], 1: e["best"]}) for e in entries]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        db = self.server.db
+        entries = db.top_survive_scores()
+        rank, best = db.survive_best_rank(row["id"])
+        blobs = [P.encode_score_info(e["char_id"], e["name"], e["best"])
+                 for e in entries]
+        s.push(P.RET_REQUEST_SURVIVE_TOP, {
+            0: sproto.encode_object_array(blobs),
+            1: rank, 2: best,
+            3: economy.SURVIVE.get("end_time", 0),
+        })
 
     async def h_enter_survive_battle(self, s: Session, msg) -> None:
         """enter_survive_batttle {wave(0)} -> spawn the wave + countdown.
