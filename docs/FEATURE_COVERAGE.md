@@ -38,6 +38,10 @@ not implemented / no evidence.
 | Skill use / skill level-up | ✔ server | Skills persisted per char (`skills` table); client plays the effect |
 | Damage (accept_damge) | ✔ server | Takes `0:oa` damage list; client computes targets |
 | PvP (rank/real) | ✔ server | `handlers_pvp.py`; history in `pvp_history` |
+| PK mode | ✔ server | `change_pk_mode(226)`; `characters.pk_mode` + `attribute_other.pkMode` repaint |
+| In-world PvP | ✔ server | `local_character_attack(128)`; CampTool-gated damage, authoritative HP sync + relife push |
+| Leaderboard | ✔ server | `request_top_rank_list(191)`→598; FIGHT/LEVEL/GUILD from real DB |
+| Quick-use potion | ✔ server | `change_potion(185)` → `character.potionIndex` (tag 12) persisted |
 
 ## Items & economy
 
@@ -88,8 +92,8 @@ not implemented / no evidence.
 
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
-client tags **409**, server handlers **174**, RPC tags **19**, RPC handlers
-**18/19**.)
+client tags **409**, server handlers **195**, RPC tags **19**, RPC handlers
+**18/19**, unhandled request tags (<500) **30**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
   (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
@@ -97,10 +101,11 @@ client tags **409**, server handlers **174**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **50 client→server requests (`<500`) with no handler** — mostly
-  client-only UI effects (`local_character_attack`, `use_dance_sound_box`,
-  `gather_other_player`, …) whose server side is nonexistent or purely
-  broadcast. They are logged, never guessed.
+- **30 client→server requests (`<500`) with no handler** — mostly
+  client-only UI effects (`use_dance_sound_box`, `gather_other_player`, …)
+  whose server side is nonexistent or purely broadcast. They are logged,
+  never guessed. (`local_character_attack` moved OUT of this list — the
+  in-world PvP handler applies and syncs player damage.)
 - **`equip_inlay`, `weapon_inhert`** — inlay/gem and weapon-inherit flows
   would need a gem/inlay model that neither the server nor the captured
   frames define.

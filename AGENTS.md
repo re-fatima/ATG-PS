@@ -3,6 +3,47 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, PvP / rank continuation session)
+
+- **In-world PvP (tag 128 `local_character_attack`) DONE & committed**
+  (`483df08`..`823fc90`). The client reports hits on other players from
+  `SkillLogic`/`ObjPlayerCar`/`SustainedRangeObj` as `{characterId(0) i,
+  damage(1) i, effinfoId(2) s}`. Server gates by
+  `CampTool.ISPlayerCanAttack`: pk_mode 1 attacks anyone, pk_mode 2 any
+  non-guild-mate, peace/team never pass. On a valid hit the server applies
+  the damage to the target's HP, pushes the authoritative
+  `aoi_update_attribute` (hp + pkMode) to the target + onlookers, broadcasts
+  the `accept_damge` board, and on lethal damage fires
+  `notice_relife_player` (hp floors at 0; the DB clamps via `set_hp`).
+- **PK mode (tag 226 `request_change_pk_mode`) DONE & committed.** Persists
+  `characters.pk_mode` (0 peace / 1 all / 2 guild / 3 team, clamped via ALTER
+  migration) and repaints with `aoi_update_attribute.attribute_other.pkMode`
+  (tag 16). All three spawn paths (character_pick / map_ready reconnect /
+  enter_map) seed `pk_mode` from DB.
+- **Leaderboard (tag 191 `request_top_rank_list` -> 598
+  `ret_top_rank_list`) DONE & committed.** `sort_item` =
+  {id,score,name,profession,sortType(string)}; ranks FIGHT (combat value),
+  LEVEL (level) and GUILD (member count) from real DB state; boards without
+  server-side metrics (ladder/car/sex/cash/tower) return an empty obj-array
+  and the client renders no rows.
+- **Quick-use potion (tag 185 `change_potion`) DONE & committed.** The
+  selection persists into `characters.potion_index` and rides the spawn blob
+  as `character.potionIndex` (tag 12) so it survives reconnects.
+  `h_enter_map` now re-reads the character row from DB at spawn instead of
+  using the login-time `picked_character` snapshot (that staleness silently
+  dropped fresh pk_mode/potion_index/pos).
+- **Session wiring conventions:** PvP hits and the leaderboard reply are
+  decoded by the client via the `request` class where tagged as pushes; the
+  rank reply is a same-tag `SetResponse` RPC (`ret_top_rank_list.request`).
+  `change_potion` is fire-and-forget (no response class).
+- **Coverage numbers regenerated** (`python3 tools/audit_protocol_coverage.py`):
+  client=409 tags, server handlers=195, request specs=156, response
+  specs=150; unhandled request tags (<500) dropped from 50 to 30 (the audit
+  only flags tags that a visible request class defines). Full suite: **173
+  passed, 9 skipped** (sim_client needs mono). `pytest.ini` pins
+  `asyncio_default_fixture_loop_scope = fixture-scope` to silence the
+  pytest-asyncio 1.x deprecation.
+
 **Milestone 7 (2026-12-09) is DONE**: protocol specs audited against the
 decompiled SprotoType classes (`tools/check_protocol_specs.py`, 0 issues),
 wire-type mismatches fixed, dead code removed, README + CHANGELOG rewritten.
