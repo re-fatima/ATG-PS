@@ -1,0 +1,533 @@
+"""Team & multi-copy group handlers (M14).
+
+The v235 client exposes a full team system (analysis/Team.cs,
+TeamUIRootNewLogic, TeamPreparationRootLogic, SearchTeamRootLogic,
+CreateTeamRootLogic, ChatMessageLineLogic/NewMessageItemLogic):
+- create/invite/join/apply/kick/leave + goal/settings edits
+- team search and "view other player's team" reads
+- auto-matchmaking for a copy goal (random_select_team / stop_)
+- the copy-entry confirm handshake (ask_confirm_multi_copy_scene 602 ->
+  member ret_ask_confirm 217 -> server enters the whole team into the copy)
+
+Team shape (SprotoType.team): {id(0), teamleader(1) teammember,
+count(2), isVerfiy(3) 0=approval-required, teammembers(4)
+map<id,teammember>, goalId(5) s, minLevel(6), maxLevel(7), recruit(8)}.
+A team has at most 4 members (Team.IsFull: mTeamMembers[2].IsValid()).
+
+Wire semantics that matter:
+- req_join_team.isapply : client chat-link join sends false (spontaneous
+  request, may become an application), invite-accept sends true (already
+  approved by the leader => direct join even when the team is verify-locked).
+- `.isVerfiy` value: 0 = verification (approval) required, 1 = open.
+- Hostile-ish mutations are pushed as full update_team(518) refreshes so
+  every online member's TeamInfo stays consistent; a leaving/kicked player
+  gets an EMPTY update_team (client Team.cs treats a missing team object as
+  "no team").
+- update_team_member(575) is for single-member changes only (kept for
+  future hp/position sync; membership changes use the full refresh).
+"""
+
+import logging
+import time
+
+from . import economy
+from . import protocol as P
+from . import world as W
+
+log = logging.getLogger("atg.handlers_team")
+
+TEAM_MAX_MEMBERS = 4
+MATCH_STATE_MATCHING = 1
+MATCH_STATE_IDLE = 0
+
+
+class TeamHandlersMixin:
+    # -- helpers --------------------------------------------------------
+
+    def _team_member_dict(self, row, team, member_type, cur_num) -> dict:
+        """Build the wire teammember dict for a member row (the join query
+        exposes character columns alongside team_members.*)."""
+        comb, hp = W.compute_power(row["level"], None, row["profession"])
+        try:
+            hp = row["hp"] or hp
+        except (KeyError, TypeError):
+            pass
+        return {
+            "id": row["char_id"],
+            "teamid": team["id"] if team else 0,
+            "name": row["name"],
+            "level": row["level"],
+            "profession": row["profession"],
+            "comb_value": comb,
+            "map_info_id": self._int(row["map_id"], 0),
+            "line_index": 0,
+            "member_type": member_type,
+            "hp": hp,
+            "max_hp": row["max_hp"] or hp,
+            "vip": 0,
+            "time": row["joined_at"] if "joined_at" in row.keys() else 0,
+            "cur_num": cur_num,
+            "guild_id": 0,
+            "guild_name": "",
+        }
+
+    def _team_members(self, team) -> list:
+        """Full team member dict list (leader first) for encode_team."""
+        rows = self.server.db.list_team_members(team["id"])
+        cur = len(rows)
+        out = []
+        for r in rows:
+            out.append(self._team_member_dict(r, team, r["member_type"], cur))
+        return out
+
+    def _team_blob(self, team, members=None) -> bytes:
+        members = members or self._team_members(team)
+        return P.encode_team(
+            members, team["id"], team["goal_id"], team["min_level"],
+            team["max_level"], team["is_verify"], team["recruit"])
+
+    def _push_to_char(self, char_id: int, tag: int, body: dict) -> None:
+        wp = self.server.world.get_player_anywhere(char_id)
+        if wp is not None:
+            conn = wp.conn
+        else:
+            # The member may be picked but still loading the world (no
+            # WorldPlayer yet); reach them through the live-session registry.
+            conn = self.server.sessions.get(char_id)
+        if conn is not None:
+            try:
+                conn.push(tag, body)
+            except Exception:
+                log.exception("team push to char %s failed", char_id)
+
+    def _push_team(self, team) -> None:
+        """Refresh UPDATE_TEAM for every online member of `team`."""
+        blob = self._team_blob(team)
+        for r in self.server.db.list_team_members(team["id"]):
+            self._push_to_char(r["char_id"], P.UPDATE_TEAM, {0: blob})
+
+    def _team_visual(self, row) -> bytes:
+        return W._visual_blob(row["profession"], row["name"])
+
+    def _member_wire(self, row, apply_time: int = 0):
+        """teammember bytes for an apply/invite push (the applicant/invitee
+        does not belong to the team yet, so teamid = 0 and member_type = 1).
+        The teammember.time field carries the application timestamp so the
+        leader's apply list can order/age them."""
+        try:
+            comb, hp = W.compute_power(row["level"], None, row["profession"])
+        except Exception:
+            comb, hp = 0, 100
+        return P.encode_teammember({
+            "id": row["id"], "teamid": 0, "name": row["name"],
+            "level": row["level"], "profession": row["profession"],
+            "comb_value": comb, "map_info_id": self._int(row["map_id"], 0),
+            "line_index": 0, "member_type": 1, "hp": hp,
+            "max_hp": row["max_hp"] or hp, "vip": 0, "time": apply_time,
+            "cur_num": 1,
+        }, self._team_visual(row))
+
+    # -- setup / invites -------------------------------------------------
+
+    async def h_req_invite_team(self, s, msg) -> None:
+        """req_invite_team {characterid(0), goalId(1) s, minLevel(2),
+        maxLevel(3), isVerfiy(4), recruit(5)}.
+
+        characterid >= 0 -> invite that player into the caller's team;
+        characterid == -1 (or absent) -> CREATE a team with the given goal.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        target = self._int(msg.body.get(0), -1)
+        goal_id = str(msg.body.get(1, ""))
+        min_level = self._int(msg.body.get(2, 1), 1)
+        max_level = self._int(msg.body.get(3, 99), 99)
+        is_verify = self._int(msg.body.get(4, 0), 0)
+        recruit = self._int(msg.body.get(5, 1), 1)
+        team = db.get_team_by_member(char_id)
+        if target >= 0:
+            if team is None or team["leader"] != char_id:
+                s.respond(msg, {0: 1})
+                return
+            if db.team_member_count(team["id"]) >= TEAM_MAX_MEMBERS:
+                return
+            ref = db.get_character(target)
+            if ref is None:
+                return
+            if db.get_team_by_member(target) is not None:
+                return
+            # remember the pending invite for ret_invite_join_team(110)
+            self.server.team_invites[target] = (team["id"], char_id)
+            self._push_to_char(target, P.INVITE_JOIN_TEAM, {
+                0: team["id"],
+                1: self._member_wire(ref),
+                2: team["goal_id"],
+            })
+            s.respond(msg, {})
+            return
+        if team is not None:
+            return
+        team = db.create_team(char_id, goal_id, min_level, max_level,
+                              is_verify, recruit)
+        if team is not None:
+            self._push_team(team)
+        s.respond(msg, {})
+
+    async def h_ret_invite_join_team(self, s, msg) -> None:
+        """ret_invite_join_team {ok(0), id(1)} — the invitee's reply. Echo
+        it back to the inviter so their pending-invite UI clears, and keep
+        the invitee on path (they also send req_join_team when accepted)."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        ok = self._int(msg.body.get(0), 0)
+        target_id = self._int(msg.body.get(1), -1)
+        invite = self.server.team_invites.pop(target_id, None)
+        if invite is not None:
+            inviter = invite[1]
+            self._push_to_char(inviter, P.REQ_INVITE_TEAM_RESULT,
+                               {0: ok, 1: target_id})
+        s.respond(msg, {})
+
+    # -- join / apply -----------------------------------------------------
+
+    async def h_req_join_team(self, s, msg) -> None:
+        """req_join_team {teamid(0), isapply(1)}:
+        * isapply=false (chat-link request): join directly if open, else
+          queue as an application for the leader (apply_join_team push).
+        * isapply=true (invite accept): the leader already approved -> join
+          directly even for verify-locked teams."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        team_id = self._int(msg.body.get(0), -1)
+        is_apply = bool(msg.body.get(1, False))
+        if db.get_team_by_member(char_id) is not None:
+            return
+        team = db.get_team(team_id)
+        if team is None:
+            s.respond(msg, {0: 2})
+            return
+        if db.team_member_count(team_id) >= TEAM_MAX_MEMBERS:
+            return
+        verify_locked = team["is_verify"] == 0
+        if verify_locked and not is_apply:
+            now = int(time.time())
+            db.add_team_apply(team_id, char_id)
+            self._push_to_char(team["leader"], P.APPLY_JOIN_TEAM,
+                               {0: self._member_wire(row, apply_time=now)})
+            s.respond(msg, {0: 0})
+            return
+        db.add_team_member(team_id, char_id, member_type=1)
+        db.remove_team_apply(team_id, char_id)
+        self._push_team(team)
+        s.respond(msg, {0: 0})
+
+    async def h_apply_join_result(self, s, msg) -> None:
+        """apply_join_result {characterId(0), isAgree(1)} — the leader's
+        verdict on an application."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        applicant = self._int(msg.body.get(0), -1)
+        agree = self._int(msg.body.get(1), 0) != 0
+        team = db.get_team_by_member(row["id"])
+        if team is None or team["leader"] != row["id"]:
+            return
+        if agree:
+            if db.team_member_count(team["id"]) < TEAM_MAX_MEMBERS:
+                db.add_team_member(team["id"], applicant, member_type=1)
+            db.remove_team_apply(team["id"], applicant)
+            self._push_team(team)
+        else:
+            db.remove_team_apply(team["id"], applicant)
+            self._push_to_char(row["id"], P.CANCEL_APPLY_JOIN_TEAM,
+                               {0: applicant})
+        s.respond(msg, {})
+
+    # -- team management ---------------------------------------------------
+
+    async def h_update_team_setting(self, s, msg) -> None:
+        """update_team_setting {isVerfiy(0)} — leader switches verify on/off."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        team = db.get_team_by_member(row["id"])
+        if team is None or team["leader"] != row["id"]:
+            return
+        db.set_team_goal(team["id"], team["goal_id"], team["min_level"],
+                         team["max_level"], self._int(msg.body.get(0), 0),
+                         team["recruit"])
+        self._push_team(db.get_team(team["id"]))
+        s.respond(msg, {})
+
+    async def h_req_change_team_goal(self, s, msg) -> None:
+        """req_change_team_goal {goalId(0) s, minLevel(1), maxLevel(2),
+        isVerfiy(3), recruit(4)} — leader reconfigures the team."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        team = db.get_team_by_member(row["id"])
+        if team is None or team["leader"] != row["id"]:
+            return
+        db.set_team_goal(team["id"],
+                         str(msg.body.get(0, team["goal_id"])),
+                         self._int(msg.body.get(1, team["min_level"]),
+                                   team["min_level"]),
+                         self._int(msg.body.get(2, team["max_level"]),
+                                   team["max_level"]),
+                         self._int(msg.body.get(3, team["is_verify"]),
+                                   team["is_verify"]),
+                         self._int(msg.body.get(4, team["recruit"]),
+                                   team["recruit"]))
+        self._push_team(db.get_team(team["id"]))
+        s.respond(msg, {})
+
+    async def h_team_kick(self, s, msg) -> None:
+        """team_kick {characterId(0)} — leader removes a member."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        team = db.get_team_by_member(row["id"])
+        if team is None or team["leader"] != row["id"]:
+            return
+        target = self._int(msg.body.get(0), -1)
+        if target == row["id"] or db.get_team_member(team["id"], target) is None:
+            return
+        db.remove_team_member(team["id"], target)
+        self._push_to_char(target, P.UPDATE_TEAM, {})
+        self._push_team(team)
+        s.respond(msg, {})
+
+    async def h_leave_team(self, s, msg) -> None:
+        """leave_team {teamid(0), characterId(1)} — leave; leader leaves
+        disband the team entirely."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        team = db.get_team_by_member(row["id"])
+        if team is None:
+            return
+        if team["leader"] == row["id"]:
+            for r in db.list_team_members(team["id"]):
+                self._push_to_char(r["char_id"], P.UPDATE_TEAM, {})
+            db.delete_team(team["id"])
+        else:
+            db.remove_team_member(team["id"], row["id"])
+            self._push_to_char(row["id"], P.UPDATE_TEAM, {})
+            self._push_team(team)
+        s.respond(msg, {})
+
+    # -- search / view ------------------------------------------------------
+
+    async def h_get_team_list(self, s, msg) -> None:
+        """get_team_list {goalId(0)} — search teams recruiting for a copy
+        goal; reply is pushed as ret_get_team_list(574) {teams map}."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        goal_id = str(msg.body.get(0, ""))
+        blobs = []
+        for t in self.server.db.search_teams(goal_id, row["id"]):
+            blobs.append(self._team_blob(t))
+        self._push_to_char(row["id"], P.RET_GET_TEAM_LIST, {
+            0: P._enc.encode_object_array(blobs),
+        })
+        s.respond(msg, {})
+
+    async def h_req_other_team(self, s, msg) -> None:
+        """req_other_team {id(0)} — show another player's team to a player
+        who has none (HitOtherPLayerLogic)."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        if db.get_team_by_member(row["id"]) is not None:
+            return
+        target = self._int(msg.body.get(0), -1)
+        team = db.get_team_by_member(target)
+        if team is not None:
+            self._push_to_char(row["id"], P.UPDATE_TEAM,
+                               {0: self._team_blob(team)})
+        s.respond(msg, {})
+
+    async def h_urge_team_leader(self, s, msg) -> None:
+        """urge_team_leader {} — a member pings the leader (push
+        notice_urge_team_leader(682) {name, id})."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        team = db.get_team_by_member(row["id"])
+        if team is not None and team["leader"] != row["id"]:
+            self._push_to_char(team["leader"], P.NOTICE_URGE_TEAM_LEADER,
+                               {0: row["name"], 1: row["id"]})
+        s.respond(msg, {})
+
+    # -- matchmaking ---------------------------------------------------------
+
+    def _team_pool(self, goal_id, goal_type) -> dict:
+        key = (goal_id, goal_type)
+        pool = self.server.team_pool.setdefault(key, {})
+        return pool                     # {team_id: True} matching teams
+
+    def _solo_pool(self, goal_id, goal_type) -> dict:
+        key = (goal_id, goal_type)
+        return self.server.solo_pool.setdefault(key, {})  # char_id -> 0
+
+    async def h_random_select_team(self, s, msg) -> None:
+        """random_select_team {id(0) goal, type1(1)} — start auto-matching
+        for a copy goal. A team leader puts the (open) team in the matching
+        pool; a teamless player joins an existing matching team or queues
+        solo. State is mirrored to the client with sync_random_team_state."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        goal_id = str(msg.body.get(0, ""))
+        goal_type = self._int(msg.body.get(1, 1), 1)
+        team = db.get_team_by_member(char_id)
+        if team is not None and team["leader"] == char_id:
+            self._team_pool(goal_id, goal_type)[team["id"]] = True
+            self._push_team(team)
+        else:
+            # teamless player: try to drop into an open matching team
+            placed = False
+            for t in self._team_pool(goal_id, goal_type):
+                team = db.get_team(t)
+                if team is None or db.team_member_count(t) >= TEAM_MAX_MEMBERS:
+                    continue
+                db.add_team_member(t, char_id, member_type=1)
+                self._push_team(db.get_team(t))
+                placed = True
+                break
+            if not placed:
+                self._solo_pool(goal_id, goal_type)[char_id] = 0
+        body = {0: MATCH_STATE_MATCHING, 1: goal_id, 2: goal_type}
+        if team is not None:
+            for r in db.list_team_members(team["id"]):
+                self._push_to_char(r["char_id"], P.SYNC_RANDOM_TEAM_STATE,
+                                   body)
+        else:
+            self._push_to_char(char_id, P.SYNC_RANDOM_TEAM_STATE, body)
+        s.respond(msg, {})
+
+    async def h_stop_random_select_team(self, s, msg) -> None:
+        """stop_random_select_team {id(0), type1(1)} — cancel matching."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        goal_id = str(msg.body.get(0, ""))
+        goal_type = self._int(msg.body.get(1, 1), 1)
+        team = db.get_team_by_member(char_id)
+        if team is not None and team["leader"] == char_id:
+            self._team_pool(goal_id, goal_type).pop(team["id"], None)
+            for r in db.list_team_members(team["id"]):
+                self._push_to_char(r["char_id"], P.SYNC_RANDOM_TEAM_STATE,
+                                   {0: MATCH_STATE_IDLE, 1: goal_id,
+                                    2: goal_type})
+        else:
+            self._solo_pool(goal_id, goal_type).pop(char_id, None)
+            self._push_to_char(char_id, P.SYNC_RANDOM_TEAM_STATE,
+                               {0: MATCH_STATE_IDLE, 1: goal_id,
+                                2: goal_type})
+        s.respond(msg, {})
+
+    # -- copy-entry confirm handshake ----------------------------------------
+
+    async def h_enter_multi_copy_scene_confirm(self, s, msg) -> None:
+        """enter_multi_copy_scene_confirm {id(0) goal, type1(1), reaminItem(2)}
+        — the leader asks the whole team to ready. Every member receives
+        ask_confirm_multi_copy_scene(602) with a fresh session id."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        team = db.get_team_by_member(row["id"])
+        if team is None or team["leader"] != row["id"]:
+            s.respond(msg, {0: 1})
+            return
+        goal_id = str(msg.body.get(0, team["goal_id"]))
+        goal_type = self._int(msg.body.get(1, 1), 1)
+        session = db.create_team_copy_session(team["id"], goal_id, goal_type)
+        self.server.team_copy_sessions[session] = {
+            "team_id": team["id"], "goal_id": goal_id, "goal_type": goal_type,
+        }
+        members = db.list_team_members(team["id"])
+        for r in members:
+            cid = r["char_id"]
+            self._push_to_char(cid, P.ASK_CONFIRM_MULTI_COPY_SCENE, {
+                0: goal_id, 1: goal_type, 2: session,
+            })
+        s.respond(msg, {0: 0})
+
+    async def h_ret_ask_confirm_multi_copy_scene(self, s, msg) -> None:
+        """ret_ask_confirm_multi_copy_scene {session(0), state(1)} — a
+        member's ready (0) / cancel (1). When the whole team is ready the
+        server starts the copy for every online member (same wave spawn the
+        solo copy flow uses)."""
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        session = self._int(msg.body.get(0), -1)
+        state = self._int(msg.body.get(1), 0)
+        sess = self.server.team_copy_sessions.get(session)
+        my_team = db.get_team_by_member(char_id)
+        my_team_id = my_team["id"] if my_team is not None else None
+        if sess is None or my_team_id is None or sess["team_id"] != my_team_id:
+            s.respond(msg, {0: 1})
+            return
+        db.record_team_copy_ack(session, char_id, state)
+        acks = {a["char_id"]: a["state"]
+                for a in db.list_team_copy_acks(session)}
+        members = db.list_team_members(sess["team_id"])
+        if len(acks) == len(members) and all(
+                acks.get(r["char_id"], 1) == 0 for r in members):
+            await self._start_team_copy(sess)
+            db.delete_team_copy_session(session)
+            self.server.team_copy_sessions.pop(session, None)
+        s.respond(msg, {0: 0})
+
+    async def _start_team_copy(self, sess: dict) -> None:
+        """Enter every online member of the ready team into the copy scene,
+        reusing the solo wave-spawn machinery (handlers_pvp.h_enter_copy_scene
+        pushes NPC_CREATE + COUNT_DOWN). When the goal is an unknown copy id
+        the server still sends a countdown so the prep panel closes."""
+        goal_id = sess["goal_id"]
+        try:
+            copy_key = int(goal_id)
+        except (TypeError, ValueError):
+            copy_key = goal_id
+        now = int(time.time())
+        for r in self.server.db.list_team_members(sess["team_id"]):
+            wp = self.server.world.get_player_anywhere(r["char_id"])
+            if wp is None or wp.conn is None:
+                continue
+            conn = wp.conn
+            cdef = economy.COPY_SCENES.get(copy_key)
+            if cdef is not None:
+                conn.copy_scene = {
+                    "copy_id": copy_key, "wave": 0, "waves": cdef["waves"],
+                    "reward": cdef["reward"], "npc_ids": [],
+                }
+                await self._push_copy_wave(conn)
+                conn.push(P.COUNT_DOWN, {0: cdef["countdown"]})
+            else:
+                conn.push(P.NOTIFY_COPY_START_INFO, {0: 0, 1: now + 30})
+            log.info("team copy start for char %s goal %s",
+                     r["char_id"], goal_id)

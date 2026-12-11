@@ -35,7 +35,25 @@ class GameServer:
             _reset_db_file(config.DB_PATH)
         self.db = Database(config.DB_PATH)
         self.world = World()
+        # M14 team runtime registries (ephemeral; the DB tables carry the
+        # durable team/member/apply/copy-session state).
+        self.team_invites: dict = {}     # target_char_id -> (team_id, inviter_id)
+        self.team_pool: dict = {}        # (goal_id, type) -> {team_id: True}
+        self.solo_pool: dict = {}        # (goal_id, type) -> {char_id: 0}
+        self.team_copy_sessions: dict = {}  # session -> {team_id, goal_id, goal_type}
+        # char_id -> live Session for players who picked a character but have
+        # not necessarily finished world entry (the world.* registry only
+        # knows players past enter_map/map_ready, while team pushes must
+        # reach a member standing in the map-loading / UI states too).
+        self.sessions: dict = {}
         self.handlers = Handlers(self)
+
+    def register_session(self, char_id: int, session) -> None:
+        self.sessions[char_id] = session
+
+    def unregister_session(self, char_id: int) -> None:
+        self.sessions.pop(char_id, None)
+
         env_ip = config.ADVERTISE_IP or advertise_ip
         # default: whatever IP the client used to reach the login gate. The
         # client resolves the game hop itself when the gate advertises the
@@ -72,6 +90,7 @@ class GameServer:
                     wp.pos["x"], wp.pos["y"], wp.pos["z"], wp.pos["o"])
             self.world.leave(wp)
             session.world_player = None
+            self.unregister_session(wp.char_id)
 
     async def _handle_conn(self, reader: asyncio.StreamReader,
                            writer: asyncio.StreamWriter) -> None:

@@ -92,6 +92,12 @@ public class ScenarioRunner
             else if (step.Has("wait_pushes") || step.Has("see")) DoWaitPushes(step);
             else SimClient.Check(false, "unknown step type: " + step.Serialize());
         }
+
+        lock (SimClient.pushLock)
+        {
+            foreach (string p in SimClient.pushLog)
+                Console.WriteLine("    " + p);
+        }
     }
 
     // ------------------------------------------------------------------

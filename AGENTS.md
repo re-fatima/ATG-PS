@@ -11,6 +11,42 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-10, M14 team/multi-copy WIP — see README "Next steps")
+
+- **Team system handlers live in `server/handlers_team.py`** (TeamHandlersMixin,
+  wired into `Handlers` in `server/handlers.py`; tags in `server/protocol.py`).
+  `server/db.py` gained the `teams`, `team_members` (capacity 4),
+  `team_applies`, `team_copy_sessions`, `team_copy_acks` tables + queries.
+  Ephemeral registries (team_invites, team_pool, solo_pool,
+  team_copy_sessions) + a **live-session registry** (`self.sessions`,
+  `register_session`/`unregister_session`) were added to `GameServer` in
+  `server/main.py`.
+- **Session registry matters**: team pushes must reach a member who picked a
+  character but is still loading (no `WorldPlayer` in `world.maps` yet);
+  `_push_to_char` falls back to `server.sessions`. Without it the Mono
+  harness (which never sends `map_ready`) silently dropped every team push.
+- **Team flow semantics (client `Team.cs`/`CreateTeamRootLogic`/
+  `TeamUIRootNewLogic.cs`)**: all team RPCs are fire-and-forget `Send<T>`
+  (no response expected — the harness scenarios use `"mode":"fb"`);
+  `isVerfiy==0` means "requires leader approval", so a direct join
+  (`req_join_team{isapply:false}`) becomes an APPLICATION when the team is
+  verification-locked. `update_team` push with NO `team` field clears the
+  client's team (leave/kick/disband).
+- **`tests/test_team.py`** e2e: create/reconfig/join, verify-apply flow,
+  invite, kick/leave/disband, search + req_other_team, multi-copy confirm
+  (every member gets `ask_confirm_multi_copy_scene` → on all-ready,
+  `_start_team_copy` reuses the solo wave-spawn machinery and pushes
+  `count_down`), matchmaking pushes. All 7 pass; full suite ~170 pass.
+- **`tools/sim_client/scenarios/team.json`** drives the ORIGINAL client
+  through create/reconfig/search/leave; the 574 search decodes as
+  `{teams=<dict 0>}` because the leader searching excludes their OWN team
+  (correct). The harness now prints a decoded-push dump at scenario end.
+- **OPEN (next session)**: after reinstalling `mono-complete` in the sandbox
+  (provides `mcs`+`monodis` for `tools/sim_client/build.sh`), every sim
+  scenario intermittently fails the `verfiy` RPC ("no response within 10s") —
+  likely a startup race in `run_sim_client.py`, NOT a payload bug. See README
+  "Next steps".
+
 ## Milestone 12 (2026-12-10) — guild star chart + guild skills done
 
 - **GuildSkillData was extracted but EMPTY.** The raw `Data.bundle` text asset

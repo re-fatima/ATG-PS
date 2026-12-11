@@ -310,6 +310,33 @@ REQ_GUILD_BATTLE_STATE = 295
 RET_GUILD_BATTLE_STATE = 673
 NOTICE_GUILD_BATTLE_RANK = 676
 
+# --- teams / multi-copy (group members to enter a copy scene together) -------
+REQ_INVITE_TEAM = 109           # create team (characterid -1) or invite (id)
+RET_INVITE_JOIN_TEAM = 110      # invitee's reply to the server (ok, id)
+REQ_JOIN_TEAM = 161             # {teamid, isapply} join/apply
+APPLY_JOIN_RESULT = 162         # leader agree/reject an applicant
+UPDATE_TEAM_SETTING = 163       # leader toggles isVerfiy
+TEAM_KICK = 164                 # leader kicks a member
+GET_TEAM_LIST = 165             # search teams by goalId
+LEAVE_TEAM = 166                # leave/disband
+REQ_CHANGE_TEAM_GOAL = 213      # leader reconfigures goal/limits/verify/recruit
+RANDOM_SELECT_TEAM = 214        # start auto-match for a copy goal
+ENTER_MULTI_COPY_SCENE_CONFIRM = 215  # leader requests team copy entry
+STOP_RANDOM_SELECT_TEAM = 216   # cancel auto-match
+RET_ASK_CONFIRM_MULTI_COPY_SCENE = 217  # member confirms copy entry (session, state)
+REQ_OTHER_TEAM = 248            # view another player's team
+URGE_TEAM_LEADER = 450          # member urges the leader to start
+INVITE_JOIN_TEAM = 516          # push: invite a player (teamid, member, goalId)
+REQ_INVITE_TEAM_RESULT = 517    # push: inviter learns the invitee's reply (ok, id)
+UPDATE_TEAM = 518               # push: full team object refresh
+APPLY_JOIN_TEAM = 572           # push: leader receives an application (member)
+CANCEL_APPLY_JOIN_TEAM = 573    # push: leader drops an application (id)
+RET_GET_TEAM_LIST = 574         # push: team search result (teams map)
+UPDATE_TEAM_MEMBER = 575        # push: single member update (teamid, member)
+ASK_CONFIRM_MULTI_COPY_SCENE = 602  # push: member asked to confirm copy entry
+SYNC_RANDOM_TEAM_STATE = 681    # push: matchmaking state (state, id, type)
+NOTICE_URGE_TEAM_LEADER = 682   # push: leader is urged (name, id)
+
 # --- misc client progress -----------------------------------------------------
 TUTORIAL_FINISH = 306
 UNLOCK_FUNCTION_COMPLETE = 268
@@ -558,6 +585,31 @@ TAG_NAMES = {
     REQ_GUILD_BATTLE_STATE: "req_guild_battle_state",
     RET_GUILD_BATTLE_STATE: "ret_guild_battle_state",
     NOTICE_GUILD_BATTLE_RANK: "notice_guild_battle_rank",
+    REQ_INVITE_TEAM: "req_invite_team",
+    RET_INVITE_JOIN_TEAM: "ret_invite_join_team",
+    REQ_JOIN_TEAM: "req_join_team",
+    APPLY_JOIN_RESULT: "apply_join_result",
+    UPDATE_TEAM_SETTING: "update_team_setting",
+    TEAM_KICK: "team_kick",
+    GET_TEAM_LIST: "get_team_list",
+    LEAVE_TEAM: "leave_team",
+    REQ_CHANGE_TEAM_GOAL: "req_change_team_goal",
+    RANDOM_SELECT_TEAM: "random_select_team",
+    ENTER_MULTI_COPY_SCENE_CONFIRM: "enter_multi_copy_scene_confirm",
+    STOP_RANDOM_SELECT_TEAM: "stop_random_select_team",
+    RET_ASK_CONFIRM_MULTI_COPY_SCENE: "ret_ask_confirm_multi_copy_scene",
+    REQ_OTHER_TEAM: "req_other_team",
+    URGE_TEAM_LEADER: "urge_team_leader",
+    INVITE_JOIN_TEAM: "invite_join_team",
+    REQ_INVITE_TEAM_RESULT: "req_invite_team_result",
+    UPDATE_TEAM: "update_team",
+    APPLY_JOIN_TEAM: "apply_join_team",
+    CANCEL_APPLY_JOIN_TEAM: "cancel_apply_join_team",
+    RET_GET_TEAM_LIST: "ret_get_team_list",
+    UPDATE_TEAM_MEMBER: "update_team_member",
+    ASK_CONFIRM_MULTI_COPY_SCENE: "ask_confirm_multi_copy_scene",
+    SYNC_RANDOM_TEAM_STATE: "sync_random_team_state",
+    NOTICE_URGE_TEAM_LEADER: "notice_urge_team_leader",
     UPDATE_COPYSCENE_INFO: "update_copyscene_info",
     NOTICE_COPY_SCENE_INFO: "notice_copy_scene_info",
     NOTIFY_COPY_START_INFO: "notify_copy_start_info",
@@ -869,6 +921,22 @@ REQUEST_SPECS = {
     REQ_GUILD_STAR: {},
     UPDATE_GUILD_STAR: {0: "s"},                   # GuildStarData.ID (string)
     SEARCH_GUILD: {0: "s", 1: "i", 2: "i"},        # name, guildId, rank
+    # teams / multi-copy (field layouts from SprotoType/*.cs)
+    REQ_INVITE_TEAM: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i"},
+    RET_INVITE_JOIN_TEAM: {0: "i", 1: "i"},       # invitee's reply {ok, id}
+    REQ_JOIN_TEAM: {0: "i", 1: "b"},              # teamid, isapply
+    APPLY_JOIN_RESULT: {0: "i", 1: "i"},          # characterId, isAgree
+    UPDATE_TEAM_SETTING: {0: "i"},                # isVerfiy
+    TEAM_KICK: {0: "i"},                          # member characterId
+    GET_TEAM_LIST: {0: "s"},                      # goalId
+    LEAVE_TEAM: {0: "i", 1: "i"},                 # teamid, characterId
+    REQ_CHANGE_TEAM_GOAL: {0: "s", 1: "i", 2: "i", 3: "i", 4: "i"},
+    RANDOM_SELECT_TEAM: {0: "s", 1: "i"},         # goal id, goal type
+    ENTER_MULTI_COPY_SCENE_CONFIRM: {0: "s", 1: "i", 2: "b"},
+    STOP_RANDOM_SELECT_TEAM: {0: "s", 1: "i"},
+    RET_ASK_CONFIRM_MULTI_COPY_SCENE: {0: "i", 1: "i"},  # session, state
+    REQ_OTHER_TEAM: {0: "i"},                     # target characterId
+    URGE_TEAM_LEADER: {},
     # friends (provisional)
     ADD_FRIEND: {0: "i", 1: "i"},          # characterId, type
     DEL_FRIEND: {0: "i", 1: "i"},          # characterId, type
@@ -1373,6 +1441,57 @@ def encode_consign_item(listing: dict) -> bytes:
         6: int(listing["time_type"]),
         7: int(listing["start_time"]),
     })
+
+
+def encode_teammember(member: dict, visual: bytes = b"") -> bytes:
+    """teammember object (SprotoType.teammember): {id(0) i, teamid(1) i,
+    name(2) s, level(3) i, profession(4) i, combValue(5) i, mapInfoId(6) i,
+    lineIndex(7) i, memberType(8) i, hp(9) i, max_hp(10) i, vip(11) i,
+    time(12) i, apply_time(13) i, visual(14) obj characterVisual,
+    curNum(15) i, guildId(16) i, guildName(17) s}.
+    """
+    fields = {
+        0: int(member.get("id", 0)),
+        1: int(member.get("teamid", 0)),
+        2: str(member.get("name", "")),
+        3: int(member.get("level", 1)),
+        4: int(member.get("profession", 0)),
+        5: int(member.get("comb_value", 0)),
+        6: int(member.get("map_info_id", 0)),
+        7: int(member.get("line_index", 0)),
+        8: int(member.get("member_type", 1)),
+        9: int(member.get("hp", 0)),
+        10: int(member.get("max_hp", 0)),
+        11: int(member.get("vip", 0)),
+        12: int(member.get("time", 0)),
+        13: int(member.get("apply_time", 0)),
+        15: int(member.get("cur_num", 0)),
+        16: int(member.get("guild_id", 0)),
+        17: str(member.get("guild_name", "")),
+    }
+    if visual:
+        fields[14] = visual
+    return _enc.encode_object(fields)
+
+
+def encode_team(members: list, team_id: int, goal_id: str, min_level: int,
+                max_level: int, is_verify: int, recruit: int) -> bytes:
+    """team object (SprotoType.team): {id(0) i, teamleader(1) teammember,
+    count(2) i, isVerfiy(3) i, teammembers(4) map<id,teammember>,
+    goalId(5) s, minLevel(6) i, maxLevel(7) i, recruit(8) i}.
+
+    The client key map<long,teammember> by each member's id, so the leader
+    must also appear in the map (the map is what the UI lists).
+    """
+    ordered = sorted(members, key=lambda m: (m["member_type"], m["id"]))
+    leader = next((m for m in ordered if m["member_type"] == 0), ordered[0])
+    body = {0: int(team_id), 1: encode_teammember(leader), 2: len(ordered),
+            3: int(is_verify),
+            4: _enc.encode_object_array([encode_teammember(m)
+                                         for m in ordered]),
+            5: str(goal_id), 6: int(min_level), 7: int(max_level),
+            8: int(recruit)}
+    return _enc.encode_object(body)
 
 
 def encode_reward_tips(items) -> dict:

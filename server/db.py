@@ -282,6 +282,47 @@ CREATE TABLE IF NOT EXISTS dominium (
     res_end_time1  INTEGER NOT NULL DEFAULT 0,
     res_end_time2  INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS teams (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    leader      INTEGER NOT NULL REFERENCES characters(id),
+    goal_id     TEXT NOT NULL DEFAULT '',
+    min_level   INTEGER NOT NULL DEFAULT 1,
+    max_level   INTEGER NOT NULL DEFAULT 99,
+    is_verify   INTEGER NOT NULL DEFAULT 0,  -- wire isVerfiy: 0 = verify required
+    recruit     INTEGER NOT NULL DEFAULT 1,
+    created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS team_members (
+    team_id     INTEGER NOT NULL REFERENCES teams(id),
+    char_id     INTEGER NOT NULL REFERENCES characters(id),
+    member_type INTEGER NOT NULL DEFAULT 1,  -- 0 leader, 1 member
+    joined_at   INTEGER NOT NULL,
+    UNIQUE(team_id, char_id)
+);
+
+CREATE TABLE IF NOT EXISTS team_applies (
+    team_id     INTEGER NOT NULL REFERENCES teams(id),
+    char_id     INTEGER NOT NULL REFERENCES characters(id),
+    apply_time  INTEGER NOT NULL,
+    UNIQUE(team_id, char_id)
+);
+
+CREATE TABLE IF NOT EXISTS team_copy_sessions (
+    session     INTEGER PRIMARY KEY,
+    team_id     INTEGER NOT NULL REFERENCES teams(id),
+    goal_id     TEXT NOT NULL,
+    goal_type   INTEGER NOT NULL DEFAULT 1,
+    created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS team_copy_acks (
+    session     INTEGER NOT NULL REFERENCES team_copy_sessions(session),
+    char_id     INTEGER NOT NULL,
+    state       INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (session, char_id)
+);
 """
 
 
@@ -1021,6 +1062,169 @@ class Database:
             "DELETE FROM guild_members WHERE guild_id = ? AND char_id = ?",
             (guild_id, char_id),
         )
+        self._conn.commit()
+
+    # ------------------------------------------------------------------
+    # teams (M14): team_members capacity 4 (1 leader + 3 members)
+    # ------------------------------------------------------------------
+    def create_team(self, leader: int, goal_id: str, min_level: int,
+                    max_level: int, is_verify: int, recruit: int):
+        now = int(time.time())
+        try:
+            cur = self._conn.execute(
+                "INSERT INTO teams (leader, goal_id, min_level, max_level,"
+                " is_verify, recruit, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (leader, goal_id or "", min_level, max_level, is_verify,
+                 recruit or 0, now))
+            self._conn.execute(
+                "INSERT INTO team_members (team_id, char_id, member_type,"
+                " joined_at) VALUES (?, ?, 0, ?)",
+                (cur.lastrowid, leader, now))
+            self._conn.commit()
+        except sqlite3.IntegrityError:
+            return None
+        return self.get_team(cur.lastrowid)
+
+    def get_team(self, team_id: int):
+        return self._conn.execute(
+            "SELECT * FROM teams WHERE id = ?", (team_id,)
+        ).fetchone()
+
+    def get_team_by_member(self, char_id: int):
+        return self._conn.execute(
+            "SELECT t.* FROM teams t JOIN team_members m ON m.team_id = t.id"
+            " WHERE m.char_id = ?", (char_id,),
+        ).fetchone()
+
+    def delete_team(self, team_id: int) -> None:
+        self._conn.execute("DELETE FROM team_applies WHERE team_id = ?",
+                           (team_id,))
+        self._conn.execute("DELETE FROM team_members WHERE team_id = ?",
+                           (team_id,))
+        self._conn.execute("DELETE FROM teams WHERE id = ?", (team_id,))
+        self._conn.commit()
+
+    def set_team_goal(self, team_id: int, goal_id: str, min_level: int,
+                      max_level: int, is_verify: int, recruit: int) -> None:
+        self._conn.execute(
+            "UPDATE teams SET goal_id = ?, min_level = ?, max_level = ?,"
+            " is_verify = ?, recruit = ? WHERE id = ?",
+            (goal_id or "", min_level, max_level, is_verify, recruit or 0,
+             team_id))
+        self._conn.commit()
+
+    def list_team_members(self, team_id: int):
+        return self._conn.execute(
+            "SELECT m.*, c.name, c.level, c.profession, c.map_id,"
+            " c.gold, c.hp, c.max_hp"
+            " FROM team_members m JOIN characters c ON c.id = m.char_id"
+            " WHERE m.team_id = ? ORDER BY m.member_type, m.char_id",
+            (team_id,),
+        ).fetchall()
+
+    def team_member_count(self, team_id: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS c FROM team_members WHERE team_id = ?",
+            (team_id,),
+        ).fetchone()
+        return row["c"] if row else 0
+
+    def get_team_member(self, team_id: int, char_id: int):
+        return self._conn.execute(
+            "SELECT * FROM team_members WHERE team_id = ? AND char_id = ?",
+            (team_id, char_id),
+        ).fetchone()
+
+    def add_team_member(self, team_id: int, char_id: int,
+                        member_type: int = 1) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO team_members (team_id, char_id,"
+            " member_type, joined_at) VALUES (?, ?, ?, ?)",
+            (team_id, char_id, member_type, int(time.time())))
+        self._conn.commit()
+
+    def remove_team_member(self, team_id: int, char_id: int) -> None:
+        self._conn.execute(
+            "DELETE FROM team_members WHERE team_id = ? AND char_id = ?",
+            (team_id, char_id))
+        self._conn.commit()
+
+    def search_teams(self, goal_id: str, exclude: int):
+        """Open teams (recruit=1) whose goal matches and that are not full."""
+        return self._conn.execute(
+            "SELECT t.* FROM teams t"
+            " WHERE t.goal_id = ? AND t.recruit = 1 AND t.id != ?"
+            " AND (SELECT COUNT(*) FROM team_members m"
+            "      WHERE m.team_id = t.id) < 4"
+            " ORDER BY t.id", (goal_id or "", exclude),
+        ).fetchall()
+
+    def add_team_apply(self, team_id: int, char_id: int) -> None:
+        self._conn.execute(
+            "INSERT OR IGNORE INTO team_applies (team_id, char_id, apply_time)"
+            " VALUES (?, ?, ?)", (team_id, char_id, int(time.time())))
+        self._conn.commit()
+
+    def remove_team_apply(self, team_id: int, char_id: int) -> None:
+        self._conn.execute(
+            "DELETE FROM team_applies WHERE team_id = ? AND char_id = ?",
+            (team_id, char_id))
+        self._conn.commit()
+
+    def list_team_applies(self, team_id: int):
+        return self._conn.execute(
+            "SELECT a.*, c.name, c.level, c.profession, c.map_id,"
+            " c.gold, c.hp, c.max_hp"
+            " FROM team_applies a JOIN characters c ON c.id = a.char_id"
+            " WHERE a.team_id = ? ORDER BY a.apply_time", (team_id,),
+        ).fetchall()
+
+    def has_team_apply(self, team_id: int, char_id: int) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 AS x FROM team_applies WHERE team_id = ? AND char_id = ?",
+            (team_id, char_id)).fetchone()
+        return row is not None
+
+    def team_apply_count(self, team_id: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS c FROM team_applies WHERE team_id = ?",
+            (team_id,)).fetchone()
+        return row["c"] if row else 0
+
+    # copy-entry confirm sessions (M14): ask -> ack -> enter
+    def create_team_copy_session(self, team_id: int, goal_id: str,
+                                 goal_type: int) -> int:
+        now = int(time.time())
+        cur = self._conn.execute(
+            "INSERT INTO team_copy_sessions (team_id, goal_id, goal_type,"
+            " created_at) VALUES (?, ?, ?, ?)",
+            (team_id, goal_id, goal_type, now))
+        self._conn.commit()
+        return cur.lastrowid
+
+    def get_team_copy_session(self, session: int):
+        return self._conn.execute(
+            "SELECT * FROM team_copy_sessions WHERE session = ?",
+            (session,)).fetchone()
+
+    def record_team_copy_ack(self, session: int, char_id: int,
+                             state: int) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO team_copy_acks (session, char_id, state)"
+            " VALUES (?, ?, ?)", (session, char_id, state))
+        self._conn.commit()
+
+    def list_team_copy_acks(self, session: int):
+        return self._conn.execute(
+            "SELECT * FROM team_copy_acks WHERE session = ?", (session,)
+        ).fetchall()
+
+    def delete_team_copy_session(self, session: int) -> None:
+        self._conn.execute("DELETE FROM team_copy_acks WHERE session = ?",
+                           (session,))
+        self._conn.execute("DELETE FROM team_copy_sessions WHERE session = ?",
+                           (session,))
         self._conn.commit()
 
     def set_guild_job(self, guild_id: int, char_id: int, job: int) -> None:

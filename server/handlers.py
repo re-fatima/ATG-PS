@@ -24,6 +24,7 @@ from .handlers_pvp import PvpHandlersMixin
 from .handlers_wild import WildHandlersMixin
 from .handlers_guild_battle import GuildBattleHandlersMixin
 from .handlers_welfare import WelfareHandlersMixin
+from .handlers_team import TeamHandlersMixin
 
 log = logging.getLogger("atg.handlers")
 
@@ -40,7 +41,8 @@ VERIFY_NEW_ACCOUNT = 2
 
 
 class Handlers(PvpHandlersMixin, WildHandlersMixin,
-               GuildBattleHandlersMixin, WelfareHandlersMixin):
+               GuildBattleHandlersMixin, WelfareHandlersMixin,
+               TeamHandlersMixin):
     """Registry of tag -> async handler(session, msg)."""
 
     def __init__(self, server) -> None:
@@ -128,6 +130,22 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.GUILD_SKILL_LEVEL: self.h_guild_skill_level,
             P.REQ_GUILD_SKILL: self.h_req_guild_skill,
             P.GUILD_INVITE: self.h_guild_invite,
+            # teams / multi-copy (M14)
+            P.REQ_INVITE_TEAM: self.h_req_invite_team,
+            P.RET_INVITE_JOIN_TEAM: self.h_ret_invite_join_team,
+            P.REQ_JOIN_TEAM: self.h_req_join_team,
+            P.APPLY_JOIN_RESULT: self.h_apply_join_result,
+            P.UPDATE_TEAM_SETTING: self.h_update_team_setting,
+            P.TEAM_KICK: self.h_team_kick,
+            P.GET_TEAM_LIST: self.h_get_team_list,
+            P.LEAVE_TEAM: self.h_leave_team,
+            P.REQ_CHANGE_TEAM_GOAL: self.h_req_change_team_goal,
+            P.RANDOM_SELECT_TEAM: self.h_random_select_team,
+            P.ENTER_MULTI_COPY_SCENE_CONFIRM: self.h_enter_multi_copy_scene_confirm,
+            P.STOP_RANDOM_SELECT_TEAM: self.h_stop_random_select_team,
+            P.RET_ASK_CONFIRM_MULTI_COPY_SCENE: self.h_ret_ask_confirm_multi_copy_scene,
+            P.REQ_OTHER_TEAM: self.h_req_other_team,
+            P.URGE_TEAM_LEADER: self.h_urge_team_leader,
             P.REQ_GUILD_STAR: self.h_req_guild_star,
             P.UPDATE_GUILD_STAR: self.h_update_guild_star,
             P.SEARCH_GUILD: self.h_search_guild,
@@ -880,6 +898,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})  # errno 1: not found
             return
         s.picked_character = row
+        self.server.register_session(row["id"], s)
         self.server.db.set_current_character(row["account_id"], char_id)
         # v235 pick response is {0: 1} (captured from the working server: a
         # 16-byte success reply with field 0 = 1). An EMPTY body leaves the
