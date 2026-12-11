@@ -259,6 +259,10 @@ USE_SKILL_BUFF = 209        # client reports buffs applied by a skill
 CAR_CHASE_RESULT = 193      # car-chase minigame result {state, time, str}
 WATCH_VIDEO_INFO = 452      # rewarded-ad viewed; server credits a reward
 BUY_BIG_PACK = 272          # DailyBuyData pack purchase {receive_id? -> ID}
+SIGN_BAR_FIGHT = 282        # enroll in the bar-fight time activity (State 1)
+ENTER_BAR_FIGHT = 207       # start the bar-scene brawl (State 2)
+REQUEST_BAR_FIGHT = 206     # (registered, never sent by the client)
+BAR_FIGHT_NOTIFY = 659      # server push: bar fight started (shows a pop tip)
 
 # --- rank pvp (tianTi ladder) ----------------------------------------------
 REQUEST_RANDOM_RANK_PVP_OPPONENT = 133
@@ -612,6 +616,10 @@ TAG_NAMES = {
     CAR_CHASE_RESULT: "car_chase_result",
     WATCH_VIDEO_INFO: "watch_video_info",
     BUY_BIG_PACK: "buy_big_pack",
+    SIGN_BAR_FIGHT: "sign_bar_fight",
+    ENTER_BAR_FIGHT: "enter_bar_fight",
+    REQUEST_BAR_FIGHT: "request_bar_fight",
+    BAR_FIGHT_NOTIFY: "bar_fight_notify",
     NEXT_WAVE: "next_wave",
     COPY_SCENE_RESULT: "copy_scene_result",
     SYNC_COPYSCENES_INFO: "sync_copyscenes_info",
@@ -1035,6 +1043,9 @@ REQUEST_SPECS = {
     CAR_CHASE_RESULT: {0: "b", 1: "i", 2: "s"},  # state, param1(time), param2(text)
     WATCH_VIDEO_INFO: {0: "i"},                # state (0 = ad finished)
     BUY_BIG_PACK: {0: "s"},                    # pack ID (DailyBuyData row)
+    SIGN_BAR_FIGHT: {0: "s"},              # activity ID
+    ENTER_BAR_FIGHT: {0: "s"},             # activity ID
+    REQUEST_BAR_FIGHT: {},
     ENTER_NEW_MAP: {0: "s"},                    # map id
     CHANGE_SCENE_LINE: {0: "i"},
     REQUEST_LINE_STATE: {0: "s"},
@@ -1233,6 +1244,10 @@ RESPONSE_SPECS = {
     CAR_CHASE_RESULT: {0: "i"},
     WATCH_VIDEO_INFO: {0: "i"},
     BUY_BIG_PACK: {0: "i"},
+    SIGN_BAR_FIGHT: {0: "i"},
+    ENTER_BAR_FIGHT: {0: "i"},
+    REQUEST_BAR_FIGHT: {0: "i"},
+    BAR_FIGHT_NOTIFY: {0: "s"},          # server push: {id}
     ENTER_NEW_MAP: {0: "i"},
     CHANGE_SCENE_LINE: {0: "i"},
     ENTER_TELEPORT_POINT: {0: "i"},

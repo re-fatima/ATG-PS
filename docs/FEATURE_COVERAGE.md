@@ -115,12 +115,18 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | Big packs / daily buy | ✔ server | `buy_big_pack(272)` purchases a real `DailyBuyData` row for `Value` diamonds, once per calendar day; cash/ingot rows map to currency |
 | Skill-buff report | ✔ server | `use_skill_buff(209)` accepts + records `{serverId, effinfoId}` buffs (buffs are client-rendered; no relay tag exists) |
 
+## Time activities (M19)
+
+| System | Status | Notes |
+|--------|--------|-------|
+| Bar fight | ✔ server | `activity_info` gains the TimerActivityData "Battle Event" row (type 4); `sign_bar_fight(282)` enrolls (state 1→2, persisted per day), `enter_bar_fight(207)` starts the bar brawl reusing the survive wave machinery (NPC_CREATE + COUNT_DOWN); no bar_fight_finish tag exists — the run ends via leave_copy_scene |
+
 ## Explicitly unsupported registry
 
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
-client tags **409**, server handlers **208**, RPC tags **19**, RPC handlers
-**18/19**, unhandled request tags (<500) **17**.)
+client tags **409**, server handlers **210**, RPC tags **19**, RPC handlers
+**18/19**, unhandled request tags (<500) **15**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
   (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
@@ -128,13 +134,14 @@ client tags **409**, server handlers **208**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **17 client→server requests (`<500`) with no handler** — mostly
+- **15 client→server requests (`<500`) with no handler** — mostly
   client-only UI effects (`use_dance_sound_box`, …) whose server side is
   nonexistent or purely broadcast. They are logged, never guessed.
-  (`copy_swipe_out`, `use_skill_buff`, `car_chase_result`, `watch_video_info`
-  and `buy_big_pack` moved OUT of this list in M18: the swipe/wipe, buff
-  report, car-chase record, rewarded-ad and daily-big-pack purchases are now
-  served by real handlers.)
+  (`copy_swipe_out`, `use_skill_buff`, `car_chase_result`, `watch_video_info`,
+  `buy_big_pack`, `sign_bar_fight` and `enter_bar_fight` moved OUT of this
+  list in M18/M19: the swipe/wipe, buff report, car-chase record, rewarded-ad,
+  daily-big-pack purchases and the bar-fight sign/enter are now served by
+  real handlers.)
   (`local_character_attack`, `gather_other_player` and the mission-dialog
   tags `update_misison_parm`/`update_misison_complete` moved OUT of this
   list: the in-world PvP handler applies damage, the revenge warp handler

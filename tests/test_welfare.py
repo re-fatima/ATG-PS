@@ -152,10 +152,11 @@ async def test_activity_info_panel(server):
         assert frame is not None
         by_id = {a[0]: a for a in _activity(frame)}
 
-        # exactly the four dev-server rows, in ID order
-        assert list(by_id) == ["30001", "30002", "1101", "101"]
+        # the five dev-server rows, in ID order (bar fight = type 4 last)
+        assert list(by_id) == ["30001", "30002", "1101", "101", "1"]
         assert by_id["30001"][2] == 1 and by_id["30002"][2] == 2
         assert by_id["1101"][2] == 7 and by_id["101"][2] == 3
+        assert by_id["1"][2] == 4
 
         # shared push-time snapshot; dance always open (state 1, parm 0)
         now = by_id["30001"][7]
@@ -163,11 +164,64 @@ async def test_activity_info_panel(server):
         assert by_id["101"][3] == 1 and by_id["101"][4] == 0
 
         # timed rows: state agrees with now vs the open window
-        for aid in ("30001", "30002", "1101"):
+        for aid in ("30001", "30002", "1101", "1"):
             state, parm = by_id[aid][3], by_id[aid][4]
             assert parm > now, aid            # open window is in the future
             assert state == 0, aid
+        assert by_id["1"][6] == 0, "not signed before the window opens"
     finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_sign_and_enter_bar_fight(server):
+    """sign_bar_fight(282) -> activity state 1->2 -> enter_bar_fight(207).
+
+    Pins the open window open so the flow is deterministic; the client only
+    sends 282 while State==1 and 207 while State==2, so the server gates on
+    exactly those transitions (and persists the enrollment across pushes).
+    """
+    import server.handlers_welfare as welfare
+    orig_next_open = welfare.WelfareHandlersMixin._activity_next_open
+    welfare.WelfareHandlersMixin._activity_next_open = (
+        lambda self, hhmm: 0)            # force the window open
+
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        await create_character(c, "BarFight")
+
+        # State 1 = sign-up open, sign 0
+        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        bf = {a[0]: a for a in _activity(frame)}["1"]
+        assert bf[3] == 1 and bf[6] == 0
+
+        # entering before signing is rejected (State is still 1)
+        resp = await c.rpc(P.ENTER_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 2
+
+        resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 0
+
+        resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 2, "already signed"
+
+        # State 2 = fight open, sign 1
+        await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        frame = await c.next_push(P.RET_REQUEST_ACTIVITY_INFO)
+        bf = {a[0]: a for a in _activity(frame)}["1"]
+        assert bf[3] == 2 and bf[6] == 1
+
+        resp = await c.rpc(P.ENTER_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 0
+        npc = await c.next_push(P.NPC_CREATE)
+        assert npc is not None, "bar-fight wave spawned"
+        cd = await c.next_push(P.COUNT_DOWN)
+        assert cd is not None
+    finally:
+        welfare.WelfareHandlersMixin._activity_next_open = orig_next_open
         await c.close()
 
 

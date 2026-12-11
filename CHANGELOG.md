@@ -6,6 +6,29 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Bar-fight time activity (M19)
+
+Wired the bar-fight time activity end-to-end from the decompiled
+`DailyActivityUIRootLogic` flow + `TimerActivityData` row 1:
+
+- `activity_info` (type 4, ID "1") is now pushed with `ret_request_activity_info`
+  in addition to the four existing dev rows. Its per-player State renders
+  0 (countdown) → 1 (sign-up open) → 2 (fight open / signed today).
+- `sign_bar_fight` (282): persists the daily enrollment
+  (`progress` key `bf_sign_1` = day); the client's local flag and the next
+  619 push agree.
+- `enter_bar_fight` (207): starts the bar brawl via the survive wave
+  machinery — `NPC_CREATE` + `COUNT_DOWN`; kills ride
+  `single_copy_scene_npc_die`; the run ends client-side via
+  `leave_copy_scene` (no `bar_fight_finish` tag exists).
+- `request_bar_fight` (206) registered (never sent) and `bar_fight_notify`
+  (659) added as a server-push spec the server never emits.
+
+Coverage after: handlers **210**, request specs **173**, response specs **163**,
+unhandled client→server (<500) **15**; `check_protocol_specs.py` 0 issues;
+test suite **193 passed, 9 skipped**. New test: `test_sign_and_enter_bar_fight`
+(tests/test_welfare.py); `test_activity_info_panel` now expects 5 activity rows.
+
 ## 2026-12-10 — Welfare/minigame handlers (M18)
 
 Wired five more unhandled client→server tags (22 → 17) with real handlers,

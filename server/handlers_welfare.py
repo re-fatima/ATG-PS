@@ -321,7 +321,21 @@ class WelfareHandlersMixin:
         ("30002", 2, (20, 30)),
         ("1101",  7, (11, 30)),
         ("101",   3, None),       # city dance: permanently open
+        ("1",    4, (20, 30)),    # bar fight: TimerActivityData "Battle Event"
     )
+
+    def _bar_fight_state(self, char_id: int, aid: str) -> int:
+        """0 = closed (countdown), 1 = sign-up open, 2 = fight open (signed)."""
+        row = next((r for r in self.ACTIVITY_ROWS
+                    if r[2] is not None and r[0] == aid), None)
+        if row is None or row[1] != 4:
+            return 0
+        if int(time.time()) < self._activity_next_open(row[2]):
+            return 0
+        if self.server.db.get_progress(char_id, "bf_sign_%s" % aid) != \
+                economy.day_key():
+            return 1
+        return 2
 
     def _activity_next_open(self, hhmm):
         """Unix timestamp of today's opening at HH:MM UTC (tomorrow if past)."""
@@ -343,10 +357,63 @@ class WelfareHandlersMixin:
                 parm = self._activity_next_open(hhmm)
                 state = 1 if now >= parm else 0
                 nxt = parm if atype in (1, 2) else (1 if atype == 7 else 0)
+            sign = 0
+            if atype == 4 and state:
+                # bar fight: signed today -> fight open (2), else sign-up (1)
+                state = self._bar_fight_state(char_id, aid)
+                sign = 1 if state == 2 else 0
             blobs.append(P._enc.encode_object({
                 0: aid, 1: 0, 2: atype, 3: state, 4: parm, 5: "",
-                6: 0, 7: now, 8: nxt}))
+                6: sign, 7: now, 8: nxt}))
         return blobs
+
+    async def h_sign_bar_fight(self, s: Session, msg) -> None:
+        """sign_bar_fight {ID} — enroll in the bar-fight time activity.
+
+        The DailyActivityUIRootLogic button only sends while State==1 and it
+        flips its local sign flag immediately; the server persists the
+        enrollment so ret_request_activity_info shows State=2 (fight open).
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        aid = str(msg.body.get(0) or "")
+        if self._bar_fight_state(row["id"], aid) != 1:
+            s.respond(msg, {0: 2})          # closed or already signed
+            return
+        self.server.db.set_progress(row["id"], "bf_sign_%s" % aid,
+                                    economy.day_key())
+        s.respond(msg, {0: 0})
+        log.info("char %s signed for bar fight %s", row["name"], aid)
+
+    async def h_enter_bar_fight(self, s: Session, msg) -> None:
+        """enter_bar_fight {ID} — start the bar-scene brawl.
+
+        Mirrors enter_survive_batttle: ack {0:0}, spawn the escalating NPC
+        wave and the countdown. Kills ride single_copy_scene_npc_die; the run
+        ends client-side via leave_copy_scene (no bar_fight_finish tag).
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        aid = str(msg.body.get(0) or "")
+        if self._bar_fight_state(row["id"], aid) != 2:
+            s.respond(msg, {0: 2})          # fight not open (not signed)
+            return
+        s.copy_scene = {
+            "copy_id": -2,                  # -2 marks a bar-fight run
+            "survive_wave": 0,
+            "wave": 0,
+            "waves": [[1, 1, 1]],
+            "reward": economy.BAR_FIGHT["reward"],
+            "npc_ids": [],
+        }
+        s.respond(msg, {0: 0})
+        await self._push_copy_wave(s)
+        s.push(P.COUNT_DOWN, {0: economy.BAR_FIGHT["countdown"]})
+        log.info("char %s entered bar fight %s", row["name"], aid)
 
     async def h_request_activity_info(self, s: Session, msg) -> None:
         row = self._require_char(s)

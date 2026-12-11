@@ -494,3 +494,15 @@ SURVIVE = {
     "countdown": 90,
     "reward": {"gold": 300, "exp": 100},   # multiplied by the wave reached
 }
+
+# --- bar fight (time-activity type 4) -----------------------------------------
+# client flow: sign_bar_fight(282) while State==1 enrolls, then
+# enter_bar_fight(207) while State==2 starts the bar-scene brawl. The fight
+# reuses the survive wave machinery (kills via single_copy_scene_npc_die);
+# no bar_fight_finish tag exists in the protocol — the run ends client-side
+# with leave_copy_scene. TimerActivityData row 1 ("Battle Event", EventType 1)
+# is the scheduling source.
+BAR_FIGHT = {
+    "countdown": 90,
+    "reward": {"gold": 500, "exp": 150},
+}

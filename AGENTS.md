@@ -3,6 +3,27 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, M19 time-activity bar fight)
+
+- **Bar-fight time activity wired end-to-end.** `activity_info` (type 4)
+  now includes the `TimerActivityData` row "1" ("Battle Event", EventType 1).
+  The window maps to the 20:30 UTC slot; per player the row renders
+  State 0 (countdown) → 1 (sign-up open) → 2 (fight open). `sign_bar_fight
+  (282)` enrolls (persisted via `progress` key `bf_sign_1` = day, daily),
+  `enter_bar_fight (207)` starts the bar brawl reusing the survive wave
+  machinery (`NPC_CREATE` + `COUNT_DOWN`, kills via
+  `single_copy_scene_npc_die`, run ends client-side via `leave_copy_scene` —
+  there is NO `bar_fight_finish` tag in the protocol). The client sends
+  enter only while State==2; the server gates the same way. `request_bar_fight
+  (206)` is registered-but-never-sent and `bar_fight_notify (659)` is a
+  server push (pop tip) the server never emits.
+- New specs in `protocol.py` (206/207/282/659), dispatch + handlers in
+  `handlers_welfare.py` (`h_sign_bar_fight`, `h_enter_bar_fight`),
+  `economy.BAR_FIGHT` config. Tests: `test_sign_and_enter_bar_fight`
+  (deterministic window via monkeypatch), `test_activity_info_panel` now
+  expects 5 rows. Coverage: handlers **210**, req specs **173**, resp specs
+  **163**, unhandled (<500) **15**. Full suite **193 passed, 9 skipped**.
+
 ## Latest changes (2026-12-10, M18 welfare/minigame handlers)
 
 - **Wired 5 more unhandled client->server tags (22 -> 17).**
