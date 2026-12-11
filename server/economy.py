@@ -396,6 +396,99 @@ COPY_SCENES = {
     },
 }
 
+# --- daily challenge copies (real CopySceneData) ----------------------------
+# The client's NewDailyCopyUIRootLogic renders the daily-copy panel from
+# sync_copyscenes_info and looks each copy up in CopySceneData (row names,
+# SubType tabs: 7 car / 11 gold / 12 exp / 16 equip / 20 scuffle); the loot
+# preview comes from ShowRewardId. Rows whose ShowRewardId is a numeric
+# ShowRewardData id resolve to the REAL item list; `_`-prefixed ids compose
+# rewards through the AdaptData/DorpKeyDic level key and don't survive in the
+# bundle, so those fall back to the per-type XP/gold defaults below.
+
+def _show_reward(reward_id):
+    """Resolve a numeric ShowRewardData id to {items, gold, diamond}."""
+    rid = str(reward_id)
+    for r in (GD.game_tables().get("ShowRewardData") or []):
+        if str(r.get("ID")) != rid or not rid.isdigit():
+            continue
+        items = {}
+        for slot in range(1, 9):
+            iid = r.get("Item%d" % slot)
+            qty = r.get("ItemCount%d" % slot)
+            if iid:
+                try:
+                    items[int(iid)] = int(qty or 1)
+                except (TypeError, ValueError):
+                    pass
+        gold = items.pop(CURRENCY_CASH, 0) or 0
+        diamond = items.pop(CURRENCY_DIAMOND, 0) or 0
+        return {"items": items, "gold": gold, "diamond": diamond}
+    return None
+
+
+def _copy_default_reward(sub_type):
+    """Type-1 daily copy fallback payout keyed by the panel tab."""
+    base = {"gold": 1500, "diamond": 1, "items": {1: 2}, "exp": 120}
+    by_sub = {
+        7: {"gold": 1500, "exp": 120},        # car copies
+        11: {"gold": 3000, "exp": 100},       # gold copies
+        12: {"gold": 500, "exp": 400},        # exp copies
+        16: {"gold": 1000, "items": {3001: 1}, "exp": 200},  # equip copies
+        20: {"gold": 2500, "diamond": 1, "exp": 300},        # scuffle
+    }
+    return by_sub.get(int(sub_type) if sub_type else 0, base)
+
+
+def _build_copy_scene_table():
+    table = {}
+    for r in (GD.game_tables().get("CopySceneData") or []):
+        cid = str(r.get("ID") or "")
+        if not cid.isdigit():
+            continue
+        cid = int(cid)
+        reward_id = r.get("ShowRewardId") or ""
+        reward = (_show_reward(reward_id)
+                  if reward_id.isdigit() else None)
+        if reward is None:
+            reward = _copy_default_reward(r.get("SubType"))
+        wave_count = max(2, int(r.get("Parm1") or 2))
+        table[cid] = {
+            "name": GD.localize(r.get("Name") or ""),
+            "map_id": str(r.get("MapId") or cid),
+            "sub_type": int(r.get("SubType") or 0),
+            "min_level": int(r.get("MinLevel") or 0),
+            "max_level": int(r.get("MaxLevel") or 80),
+            "max_players": int(r.get("MaxPlayNum") or 3),
+            "can_wipe": bool(r.get("CanWipeOut")),
+            "countdown": max(30, int(r.get("WaitTime") or 5) * 60),
+            "waves": [[1, 1], [1, 1, 2]] +
+                     [[1] * 3] * (wave_count - 2),
+            "reward": reward,
+        }
+    return table
+
+# Real CopySceneData rows back the panel when the bundle table parses; the
+# two legacy dev rows (1, 2) stay in as test fixtures so the legacy flows
+# keep working alongside the real copy set.
+COPY_SCENE_TABLE = _build_copy_scene_table()
+if COPY_SCENE_TABLE:
+    COPY_SCENES.update(COPY_SCENE_TABLE)
+
+
+def copy_reward(copy_id) -> dict | None:
+    """Real reward for a daily copy, or None when the row lacks a numeric
+    ShowRewardId (composed `_`-key rewards ride the table fallback)."""
+    cdef = COPY_SCENES.get(copy_id)
+    if not cdef:
+        return None
+    rid = None
+    for r in (GD.game_tables().get("CopySceneData") or []):
+        if str(r.get("ID")) == str(copy_id):
+            rid = r.get("ShowRewardId") or ""
+            break
+    return _show_reward(rid) if rid and rid.isdigit() else None
+
+
 # --- tower (climb endless npc floors) ----------------------------------------
 # client flow: request_tower_copy_info -> enter_tower_copy_info ->
 # fight (single_copy_scene_npc_die) -> grant_tower_reward per floor block
@@ -466,6 +559,67 @@ try:
                     (GD.game_tables().get("DailyBuyData") or [])]
 except Exception:
     BIG_PACK_IDS = []
+
+# --- welfare / mystery / big-sale packs (BigPackageData) ----------------------
+# `request_big_pack` (260) / `request_special_big_pack` (274) -> the server
+# pushes `special_big_pack` objects keyed by ID; each panel filters by SellType
+# (0 = BigPackRoot, 1 = MysteryShop, 2 = ShopBigSale) and state == 0. Buy goes
+# through `buy_big_pack` (272) with PriceType/PriceCost currency, granting the
+# profession-specific reward set (XD/QJ/NQ columns) plus ItemID5.
+_PACK_PREFIX = {0: "XD", 1: "QJ", 2: "NQ"}
+
+
+def big_package(pack_id) -> dict | None:
+    """BigPackageData row transform: id, sell_type, price, items per prof."""
+    rows = GD.game_tables().get("BigPackageData") or []
+    for r in rows:
+        if str(r.get("ID")) != str(pack_id):
+            continue
+        return _big_package_row(r)
+    return None
+
+
+def _big_package_row(r: dict) -> dict:
+    return {
+        "id": str(r.get("ID")),
+        "sell_type": int(r.get("SellType") or 0),
+        "price_type": int(r.get("PriceType") or 0),
+        "price": int(r.get("PriceCost") or 0),
+        "min_level": int(r.get("LevelMin") or 0),
+        "max_level": int(r.get("LevelMax") or 0) or 9999,
+        "recharge_min": int(r.get("RechargeMin") or 0),
+        "rows": r,
+        "items": {
+            prof: [(int(r.get(prefix + "ItemID%d" % i)),
+                    int(r.get(prefix + "ItemCount%d" % i) or 0))
+                   for i in range(1, 5)
+                   if r.get(prefix + "ItemID%d" % i)]
+            for prof, prefix in _PACK_PREFIX.items()
+        },
+    }
+
+
+def big_package_items(pack: dict, profession: int) -> list:
+    """Reward list a player sees for their profession (XD/QJ/NQ) + ItemID5."""
+    prefix = _PACK_PREFIX.get(profession, "XD")
+    rows = pack["rows"]
+    items = []
+    for i in range(1, 5):
+        iid = rows.get(prefix + "ItemID%d" % i)
+        if iid:
+            items.append((int(iid), int(rows.get(prefix + "ItemCount%d" % i) or 0)))
+    if rows.get("ItemID5"):
+        items.append((int(rows["ItemID5"]),
+                      int(rows.get("ItemCount5") or 0)))
+    return items
+
+
+def big_package_eligible(pack: dict, level: int) -> bool:
+    """Server-side availability: level gate and no recharge prerequisite
+    (the sandbox has no billing, so recharge-gated packs are withheld)."""
+    return (pack["sell_type"] == 0
+            or not pack.get("recharge_min")
+            and pack["min_level"] <= level <= pack["max_level"])
 
 # --- slot machine ------------------------------------------------------------
 # three reels of 0..5; three of a kind pays 10x, a pair pays 2x

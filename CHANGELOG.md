@@ -6,6 +6,37 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Big-pack shop flow (big sale / mystery shop)
+
+Wired the big-pack shop end-to-end from the decompiled `BigPackPageLogic.cs`
+/ `ShopBigSaleRootLogic.cs` / `MysteryShopRootLogic.cs` + `BigPackageData`
+(39 rows):
+
+- `request_big_pack` (260) and `request_special_big_pack` (274) now fire the
+  `ret_request_big_pack` (648) / `ret_special_big_pack` (656) pushes. The
+  client opens a 10 s wait box (tags 260/274) BEFORE sending and only closes
+  it from those pushes, so the handlers answer with the pushes, no reply
+  frame. Each push carries one `special_big_pack` blob per eligible
+  `BigPackageData` row (`{ID,state,remain_times,end_time}`); the panels
+  filter by their own SellType and `state != 0` (see `WelfareData.SetBigPack`
+  / `BigPackRootLogic.Reset`).
+- `buy_big_pack` (272) now purchases the real `BigPackageData` pack: deducts
+  `PriceType`/`PriceCost` currency (1 = gold bars, 2 = diamond; never the
+  IAP-only SellType 0 rows, which have no currency price and ride billing
+  instead), marks the pack bought (progress `bigpack_bought_<id>`), grants the
+  profession-specific XD/QJ/NQ item set + ItemID5 via
+  `SHOW_REWARD_ITEMS_TIPS` + `SYNC_BACKPACK_ITEM`, then re-pushes 648/656 so
+  the panel greys out the sold pack. Repeated buys return errno 3.
+- `economy.big_package`/`big_package_items`/`big_package_eligible` replicate
+  the table transform (SellType, PriceType/PriceCost, LevelMin/Max, the XD/QJ/NQ
+  reward columns); recharge-gated packs are withheld (no billing in the sandbox).
+
+Coverage: handlers **212**, request specs **178**, response specs **164**,
+`check_protocol_specs.py` 0 issues. New/updated tests:
+`test_buy_big_pack` (now purchases a real `BigPackageData` row once per
+player), `test_request_big_pack_pushes` (tests/test_pvp_dungeons.py).
+Full suite **195 passed, 9 skipped**.
+
 ## 2026-12-10 — Bar-fight time activity (M19)
 
 Wired the bar-fight time activity end-to-end from the decompiled

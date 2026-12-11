@@ -245,6 +245,8 @@ UPDATE_COPYSCENE_INFO = 561
 NOTICE_COPY_SCENE_INFO = 683
 NOTIFY_COPY_START_INFO = 629
 COUNT_DOWN = 553
+RET_REQUEST_BIG_PACK = 648      # push: welfare big-pack list (special_big_packs)
+RET_SPECIAL_BIG_PACK = 656      # push: mystery-shop / big-sale packs
 HIT_ACTION = 514
 CHANGE_SCENE_LINE = 155
 REQUEST_LINE_STATE = 219
@@ -258,7 +260,9 @@ COPY_SWIPE_OUT = 232        # daily-copy swipe-out (wipe a cleared copy)
 USE_SKILL_BUFF = 209        # client reports buffs applied by a skill
 CAR_CHASE_RESULT = 193      # car-chase minigame result {state, time, str}
 WATCH_VIDEO_INFO = 452      # rewarded-ad viewed; server credits a reward
-BUY_BIG_PACK = 272          # DailyBuyData pack purchase {receive_id? -> ID}
+BUY_BIG_PACK = 272          # BigPackageData/DailyBuyData pack purchase {ID}
+REQUEST_BIG_PACK = 260      # ask for the welfare big-pack list (-> 648 push)
+REQUEST_SPECIAL_BIG_PACK = 274  # mystery-shop / big-sale packs (-> 656 push)
 SIGN_BAR_FIGHT = 282        # enroll in the bar-fight time activity (State 1)
 ENTER_BAR_FIGHT = 207       # start the bar-scene brawl (State 2)
 REQUEST_BAR_FIGHT = 206     # (registered, never sent by the client)
@@ -616,6 +620,10 @@ TAG_NAMES = {
     CAR_CHASE_RESULT: "car_chase_result",
     WATCH_VIDEO_INFO: "watch_video_info",
     BUY_BIG_PACK: "buy_big_pack",
+    REQUEST_BIG_PACK: "request_big_pack",
+    REQUEST_SPECIAL_BIG_PACK: "request_special_big_pack",
+    RET_REQUEST_BIG_PACK: "ret_request_big_pack",
+    RET_SPECIAL_BIG_PACK: "ret_special_big_pack",
     SIGN_BAR_FIGHT: "sign_bar_fight",
     ENTER_BAR_FIGHT: "enter_bar_fight",
     REQUEST_BAR_FIGHT: "request_bar_fight",
@@ -1039,10 +1047,18 @@ REQUEST_SPECS = {
     SINGLE_COPY_SCENE_NPC_DIE: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i"},
     ASK_COPYSCENES_INFO: {},
     COPY_SWIPE_OUT: {0: "s", 1: "b"},          # copyInfoId(string), reaminItem
+    # server-initiated single-copy refresh; the client decodes the push with
+    # this request class (field 0 = copyscene_info object, no response tag)
+    UPDATE_COPYSCENE_INFO: {0: "o"},
     USE_SKILL_BUFF: {0: "oa"},                 # List<buff> {id, effinfoId}
     CAR_CHASE_RESULT: {0: "b", 1: "i", 2: "s"},  # state, param1(time), param2(text)
     WATCH_VIDEO_INFO: {0: "i"},                # state (0 = ad finished)
-    BUY_BIG_PACK: {0: "s"},                    # pack ID (DailyBuyData row)
+    BUY_BIG_PACK: {0: "s"},                    # pack ID (BigPackageData/DailyBuyData)
+    REQUEST_BIG_PACK: {},                    # no fields; server pushes the pack list
+    REQUEST_SPECIAL_BIG_PACK: {},            # no fields; server pushes the pack list
+    # server-initiated pushes (decoded client-side with these request classes)
+    RET_REQUEST_BIG_PACK: {0: "s", 1: "i", 2: "i", 3: "oa"},   # ID,state,end_time,map<string,special_big_pack>
+    RET_SPECIAL_BIG_PACK: {0: "oa"},         # map<string, special_big_pack>
     SIGN_BAR_FIGHT: {0: "s"},              # activity ID
     ENTER_BAR_FIGHT: {0: "s"},             # activity ID
     REQUEST_BAR_FIGHT: {},
@@ -1211,7 +1227,6 @@ RESPONSE_SPECS = {
     RET_BUY_CAR_SHOP: {0: "i"},
     ENTER_COPY_SCENE: {0: "i"},
     COPY_SCENE_RESULT: {0: "i", 1: "i", 2: "i"},
-    UPDATE_COPYSCENE_INFO: {0: "i", 1: "i"},
     NEXT_WAVE: {0: "i"},
     COUNT_DOWN: {0: "i"},
     # ret_request_random_rank_pvp_opponent (542): {opponentNum(0),
@@ -1244,6 +1259,8 @@ RESPONSE_SPECS = {
     CAR_CHASE_RESULT: {0: "i"},
     WATCH_VIDEO_INFO: {0: "i"},
     BUY_BIG_PACK: {0: "i"},
+    RET_REQUEST_BIG_PACK: {0: "s", 1: "i", 2: "i", 3: "oa"},
+    RET_SPECIAL_BIG_PACK: {0: "oa"},
     SIGN_BAR_FIGHT: {0: "i"},
     ENTER_BAR_FIGHT: {0: "i"},
     REQUEST_BAR_FIGHT: {0: "i"},

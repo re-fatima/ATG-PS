@@ -56,6 +56,21 @@ class PvpHandlersMixin:
         if cdef is None:
             s.respond(msg, {0: 2})   # unknown copy scene
             return
+        lvl = self.server.db.get_level(row["id"])
+        if (cdef.get("min_level") or 0) and lvl < cdef["min_level"]:
+            s.respond(msg, {0: 3})   # below the copy's level gate
+            return
+        if cdef.get("max_level") and lvl > cdef["max_level"]:
+            s.respond(msg, {0: 3})   # above the copy's level gate
+            return
+        db = self.server.db
+        char_id = row["id"]
+        # entering consumes one of today's MaxPlayNum attempts (the client
+        # decrements its local CurNum after the ack; keep the server copy too)
+        day = economy.day_key()
+        used_key = "copy_used_%d_%s" % (copy_id, day)
+        used = db.get_progress(char_id, used_key)
+        db.set_progress(char_id, used_key, used + 1)
         s.copy_scene = {
             "copy_id": copy_id,
             "wave": 0,
@@ -126,6 +141,12 @@ class PvpHandlersMixin:
                                     "copy_best_%d" % state["copy_id"],
                                     len(state["waves"]))
                 await self._grant_copy_reward(s, state["reward"])
+                # live single-copy refresh (update_copyscene_info) so the
+                # panel's BestGrade/CurNum re-render without a full re-ask
+                cdef = economy.COPY_SCENES.get(state["copy_id"])
+                if cdef is not None:
+                    s.push(P.UPDATE_COPYSCENE_INFO, {0: self._copyscenes_info_blob(
+                        s, char_id, state["copy_id"], cdef)})
                 s.copy_scene = None
 
     async def h_leave_copy_scene(self, s: Session, msg) -> None:
@@ -146,16 +167,40 @@ class PvpHandlersMixin:
             await self._copyscenes_info_blobs(s, row["id"]))})
 
     async def _copyscenes_info_blobs(self, s: Session, char_id: int):
-        db = self.server.db
         blobs = []
         for copy_id, cdef in economy.COPY_SCENES.items():
-            best = db.get_progress(char_id, "copy_best_%d" % copy_id)
-            blobs.append(sproto.encode_object({
-                0: copy_id,
-                1: best,
-                2: 1 if best >= len(cdef["waves"]) else 0,
-            }))
+            blobs.append(self._copyscenes_info_blob(s, char_id,
+                                                    copy_id, cdef))
         return blobs
+
+    def _copyscenes_info_blob(self, s: Session, char_id: int,
+                              copy_id, cdef) -> bytes:
+        """One `copyscene_info` object per CopySceneData row.
+
+        Wire fields (analysis/SprotoType/copyscene_info.cs):
+        0 ID string, 1 CurNum (remaining daily attempts), 2 BestGrade (stars),
+        3 Type (1 = daily), 4 str, 5 enable, 6 state. The daily panel
+        (CopyInfoData.SyncCopyInfo) only maps entries with enable=1 and the
+        wipe button needs BestGrade >= 3, so a clear marks 3 stars and the
+        level gate hides copies the player can't enter yet.
+        """
+        db = self.server.db
+        best = db.get_progress(char_id, "copy_best_%d" % copy_id)
+        used = db.get_progress(char_id, "copy_used_%d_%s"
+                               % (copy_id, economy.day_key()))
+        remain = max(0, (cdef.get("max_players") or 3) - used)
+        cleared = best >= len(cdef["waves"])
+        lvl = db.get_level(char_id)
+        in_level = ((not cdef.get("min_level") or lvl >= cdef["min_level"])
+                    and (not cdef.get("max_level") or lvl <= cdef["max_level"]))
+        return sproto.encode_object({
+            0: str(copy_id),
+            1: remain,
+            2: 3 if cleared else 0,
+            3: 1,
+            5: 1 if in_level else 0,
+            6: 1 if cleared else 0,
+        })
 
     async def h_copy_swipe_out(self, s: Session, msg) -> None:
         """copy_swipe_out {copyInfoId(str), reaminItem}.
@@ -183,6 +228,11 @@ class PvpHandlersMixin:
             s.respond(msg, {0: 3})   # not cleared yet — cannot wipe
             return
         s.respond(msg, {0: 0})
+        # a wipe consumes one of today's attempts just like a manual clear
+        day = economy.day_key()
+        used_key = "copy_used_%d_%s" % (copy_id, day)
+        used = db.get_progress(char_id, used_key)
+        db.set_progress(char_id, used_key, used + 1)
         # wipe = instant re-clear at the same reward as a manual clear
         await self._grant_copy_reward(s, cdef["reward"])
         s.push(P.SYNC_COPYSCENES_INFO, {0: sproto.encode_object_array(
@@ -262,14 +312,68 @@ class PvpHandlersMixin:
         log.info("char %s watched ad #%d (+%d diamond)", row["name"],
                  n + 1, diamond)
 
-    async def h_buy_big_pack(self, s: Session, msg) -> None:
-        """buy_big_pack {ID(str)} — purchase a DailyBuyData pack.
+    def _special_big_pack_blobs(self, s: Session,
+                                char_id: int) -> list[bytes]:
+        """BigPackageData rows -> special_big_pack blobs for the pushes.
 
-        The big-sale / mystery-shop page (BigPackPageLogic.OnClickBuyBtn)
-        opens a 10 s wait box on tag 272 then sends the pack ID. There is no
-        response class, so the payout rides SHOW_REWARD_ITEMS_TIPS +
-        SYNC_BACKPACK_ITEM pushes; each pack is buyable once per calendar day
-        (name "DailyBuyData") and costs `Value` diamonds.
+        Each blob carries the player's per-pack buy state (0 = available;
+        1 = bought). The client trusts this state AND filters the list by its
+        own SellType, so we ship every eligible row for every panel.
+        """
+        db = self.server.db
+        level = db.get_character(char_id)["level"] or 1
+        blobs = []
+        for r in (economy.GD.game_tables().get("BigPackageData") or []):
+            pack = economy._big_package_row(r)
+            if not economy.big_package_eligible(pack, level):
+                continue
+            state = 1 if db.get_progress(
+                char_id, "bigpack_bought_%s" % pack["id"]) else 0
+            blobs.append(sproto.encode_object(
+                {0: pack["id"], 1: state, 2: 0, 3: 0}))
+        return blobs
+
+    async def _push_big_packs(self, s: Session, char_id: int) -> None:
+        """Refire the big-pack pushes so the shop panels re-render."""
+        blobs = self._special_big_pack_blobs(s, char_id)
+        body = sproto.encode_object_array(blobs)
+        s.push_raw(P.RET_REQUEST_BIG_PACK,
+                   sproto.encode_object({3: body}))
+        s.push_raw(P.RET_SPECIAL_BIG_PACK,
+                   sproto.encode_object({0: body}))
+
+    async def h_request_big_pack(self, s: Session, msg) -> None:
+        """request_big_pack — welfare big-pack list (welfareData.SetBigPack).
+
+        The client opens a 10 s wait box (tag 260) before sending; it is only
+        closed by the ret_request_big_pack push, so there is no reply.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        await self._push_big_packs(s, row["id"])
+
+    async def h_request_special_big_pack(self, s: Session, msg) -> None:
+        """request_special_big_pack — mystery-shop / big-sale pack list.
+
+        Same wait-box pattern as request_big_pack: answer via the
+        ret_special_big_pack push (tag 274 -> 656), no reply frame.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        await self._push_big_packs(s, row["id"])
+
+    async def h_buy_big_pack(self, s: Session, msg) -> None:
+        """buy_big_pack {ID(str)} — purchase a BigPackageData pack.
+
+        The client (BigPackPageLogic / MysteryShopPageLogic /
+        ShopBigSaleRootLogic OnClickBuyBtn) opens a 10 s wait box (tag 272)
+        then sends the pack ID; there is no response class, so the payout
+        rides SHOW_REWARD_ITEMS_TIPS + SYNC_BACKPACK_ITEM pushes and the page
+        refreshes via the ret_request_big_pack / ret_special_big_pack pushes.
+        Packs cost PriceType/PriceCost (1=gold bars, 2=diamond) and grant the
+        profession-specific item set (XD/QJ/NQ) plus ItemID5.
         """
         row = self._require_char(s)
         if row is None:
@@ -281,33 +385,50 @@ class PvpHandlersMixin:
         if raw is None:
             s.respond(msg, {0: 2})
             return
-        pack = economy.big_pack(self._int(raw))
-        if pack is None:
+        gpack = economy.big_package(self._int(raw))
+        if gpack is None:
             s.respond(msg, {0: 2})       # unknown pack
             return
-        day = economy.day_key()
-        if db.get_progress(char_id, "big_pack_%s_day" % pack["id"]) == day:
-            s.respond(msg, {0: 3})       # already bought today
+        if (not economy.big_package_eligible(gpack, row["level"])
+                or not gpack["price_type"] or not gpack["price"]):
+            # level/recharge not met, or IAP-only (no currency price): not
+            # purchasable through buy_big_pack
+            s.respond(msg, {0: 2})
             return
-        if db.get_currency(char_id, economy.CURRENCY_DIAMOND) < pack["value"]:
-            s.respond(msg, {0: 4})       # not enough diamonds
+        if db.get_progress(char_id, "bigpack_bought_%s" % gpack["id"]):
+            s.respond(msg, {0: 3})       # already bought
             return
-        db.add_currency(char_id, economy.CURRENCY_DIAMOND, -pack["value"])
-        db.set_progress(char_id, "big_pack_%s_day" % pack["id"], day)
+        currency = economy.CURRENCY_BY_PRICE_TYPE.get(
+            gpack["price_type"], economy.CURRENCY_DIAMOND)
+        cost = gpack["price"]
+        if db.get_currency(char_id, currency) < cost:
+            s.respond(msg, {0: 4})       # not enough currency
+            return
+        db.add_currency(char_id, currency, -cost)
+        db.set_progress(char_id, "bigpack_bought_%s" % gpack["id"], 1)
         s.respond(msg, {0: 0})
+        self._grant_pack_items(s, char_id,
+                               economy.big_package_items(gpack, row["profession"]))
+        await self._push_big_packs(s, char_id)
+        log.info("char %s bought big pack %s (-%d cur[%s])",
+                 row["name"], gpack["id"], cost, currency)
+
+    def _grant_pack_items(self, s: Session, char_id: int, items) -> None:
+        """Deduct nothing; grant a reward list (currencies via add_currency)."""
+        db = self.server.db
         tips = []
-        for item_id, cnt in pack["items"]:
+        for item_id, cnt in items:
             if item_id == 1001:
                 db.add_currency(char_id, economy.CURRENCY_CASH, cnt)
             elif item_id == 1002:
                 db.add_currency(char_id, economy.CURRENCY_INGOT, cnt)
+            elif item_id == 1003:
+                db.add_currency(char_id, economy.CURRENCY_DIAMOND, cnt)
             else:
                 db.add_item(char_id, item_id, cnt)
             tips.append((item_id, cnt))
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
-        log.info("char %s bought big pack %s (+%d diamond)",
-                 row["name"], pack["id"], -pack["value"])
 
     async def _grant_copy_reward(self, s: Session, reward: dict) -> None:
         """Shared payout for a cleared dungeon."""

@@ -114,14 +114,62 @@ async def test_copy_scene_full_dungeon_run(server):
     elems = resp.body[0]              # decoded via SYNC_COPYSCENES_INFO "oa"
     if not isinstance(elems, list):
         elems = decode_object_array(sproto.as_bytes(elems))
-    entries = [sproto.decode_typed(e, {0: "i", 1: "i", 2: "i"})
+    entries = [sproto.decode_typed(e, {0: "s", 1: "i", 2: "i", 5: "i"})
                for e in elems]
-    mine = next(e for e in entries if e[0] == 1)
-    assert mine[2] == 1, "copy scene 1 marked done"
+    mine = next(e for e in entries if e[0] == "1")
+    assert mine[2] >= 3, "clear marks a 3-star BestGrade on the wire"
+    assert mine[5] == 1, "enable=1 so the daily panel shows copy 1"
 
     # leaving without an active run is still ok
     resp = await c.rpc(P.LEAVE_COPY_SCENE, {})
     assert resp.body[0] == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_real_daily_copy_enter_and_reward(server):
+    """A real CopySceneData row (906, equip copy) runs with level gating and
+    its ShowRewardData rewards, not the hand-rolled dev payout."""
+    def set_level(level):
+        srv.db._conn.execute(
+            "UPDATE characters SET level=? WHERE id=?", (level, char_id))
+        srv.db._conn.commit()
+
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "RealCopy")
+    cdef = economy.COPY_SCENES[906]
+    assert cdef["max_players"] == 3 and cdef["sub_type"] == 16
+    assert cdef["min_level"] == 71 and cdef["max_level"] == 80
+
+    # below the copy's MinLevel gate -> rejected before any scene state
+    set_level(60)
+    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "906"})
+    assert resp.body[0] == 3
+
+    set_level(75)
+    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "906"})
+    assert resp.body[0] == 0
+
+    sess = _server_session(srv, char_id)
+    assert sess is not None and sess.copy_scene is not None
+    reward = economy.copy_reward(906)
+    assert reward and 3001 in reward["items"]  # real ShowRewardData row 36007
+
+    for wave_index in range(len(cdef["waves"])):
+        state = sess.copy_scene
+        deadline = asyncio.get_event_loop().time() + 2.0
+        while state["wave"] <= wave_index and \
+                asyncio.get_event_loop().time() < deadline:
+            await asyncio.sleep(0.05)
+        for npc_id in list(state["npc_ids"]):
+            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
+                               {0: char_id, 1: str(npc_id)})
+            assert resp.body[0] == 0
+    tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+    got = _tip_items(tips)
+    assert got.get("3001") == 1
+    assert srv.db.get_progress(char_id, "copy_best_906") == \
+        len(cdef["waves"])
     await c.close()
 
 
@@ -240,32 +288,66 @@ async def test_watch_video_info_reward(server):
 
 @pytest.mark.asyncio
 async def test_buy_big_pack(server):
-    """buy_big_pack grants the real DailyBuyData row, once per day."""
+    """buy_big_pack grants the real BigPackageData row, once per player."""
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "PackBuyer")
 
     resp = await c.rpc(P.BUY_BIG_PACK, {0: "999"})
     assert resp.body[0] == 2, "unknown pack rejected"
 
-    pack = economy.big_pack("1")
-    assert pack is not None and pack["items"], "real DailyBuyData row"
+    pack = economy.big_package("401")       # SellType 2, lv 5-80, 2888 dia
+    assert pack is not None and pack["price"] == 2888
+    items = economy.big_package_items(pack, 0)
     dia_before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
-    cash_before = srv.db.get_currency(char_id, economy.CURRENCY_CASH)
+    srv.db.add_currency(char_id, economy.CURRENCY_DIAMOND, 4000)
 
-    resp = await c.rpc(P.BUY_BIG_PACK, {0: "1"})
+    resp = await c.rpc(P.BUY_BIG_PACK, {0: "401"})
     assert resp.body[0] == 0
     assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
-        dia_before - pack["value"]
-    # cash reward (ItemID 1001) landed
-    cash_gain = next((cnt for iid, cnt in pack["items"] if iid == 1001), 0)
-    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) == \
-        cash_before + cash_gain
+        dia_before + 4000 - pack["price"]
+    # XD-profession reward set landed (ItemID5 badge 9003 too)
+    for iid, cnt in items:
+        assert srv.db.get_item_count(char_id, iid) >= cnt, \
+            f"pack reward {iid}x{cnt} missing"
 
     tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
     assert tips is not None, "big-pack reward tips push"
+    # panels refresh via the ret pushes; pack now flagged as bought (state 1)
+    ret = await c.next_push(P.RET_REQUEST_BIG_PACK)
+    assert ret is not None, "ret_request_big_pack refresh push"
+    bought = {sproto.decode_typed(b, {0: "s", 1: "i"})[0]:
+              sproto.decode_typed(b, {0: "s", 1: "i"})[1]
+              for b in ret.body[3]}
+    assert bought.get("401") == 1, "bought pack must read state=1"
+    assert await c.next_push(P.RET_SPECIAL_BIG_PACK) is not None, \
+        "ret_special_big_pack refresh push"
 
-    resp = await c.rpc(P.BUY_BIG_PACK, {0: "1"})
-    assert resp.body[0] == 3, "already bought today"
+    resp = await c.rpc(P.BUY_BIG_PACK, {0: "401"})
+    assert resp.body[0] == 3, "already bought"
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_request_big_pack_pushes(server):
+    """request_big_pack / request_special_big_pack push the pack map for
+    the panels; WelfareData's weapon pack (ID 4) starts buyable (state 0)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PackLister")
+
+    await c.send_request(P.REQUEST_BIG_PACK)
+    ret = await c.next_push(P.RET_REQUEST_BIG_PACK)
+    assert ret is not None, "request_big_pack must push ret_request_big_pack"
+    packs = {sproto.decode_typed(b, {0: "s", 1: "i"})[0]:
+             sproto.decode_typed(b, {0: "s", 1: "i"})[1]
+             for b in ret.body[3]}
+    assert "4" in packs and packs["4"] == 0, "weapon pack should be buyable"
+
+    await c.send_request(P.REQUEST_SPECIAL_BIG_PACK)
+    ret2 = await c.next_push(P.RET_SPECIAL_BIG_PACK)
+    assert ret2 is not None, \
+        "request_special_big_pack must push ret_special_big_pack"
+    assert len(ret2.body[0]) == len(packs), \
+        "same pack set for the shop panels"
     await c.close()
 
 

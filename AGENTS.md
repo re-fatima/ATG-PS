@@ -676,6 +676,33 @@ quickstart, then read this file for the full protocol/RE notes.
   the session reply is ignored by the client), 210→541 push, 551 after the
   fight. Full suite 187 passed; `tools/check_protocol_specs.py` 0 issues.
 
+## Latest changes (2026-12-10, big-pack shop flow — big sale / mystery shop)
+
+- **Big-pack panels fully wired from the client**: `request_big_pack` (260)
+  and `request_special_big_pack` (274) — the client opens a 10 s wait box on
+  the SEND tag and ONLY closes it from the pushes, so the handlers reply with
+  **no response frame** and fire `ret_request_big_pack` (648) +
+  `ret_special_big_pack` (656). Each push body is one `special_big_pack` blob
+  per eligible `BigPackageData` row (`{0 ID(string), 1 state, 2 remain_times,
+  3 end_time}`); the panels filter by their own SellType (0 = BigPackRoot,
+  1 = MysteryShop, 2 = ShopBigSale) and `state != 0`
+  (`WelfareData.SetBigPack` / `BigPackRootLogic.Reset`).
+- **`buy_big_pack` (272) buys a REAL BigPackageData pack**: deducts
+  `PriceType/PriceCost` (1 = gold bars → db gold2, 2 = diamond), grants the
+  profession-specific XD/QJ/NQ reward columns + ItemID5 via
+  `SHOW_REWARD_ITEMS_TIPS` + `SYNC_BACKPACK_ITEM`, marks `bigpack_bought_<id>`
+  so re-pushes read state=1, then re-fires 648/656. SellType 0 (IAP, no
+  currency price) and recharge-gated rows are rejected (`big_package_eligible`
+  in `server/economy.py`). nb. New characters spawn at **level 80**
+  (`server/handlers.py h_character_create`), so level-gated packs (e.g. 601
+  lv1-20) are NOT buyable on a fresh save — 401-405 (diamond) / 505 (gold)
+  are the ones in range.
+- **The old `DailyBuyData` interpretation of buy_big_pack was WRONG** — the
+  daily-buy shop rides `check_purchase`/IAP, never `buy_big_pack`; the legacy
+  test bought `big_pack("1")` which collides with BigPackageData row 1 (IAP
+  SellType 0). `tests/test_pvp_dungeons.py test_buy_big_pack` now buys the
+  real `BigPackageData` row 401.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

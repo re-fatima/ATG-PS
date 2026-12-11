@@ -867,6 +867,12 @@ class Database:
         self._conn.commit()
         return level, exp
 
+    def get_level(self, char_id: int) -> int:
+        row = self._conn.execute(
+            "SELECT level FROM characters WHERE id = ?", (char_id,)
+        ).fetchone()
+        return row["level"] if row else 0
+
     def get_hp(self, char_id: int):
         row = self._conn.execute(
             "SELECT hp, max_hp FROM characters WHERE id = ?", (char_id,)

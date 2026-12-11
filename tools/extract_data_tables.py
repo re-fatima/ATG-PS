@@ -57,6 +57,17 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                # ColorData; the car's unlocked colors + default come from
                # MountData.ColorStr / DefaultColorId.
                "ColorData", "MountData",
+               # Milestone 19/20: minigame + copy-scene + big-pack tables.
+               # The copy-scene (105/107/127/515) and survive/exp/scuffle/big-
+               # pack flows (246/273/276/260/648/272) are sourced from these
+               # real tables instead of hand-rolled shapes.
+               "CopySceneData", "CopySceneRewardData", "ScuffleData",
+               "DailyExpData", "BarFightCopyData", "SurviveBattleData",
+               "BigPackageData", "BigPackageTimeListData",
+               "SexMiniData", "SexMiniRewardData",
+               "FirstBuyData", "DownloadRewardData",
+               "MultiTowerData", "TowerData", "SlotData", "WildBossData",
+               "PurchaseData", "EscortData",
                "Localization")
 
 

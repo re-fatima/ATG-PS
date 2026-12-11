@@ -112,7 +112,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | Copy swipe-out | ✔ server | `copy_swipe_out(232)` requires the copy cleared (BestGrade), grants the same payout, pushes `sync_copyscenes_info` so the client closes its wait box |
 | Rewarded video ads | ✔ server | `watch_video_info(452)` credits diamonds per ad capped daily (payout is a server assumption — no VideoData table ships in the APK) |
 | Car-chase minigame | partial | `car_chase_result(193)` persists the best time (`car_chase_best`); no gold payout — the chase reward rides the copy result flow |
-| Big packs / daily buy | ✔ server | `buy_big_pack(272)` purchases a real `DailyBuyData` row for `Value` diamonds, once per calendar day; cash/ingot rows map to currency |
+| Big packs / daily buy | ✔ server | `request_big_pack(260)` / `request_special_big_pack(274)` fire the `ret_request_big_pack(648)` / `ret_special_big_pack(656)` pushes (one `special_big_pack` blob per eligible `BigPackageData` row: ID/state/remain_times/end_time); `buy_big_pack(272)` purchases a real `BigPackageData` pack for its `PriceType/PriceCost` (1=gold bars, 2=diamond), grants the profession-specific XD/QJ/NQ set + ItemID5, and re-pushes the lists so the panel greys out sold packs (once per player) |
 | Skill-buff report | ✔ server | `use_skill_buff(209)` accepts + records `{serverId, effinfoId}` buffs (buffs are client-rendered; no relay tag exists) |
 
 ## Time activities (M19)
