@@ -60,6 +60,11 @@ rewards, merge receipts). `skills(char_id, skill_id, level)`.
 `guild_battle_members(guild_id, week, name, job)`;
 `guild_battle_guess(char_id, week, guild, amount, settled)`.
 
+### consign
+`consign(id PK AUTOINCREMENT, char_id→characters(id), item_id, item_count,
+price, time_type, item_type, quality, level, start_time)` — auction-house
+listings; `(1 << time_type) * 12h` duration, sell price per unit.
+
 ## Lifecycle
 
 - `ATG_FRESH_DB=1 python -m server.main` or `python3 tools/reset_db.py` drop

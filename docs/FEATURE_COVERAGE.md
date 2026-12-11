@@ -50,6 +50,7 @@ not implemented / no evidence.
 | **Badge merge** | ✔ server | `badge_merge(199)`; consumes `UpgradeCount` copies of badge N + `UpgradeCost` cash → badge N+1 from `BadgeData` |
 | Badge equip/unequip | ✔ server | `equip_badge`/`unequip_badge` |
 | Fashion equip/unequip | ✔ server | `equip_fashion_item`/`unequip_fashion_item` |
+| **Consign / auction house** | ✔ server | 186–190 + ret pushes 593–597; CASH commission listing, DIAMOND * stack buying, filters + paging (10/page), expiry auto-cancel, offline proceeds; `consign` table |
 
 ## Equipment systems
 
@@ -87,7 +88,7 @@ not implemented / no evidence.
 
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
-client tags **409**, server handlers **140**, RPC tags **19**, RPC handlers
+client tags **409**, server handlers **174**, RPC tags **19**, RPC handlers
 **18/19**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
@@ -96,7 +97,7 @@ client tags **409**, server handlers **140**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **76 client→server requests (`<500`) with no handler** — mostly
+- **50 client→server requests (`<500`) with no handler** — mostly
   client-only UI effects (`local_character_attack`, `use_dance_sound_box`,
   `gather_other_player`, …) whose server side is nonexistent or purely
   broadcast. They are logged, never guessed.

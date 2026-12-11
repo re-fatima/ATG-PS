@@ -93,6 +93,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.TAKE_ITEM_STORAGEPACK: self.h_take_item_storagepack,
             P.REQUEST_RANDOM_NAME: self.h_request_random_name,
             P.CHANGE_ITEM_STATE: self.h_change_item_state,
+            # consign auction house
+            P.CONSIGN_SALE_ITEM: self.h_consign_sale_item,
+            P.CONSIGN_CANCEL_SALE: self.h_consign_cancel_sale,
+            P.CONSIGN_ASK_MY_ITEMS: self.h_consign_ask_my_items,
+            P.CONSIGN_ASK_ITEMS_INFO: self.h_consign_ask_items_info,
+            P.CONSIGN_BUY_ITEM: self.h_consign_buy_item,
             # combat / npcs
             P.SKILL_USE: self.h_skill_use,
             P.ATTACK_LOCAL_NPC: self.h_attack_local_npc,
@@ -1558,6 +1564,196 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # push the new gold balance (aoi_update_attribute carries property money1)
         self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
+
+    # ------------------------------------------------------------------
+    # consign auction house
+    # ------------------------------------------------------------------
+    _CONSIGN_COMMISSION = (1000, 1500, 2000)  # cash per listing, client commisions[]
+    _CONSIGN_PAGE = 10
+
+    def _consign_expired(self, listing: dict, now: int) -> bool:
+        dur = (1 << int(listing["time_type"])) * 12 * 3600
+        return now - int(listing["start_time"]) >= dur
+
+    def _auto_cancel_consign(self, char_id: int) -> None:
+        """Return expired listings of a seller to their backpack. Listings
+        stay in the DB until the owner fetches them (ask_my_items)."""
+        db = self.server.db
+        now = int(time.time())
+        for r in db.list_consign_seller(char_id):
+            if self._consign_expired(r, now):
+                db.delete_consign(r["id"])
+                db.add_item(char_id, r["item_id"], r["item_count"])
+
+    async def h_consign_sale_item(self, s: Session, msg) -> None:
+        """consign_sale_item {indexId, itemCount, price, timeType, itemType}:
+        remove the item stack from the backpack, pay the listing commission in
+        CASH and open the auction-house listing. Push ret_consign_sale_item
+        with the remaining bag element (or empty when fully sold)."""
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id, db = row["id"], self.server.db
+        index_id = self._int(msg.body.get(0))
+        count = self._int(msg.body.get(1, 1))
+        price = self._int(msg.body.get(2))
+        time_type = self._int(msg.body.get(3, 0))
+        item_type = self._int(msg.body.get(4, 0))
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None or index_id >= 10000 or count <= 0 or price <= 0 \
+                or brow["count"] < count:
+            s.respond(msg, {})
+            return
+        if not (0 <= time_type <= 2):
+            time_type = 0
+        commission = self._CONSIGN_COMMISSION[time_type]
+        if db.get_currency(char_id, economy.CURRENCY_CASH) < commission:
+            # client shows "#{101243}" when success == 3
+            s.respond(msg, {})
+            s.push(P.RET_CONSIGN_SALE_ITEM,
+                   {0: index_id, 1: 3, 3: item_type})
+            return
+        item_id = brow["item_id"]
+        attrs = db.get_item_attr(char_id, item_id)
+        quality = attrs.get("quality") or \
+            (economy.ITEMS.get(item_id, {}) or {}).get("quality") or 0
+        db.add_currency(char_id, economy.CURRENCY_CASH, -commission)
+        db.add_item(char_id, item_id, -count)
+        lid = db.create_consign(char_id, item_id, count, price, time_type,
+                                item_type, quality, attrs.get("level") or 0)
+        s.respond(msg, {})
+        left = db.get_item_count(char_id, item_id)
+        if left > 0:
+            s.push(P.RET_CONSIGN_SALE_ITEM, {
+                0: index_id, 1: 0, 2: P.encode_gameitem(
+                    index_id, item_id, quality=quality, stack=left),
+                3: item_type})
+        else:
+            s.push(P.RET_CONSIGN_SALE_ITEM, {0: index_id, 1: 0, 3: item_type})
+        self._refresh_attr_push(s, char_id)
+        self._sync_backpack(s, char_id)
+        log.info("char %d listed item %s x%d @%d (listing %d, commission %d)",
+                 char_id, item_id, count, price, lid, commission)
+
+    async def h_consign_cancel_sale(self, s: Session, msg) -> None:
+        """consign_cancel_sale {id}: pull the listing and return the item."""
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id, db = row["id"], self.server.db
+        lid = self._int(msg.body.get(0))
+        listing = db.get_consign(lid)
+        if listing is None or listing["char_id"] != char_id:
+            s.respond(msg, {})
+            s.push(P.RET_CONSIGN_CANCEL_SALE, {0: lid, 1: 2})
+            return
+        db.delete_consign(lid)
+        db.add_item(char_id, listing["item_id"], listing["item_count"])
+        s.respond(msg, {})
+        s.push(P.RET_CONSIGN_CANCEL_SALE, {0: lid, 1: 0})
+        self._sync_backpack(s, char_id)
+
+    async def h_consign_ask_my_items(self, s: Session, msg) -> None:
+        """consign_ask_my_items {}: push all active listings of the caller.
+        Expired listings are cancelled on the spot (items returned)."""
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id, db = row["id"], self.server.db
+        self._auto_cancel_consign(char_id)
+        blobs = [P.encode_consign_item(r)
+                 for r in db.list_consign_seller(char_id)]
+        s.respond(msg, {})
+        s.push(P.RET_CONSIGN_ASK_MY_ITEMS, {
+            0: sproto.encode_object_array(blobs), 1: 0,
+            2: int(time.time())})
+
+    async def h_consign_ask_items_info(self, s: Session, msg) -> None:
+        """consign_ask_items_info {type, subType, quality, levelRange, use,
+        curPage, profession}: browse the auction house with the client's
+        tab/quality/level/profession filters, 10 per page."""
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        db = self.server.db
+        ftype = self._int(msg.body.get(0), -1)
+        quality = self._int(msg.body.get(2), -1)
+        levelrange = self._int(msg.body.get(3), -1)
+        profession = self._int(msg.body.get(6), -1)
+        cur_page = max(1, self._int(msg.body.get(5, 1)))
+        now = int(time.time())
+        rows = []
+        for r in db.list_consign_market():
+            if self._consign_expired(r, now):
+                continue
+            if ftype >= 0 and r["item_type"] != ftype:
+                continue
+            if quality >= 0 and r["quality"] != quality:
+                continue
+            if levelrange >= 0 and r["level"] != levelrange:
+                continue
+            if profession > 0:
+                idef = economy.ITEMS.get(r["item_id"], {}) or {}
+                if idef.get("profession") not in (None, profession):
+                    continue
+            rows.append(r)
+        max_page = max(1, (len(rows) + self._CONSIGN_PAGE - 1)
+                       // self._CONSIGN_PAGE)
+        page = rows[(cur_page - 1) * self._CONSIGN_PAGE:
+                    cur_page * self._CONSIGN_PAGE]
+        s.respond(msg, {})
+        s.push(P.RET_CONSIGN_ASK_ITEMS_INFO, {
+            0: sproto.encode_object_array(
+                [P.encode_consign_item(r) for r in page]),
+            1: cur_page, 2: max_page, 3: 0, 4: now})
+
+    async def h_consign_buy_item(self, s: Session, msg) -> None:
+        """consign_buy_item {id, itemId}: pay DIAMOND * count and move the
+        stack to the buyer; the seller is credited the diamond proceeds."""
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id, db = row["id"], self.server.db
+        lid = self._int(msg.body.get(0))
+        item_id = str(msg.body.get(1, ""))
+        listing = db.get_consign(lid)
+        now = int(time.time())
+        if listing is None:
+            s.push(P.RET_CONSIGN_BUY_ITEM, {0: lid, 1: 2, 2: item_id})
+            s.respond(msg, {})
+            return
+        if self._consign_expired(listing, now):
+            db.delete_consign(lid)
+            db.add_item(listing["char_id"], listing["item_id"],
+                        listing["item_count"])
+            s.push(P.RET_CONSIGN_BUY_ITEM, {0: lid, 1: 2, 2: item_id})
+            s.respond(msg, {})
+            return
+        total = int(listing["price"]) * int(listing["item_count"])
+        if db.get_currency(char_id, economy.CURRENCY_DIAMOND) < total:
+            s.push(P.RET_CONSIGN_BUY_ITEM, {0: lid, 1: 1, 2: item_id})
+            s.respond(msg, {})
+            return
+        db.add_currency(char_id, economy.CURRENCY_DIAMOND, -total)
+        buy_id = int(listing["item_id"])
+        db.add_item(char_id, buy_id, int(listing["item_count"]))
+        db.copy_item_attrs(listing["char_id"], char_id, buy_id)
+        db.delete_consign(lid)
+        db.add_currency(listing["char_id"], economy.CURRENCY_DIAMOND, total)
+        s.respond(msg, {})
+        s.push(P.RET_CONSIGN_BUY_ITEM, {0: lid, 1: 0, 2: str(buy_id)})
+        self._refresh_attr_push(s, char_id)
+        self._sync_backpack(s, char_id)
+        seller = self.server.world.get_player_anywhere(listing["char_id"])
+        if seller is not None:
+            self._refresh_attr_push(seller.conn, listing["char_id"])
+        log.info("char %d bought listing %d (item %s x%d for %d diamond)",
+                 char_id, lid, buy_id, listing["item_count"], total)
 
     # ------------------------------------------------------------------
     # shop

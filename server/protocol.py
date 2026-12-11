@@ -94,6 +94,17 @@ EQUIP_REFINE = 183    # refine (equip-strengthen) an accessory part
 EQUIP_INHERT = 184    # inherit upgrade/refine from one item to another
 EQUIP_ENHANCE = 167   # equip upgrade (enhance) using EquipmentUpgradeData
 BADGE_MERGE = 199     # merge badge fragments into a badge
+# consign auction house
+CONSIGN_SALE_ITEM = 186
+CONSIGN_CANCEL_SALE = 187
+CONSIGN_ASK_MY_ITEMS = 188
+CONSIGN_ASK_ITEMS_INFO = 189
+CONSIGN_BUY_ITEM = 190
+RET_CONSIGN_SALE_ITEM = 593
+RET_CONSIGN_CANCEL_SALE = 594
+RET_CONSIGN_ASK_MY_ITEMS = 595
+RET_CONSIGN_ASK_ITEMS_INFO = 596
+RET_CONSIGN_BUY_ITEM = 597
 SYNC_BADGEPACK_ITEM = 604
 SYNC_FASHION_BACKPACK_ITEM = 616
 SYNC_ITEM_PACK = 611
@@ -466,6 +477,16 @@ TAG_NAMES = {
     SEARCH_GUILD: "search_guild",
     GUILD_INVITE: "guild_invite",
     GUILD_INVITE_ACCEPT: "guild_invite_accept",
+    CONSIGN_SALE_ITEM: "consign_sale_item",
+    CONSIGN_CANCEL_SALE: "consign_cancel_sale",
+    CONSIGN_ASK_MY_ITEMS: "consign_ask_my_items",
+    CONSIGN_ASK_ITEMS_INFO: "consign_ask_items_info",
+    CONSIGN_BUY_ITEM: "consign_buy_item",
+    RET_CONSIGN_SALE_ITEM: "ret_consign_sale_item",
+    RET_CONSIGN_CANCEL_SALE: "ret_consign_cancel_sale",
+    RET_CONSIGN_ASK_MY_ITEMS: "ret_consign_ask_my_items",
+    RET_CONSIGN_ASK_ITEMS_INFO: "ret_consign_ask_items_info",
+    RET_CONSIGN_BUY_ITEM: "ret_consign_buy_item",
     RET_GUILD_CREATE: "ret_guild_create",
     RET_GUILD_JOIN: "ret_guild_join",
     RET_GUILD_LEAVE: "ret_guild_leave",
@@ -807,6 +828,16 @@ REQUEST_SPECS = {
     TAKE_ITEM_STORAGEPACK: {0: "i", 1: "i"},  # item id, count
     REQUEST_RANDOM_NAME: {0: "i"},  # sex
     CHANGE_ITEM_STATE: {0: "i", 1: "i"},
+    # consign auction house
+    CONSIGN_SALE_ITEM: {0: "i", 1: "i", 2: "i", 3: "i", 4: "i"},
+    #   {indexId(0), itemCount(1), price(2), timeType(3), itemType(4)}
+    CONSIGN_CANCEL_SALE: {0: "i"},
+    CONSIGN_ASK_MY_ITEMS: {},
+    CONSIGN_ASK_ITEMS_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "b",
+                             5: "i", 6: "i"},
+    #   {type(0), subType(1), quality(2), levelRange(3), use(4),
+    #    curPage(5), profession(6)}
+    CONSIGN_BUY_ITEM: {0: "i", 1: "s"},        # listing id, itemId(string)
     SKILL_USE: {0: "i", 1: "s", 2: "b", 3: "oa", 4: "i"},
     ACCEPT_DAMGE: {0: "oa"},   # damges: object array of acceptdamge
     LOCAL_NPC_DIE: {0: "s", 1: "i", 2: "i", 3: "i"},  # npcid, x, z, type
@@ -938,6 +969,15 @@ RESPONSE_SPECS = {
     SYNC_BACKPACK_ITEM: {0: "oa"},
     RET_ASK_SHOP_LIST: {0: "i", 1: "i", 2: "i", 3: "oa", 4: "i"},
     RET_BUY_SHOP_ITEM: {0: "i", 1: "o", 2: "i", 3: "i"},
+    # consign auction house (all four are server pushes; the request session
+    # gets a bare {0:state} ack).  ret_consign_ask_my_items / _items_info
+    # field 0 is a map<listingId, consign_item> (consecutive obj array keyed
+    # by each consign_item.id), decoded as "oa".
+    RET_CONSIGN_SALE_ITEM: {0: "i", 1: "i", 2: "o", 3: "i"},
+    RET_CONSIGN_CANCEL_SALE: {0: "i", 1: "i"},
+    RET_CONSIGN_ASK_MY_ITEMS: {0: "oa", 1: "i", 2: "i"},
+    RET_CONSIGN_ASK_ITEMS_INFO: {0: "oa", 1: "i", 2: "i", 3: "i", 4: "i"},
+    RET_CONSIGN_BUY_ITEM: {0: "i", 1: "i", 2: "s"},
     EQUIP_ITEM: {0: "i"},
     UNEQUIP_ITEM: {0: "i"},
     EQUIP_BADGE: {0: "i"},
@@ -1311,6 +1351,28 @@ def encode_reward_item(item_id, count: int, quality: int = 0) -> bytes:
     sending it as an int makes the client's reward popup fail to parse.
     """
     return _enc.encode_object({0: str(item_id), 1: int(count), 2: int(quality)})
+
+
+def encode_consign_item(listing: dict) -> bytes:
+    """consign_item object: {id(0) i, characterId(1) i, itemId(2) STRING,
+    quality(3) i, stack(4) i, price(5) i, time(6) i, startTime(7) i}.
+
+    The client key map<long,consign_item> by listing.id decoded from the
+    returned stream, so each element must carry id (tag 0). `time` is the
+    listing duration exponent (timeType) and startTime the unix timestamp —
+    ConsignItemLogic computes the remaining seconds as
+    (1 << time) * 12h - (now - startTime).
+    """
+    return _enc.encode_object({
+        0: int(listing["id"]),
+        1: int(listing["char_id"]),
+        2: str(listing["item_id"]),
+        3: int(listing["quality"] or 0),
+        4: int(listing["item_count"]),
+        5: int(listing["price"]),
+        6: int(listing["time_type"]),
+        7: int(listing["start_time"]),
+    })
 
 
 def encode_reward_tips(items) -> dict:

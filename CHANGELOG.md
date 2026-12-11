@@ -6,6 +6,57 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## Milestone 13 — Consign / auction house
+
+### 2026-12-10 — Full trade house against the real client
+
+- **Wire format derived from `ConsignBuyLogic.cs` / `ConsignSellLogic.cs` /
+  `ConsignItemLogic.cs` + the ret handlers.** Requests 186–190 and their
+  ret pushes 593–597 are registered in `server/protocol.py`
+  (`CONSIGN_SALE_ITEM`, `CONSIGN_CANCEL_SALE`, `CONSIGN_ASK_MY_ITEMS`,
+  `CONSIGN_ASK_ITEMS_INFO`, `CONSIGN_BUY_ITEM` + `RET_CONSIGN_*`), with
+  REQUEST specs matching the client request classes (`consign_ask_items_info`
+  = `{type, subType, quality, levelRange, use, curPage, profession?}`).
+  `consign_item` object = `{id, characterId, itemId STRING, quality, stack,
+  price, time, startTime}` — pushed as a `map<long, consign_item>` (the
+  consecutive `u32 len + object` element stream `read_map` expects, keyed by
+  each value's `id`).
+- **DB:** new `consign` table (`id` PK AUTOINCREMENT, `char_id`, `item_id`,
+  `item_count`, `price`, `time_type`, `item_type`, `quality`, `level`,
+  `start_time`) + helpers `create_consign` / `get_consign` /
+  `delete_consign` / `list_consign_seller` / `list_consign_market`.
+- **`consign_sale_item(186)`**: deducts the stack from the backpack, charges
+  the flat CASH commission (`commisions` = [1000, 1500, 2000] by `timeType`),
+  creates the listing, and pushes `ret_consign_sale_item(593)` with the
+  remaining element (`indexId, success, gameitem, itemType`) so the client's
+  `GetItemByIndexId(...).UpdateItem(gameitem)` keeps the bag in sync.
+  Insufficient CASH → `success == 3` (client notice "#{101243}").
+- **`consign_cancel_sale(187)`**: removes the listing, returns the full stack
+  to the backpack, pushes `ret_consign_cancel_sale(594)` `{id, success}`.
+- **`consign_ask_my_items(188)`**: auto-cancels expired listings (duration =
+  `(1 << timeType) * 12h`, the client's `CountDownTimeLogic` formula),
+  refills returns, and pushes `ret_consign_ask_my_items(595)` `{consign_items
+  map, success, count, maxConsign}`.
+- **`consign_ask_items_info(189)`**: server-side filters (type/subType/
+  quality/levelRange/profession) + `curPage` paging of 10 (client
+  `PageCount`), pushes `ret_consign_ask_items_info(596)` `{consign_items,
+  curPage, maxPage, success, count}`. Filter misses default `curPage`→1 and
+  `maxPage`→1 so the client's page clamp never under/overflows.
+- **`consign_buy_item(190)`**: validates the listing (missing → `success ==
+  2`), charges `price * stack` DIAMOND (`CURRENCY_DIAMOND`) to the buyer,
+  delivers the stack via `SYNC_BACKPACK_ITEM`, credits the seller the
+  proceeds directly (a live-session seller is notified with a fresh
+  `ret_consign_ask_my_items` so the client clears the sold row), removes the
+  listing, pushes `ret_consign_buy_item(597)` `{id, success, itemId}`.
+  Insufficient DIAMOND → `success == 1`.
+- **Account isolation preserved**: listings store `char_id`; the market only
+  ever shows other players' items and buy/sell/cancel are author-checks on
+  the seller; proceeds land on the seller's DB row regardless of connection
+  state.
+- Tests: `tests/test_consign.py` (7 cases) — sale+commission, insufficient
+  commission, ask-my-items shape, expiry auto-cancel, market browse+buy
+  round-trip, cancel-refund, buy failure states. Full suite 161 passed.
+
 ## Milestone 12 — Guild star chart + guild skills
 
 ### 2026-12-10 — Star chart activation + skill research against the real client

@@ -13,6 +13,10 @@
 | 7 — Repository completion & docs | ✔ done | README rewrite, cleanup, changelog (`CHANGELOG.md`) |
 | 8 — Reconstruction, systems audit & asset integration | ✔ done | This milestone: real ItemData/BadgeData/RefineData integration, equip_appraise/refine/inhert, badge_merge, facebook/skill acks, audit docs |
 | 9 — Guild activity panes | ✔ done | Guild city map (`319→689`), city domination (`310→684`), guild activity panel (`195→599`), city damage ranking (`318→688`), city reward claim (`320→690`); verified against the original client via the Mono sim |
+| 10 — Guild active interactions | ✔ done | Guild notice/edit/apply handling against the original client |
+| 11 — Guild economy | ✔ done | Guild shop (`171`/`172` + generic type-3), donate, contribution currency, guild logs |
+| 12 — Guild star chart + skills | ✔ done | `guild_skill(212)→609`, `guild_skill_level(151)→564`, `req_guild_star(293)→671`, `update_guild_star(294)→672`, `guild_invite(247)→639` |
+| 13 — Consign / auction house | ✔ done | `consign_sale_item(186)`/`cancel(187)`/`ask_my_items(188)`/`ask_items_info(189)`/`buy_item(190)` → ret pushes 593–597; commission, paging, filters, expiry, offline proceeds |
 
 ## What Milestone 8 added
 
@@ -134,9 +138,14 @@ run proves the server's bytes are what the shipped client can decode.
 
 ## Remaining gaps (honest, documented)
 
-1. **Consignment / auction (186–190)** — the v1.19 `ItemData.ConsignPrice`
-   column is genuinely empty, so the real client cannot exercise the
-   consignment UI (`ConsignSellLogic` divides by `ConsignPrice`). Deferred.
+1. **Consignment sell UI price input** — the server side is fully wired
+   (M13, 186–190 → 593–597, `tests/test_consign.py`), but the shipped
+   `Data.bundle` has `ItemData.ConsignPrice` empty for all 683 items, so the
+   vanilla client's sell-tab price buttons (`ConsignSellLogic.ClickAddPrice`
+   divides by `ConsignPrice`) cannot produce a non-zero price and would even
+   `DivideByZero` on a click. Real 235-resource data may hydrate that column
+   (`ConsignSellLogic` derives `singelPrice = ConsignPrice * pricePerfent`);
+   the buy/ask/cancel flows need no client data and work regardless.
 2. **Inlay (`equip_inlay`) / `weapon_inhert`** — no server model, client-only.
 3. **Facebook** — ack-only social integration.
 4. **~29 slow-to-wire tables** (SignIn, Ladder, MonthlyCard, …) are parsed

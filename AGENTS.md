@@ -321,6 +321,27 @@ quickstart, then read this file for the full protocol/RE notes.
   (`tools/sim_client/scenarios/guild.json`) through the ORIGINAL
   Assembly-CSharp.dll: **39 PASS, 0 FAIL**; regression suite 144 passed.
 
+## Latest changes (2026-12-10, M13 consign/auction house)
+
+- **Consign / auction house (M13) shipped + tested.** Requests 186–190 ->
+  ret pushes 593–597 (`CONSIGN_SALE_ITEM`, `CONSIGN_CANCEL_SALE`,
+  `CONSIGN_ASK_MY_ITEMS`, `CONSIGN_ASK_ITEMS_INFO`, `CONSIGN_BUY_ITEM`).
+  `consign_item` = `{id, characterId, itemId STRING, quality, stack, price,
+  time, startTime}` pushed as a `map<long, consign_item>` (consecutive
+  `u32 len + object` stream, keyed by each value's `id`). Selling takes the
+  stack out of the backpack + charges the CASH `commisions` tier (1000/1500/
+  2000 by the 12h/24h/48h slot); buying costs `DIAMOND * stack`, delivers
+  `SYNC_BACKPACK_ITEM`, and credits the seller (live sellers get a refreshed
+  `RET_CONSIGN_ASK_MY_ITEMS` so their client drops the sold row). Expiry = `(1
+  << time_type) * 12h` auto-cancels at `ask_my_items`; filters
+  (type/subType/quality/levelRange/profession) + page size 10 (client
+  `PageCount`). `tests/test_consign.py` (7 cases), full suite 161 passed.
+- **Known client-data caveat (documented):** the shipped `Data.bundle` has
+  `ItemData.ConsignPrice` EMPTY for all 683 rows, so the vanilla sell-tab
+  price buttons divide by zero on click (`ConsignSellLogic`). The buy/ask/
+  cancel wire flows need no client data and work; a 235-resource `Data.bundle`
+  may hydrate `ConsignPrice`.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

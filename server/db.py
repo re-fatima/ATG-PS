@@ -73,6 +73,19 @@ CREATE TABLE IF NOT EXISTS item_attrs (
     PRIMARY KEY (char_id, item_id)
 );
 
+CREATE TABLE IF NOT EXISTS consign (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- listing id (consign_item.id)
+    char_id    INTEGER NOT NULL REFERENCES characters(id),
+    item_id    INTEGER NOT NULL,
+    item_count INTEGER NOT NULL,
+    price      INTEGER NOT NULL,   -- single-item price (DIAMOND)
+    time_type  INTEGER NOT NULL,   -- 0/1/2 -> (1<<t)*12h listing duration
+    start_time INTEGER NOT NULL,
+    item_type  INTEGER NOT NULL,   -- client GameDefine.ITEM_TYPE (sell remit)
+    quality    INTEGER NOT NULL DEFAULT 0,
+    level      INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     sender_id   INTEGER NOT NULL,                 -- character id
@@ -537,6 +550,46 @@ class Database:
 
     # -- per-item attributes (quality / level / appraise / random attrs) -------
     _PARM_VIEWED = [0, 0, 0, 0, 0, 1, 0, 0]
+
+    # -- consign auction house ----------------------------------------------
+    def create_consign(self, char_id: int, item_id: int, item_count: int,
+                       price: int, time_type: int, item_type: int,
+                       quality: int, level: int) -> int:
+        cur = self._conn.execute(
+            "INSERT INTO consign (char_id, item_id, item_count, price,"
+            " time_type, start_time, item_type, quality, level)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (char_id, item_id, item_count, price, time_type,
+             int(time.time()), item_type, quality, level),
+        )
+        self._conn.commit()
+        return cur.lastrowid
+
+    def get_consign(self, listing_id: int):
+        return self._conn.execute(
+            "SELECT * FROM consign WHERE id = ?", (listing_id,),
+        ).fetchone()
+
+    def delete_consign(self, listing_id: int) -> None:
+        self._conn.execute("DELETE FROM consign WHERE id = ?", (listing_id,))
+        self._conn.commit()
+
+    def list_consign_seller(self, char_id: int):
+        return self._conn.execute(
+            "SELECT * FROM consign WHERE char_id = ? ORDER BY id",
+            (char_id,),
+        ).fetchall()
+
+    def list_consign_market(self):
+        return self._conn.execute(
+            "SELECT * FROM consign ORDER BY id", ()).fetchall()
+
+    def copy_item_attrs(self, src_char: int, dst_char: int,
+                        item_id: int) -> None:
+        """Replicate a seller's stored item attributes (quality/level/...
+        random attrs) onto the buyer's copy of the same item id."""
+        a = self.get_item_attr(src_char, item_id)
+        self.set_item_attr(dst_char, item_id, **a)
 
     def get_item_attr(self, char_id: int, item_id: int) -> dict:
         row = self._conn.execute(
