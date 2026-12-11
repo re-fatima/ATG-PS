@@ -57,6 +57,7 @@ COMPLETE_MISSION = 113
 ABANDON_MISSION = 114
 UPDATE_MISISON_PARM = 178        # dialog/survey step advance (fire-and-forget)
 UPDATE_MISISON_COMPLETE = 182    # dialog/story completion (fire-and-forget)
+ASK_PICKUP_ITEM = 119            # registered but NEVER sent by the client
 USE_ITEM = 115
 SELL_ITEM = 129
 SYNC_MISSION = 519
@@ -458,6 +459,7 @@ TAG_NAMES = {
     ABANDON_MISSION: "abandon_mission",
     UPDATE_MISISON_PARM: "update_misison_parm",
     UPDATE_MISISON_COMPLETE: "update_misison_complete",
+    ASK_PICKUP_ITEM: "ask_pickup_item",
     USE_ITEM: "use_item",
     SELL_ITEM: "sell_item",
     SYNC_MISSION: "sync_mission",
@@ -890,6 +892,9 @@ REQUEST_SPECS = {
     ACCEPT_MISSION: {0: "s", 1: "s"},      # missionId(string), onlineId(string)
     COMPLETE_MISSION: {0: "s", 1: "i"},    # missionId(string), parm
     ABANDON_MISSION: {0: "s", 1: "i"},     # missionId(string), parm
+    UPDATE_MISISON_PARM: {0: "s", 1: "i", 2: "i"},   # dialog/survey step advance
+    UPDATE_MISISON_COMPLETE: {0: "s"},              # dialog/story completion
+    ASK_PICKUP_ITEM: {0: "i"},             # serverId; client never sends it
     USE_ITEM: {0: "i", 1: "i", 2: "i"},
     SELL_ITEM: {0: "i", 1: "i", 2: "i"},
     ASK_SHOP_LIST: {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i"},
@@ -1080,8 +1085,6 @@ RESPONSE_SPECS = {
     ACCEPT_MISSION: {0: "i"},
     COMPLETE_MISSION: {0: "i"},
     ABANDON_MISSION: {0: "i"},
-    UPDATE_MISISON_PARM: {0: "s", 1: "i", 2: "i"},
-    UPDATE_MISISON_COMPLETE: {0: "s"},
     RET_ACCEPT_MISSION: {0: "i", 1: "i"},
     RET_COMPLETE_MISSION: {0: "i", 1: "i"},
     RET_ABANDON_MISSION: {0: "i", 1: "i"},

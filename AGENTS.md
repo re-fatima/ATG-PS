@@ -27,6 +27,16 @@ revival backend + on-device runtime redirect.
   anywhere** (`strings Assembly-CSharp.dll` finds it only as metadata). The
   server registers `GATHER_TEAM: {}` so a stray frame decodes and is logged;
   no behavior is guessed. Documented in FEATURE_COVERAGE.md.
+- **`ask_pickup_item(119)` also closed as DEAD.** Same evidence: request
+  class `{serverId long}`, only occurrences = Protocol.cs + SprotoType file,
+  no `Send<Protocol.ask_pickup_item>` call site. Loot is fully client-side
+  (server pushes `drop_item_info(527)` on NPC death and grants the item to
+  the bag; `ObjDropItem` auto-picks it up). Spec `ASK_PICKUP_ITEM: {0:"i"}`
+  registered so a stray frame decodes; documented in FEATURE_COVERAGE.md.
+- **Spec placement gotcha:** fire-and-forget request tags (178/182/119) have
+  NO client response class — their FIELD layouts belong in `REQUEST_SPECS`
+  (server decode), never in `RESPONSE_SPECS` (server replies). They were
+  initially dropped into RESPONSE_SPECS by mistake; moved to REQUEST_SPECS.
 - Coverage: unhandled client→server request tags now **23**
   (`tools/audit_protocol_coverage.py`). Full suite **187 passed, 9 skipped**.
 

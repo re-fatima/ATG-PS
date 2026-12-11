@@ -138,6 +138,16 @@ client tags **409**, server handlers **200**, RPC tags **19**, RPC handlers
   would summon the team), but the client never invokes it, so the server
   does not guess a behavior. Spec registered `{}` so a stray frame decodes
   cleanly and is logged.
+- **`ask_pickup_item` (119)** — *registered but never sent*. Same
+  evidence: the v235 client defines `SprotoType.ask_pickup_item.request`
+  (`{serverId long}`), but the **only** `ask_pickup_item` occurrences in
+  the decompiled tree are `Protocol.cs` + the SprotoType file — there is no
+  `Send<Protocol.ask_pickup_item>` call site. Loot pickups are handled
+  entirely client-side: the server pushes `drop_item_info` (527, with
+  `ownServerId`) when an NPC dies and simultaneously grants the item to the
+  killer's bag; `ObjDropItem` then auto-ferries the drop to the player and
+  applies `ADD_COIN` rewards locally. No server behavior to guess. Spec
+  registered `{0:"i"}` so a stray frame decodes cleanly and is logged.
 
 This registry is the honest boundary: anything not listed here that carries a
 `ReqSpec`/`RespSpec` has a handler with tests derived from the decompiled
