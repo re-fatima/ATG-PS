@@ -74,6 +74,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ABANDON_MISSION: self.h_abandon_mission,
             P.USE_ITEM: self.h_use_item,
             P.SELL_ITEM: self.h_sell_item,
+            P.REQUEST_CHANGE_PK_MODE: self.h_request_change_pk_mode,
             # shop
             P.ASK_SHOP_LIST: self.h_ask_shop_list,
             P.BUY_SHOP_ITEM: self.h_buy_shop_item,
@@ -971,7 +972,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             wp, skills=skills, equip=equip, equip_attrs=attr_map,
             power=power, hp=hp, download=2 if done else 0,
             refine=refine, guild_id=guild_id, skill_positions=skill_pos,
-            skill_index=int(data.get("skill_index", 0) or 0)))
+            skill_index=int(data.get("skill_index", 0) or 0),
+            pk_mode=wp.pk_mode))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
         # sync the character's real hp/max_hp/level right after spawn, plus
         # the weapon item id so the in-world character shows the equipped gun
@@ -1030,6 +1032,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 wp.pos = {"x": row["pos_x"], "y": row["pos_y"],
                           "z": row["pos_z"], "o": row["pos_o"]}
                 wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
+                wp.pk_mode = int(row["pk_mode"] or 0)
         if wp is None:
             return
         s.pending_world_player = None
@@ -1086,6 +1089,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             "z": row["pos_z"], "o": row["pos_o"],
         }
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
+        wp.pk_mode = int(row["pk_mode"] or 0)
         s.pending_world_player = wp
         # Match the original (working) server: push ONLY enter_map then
         # main_player_create here. The 50 verbatim dev pushes are not replayed
@@ -1124,11 +1128,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             "z": row["pos_z"], "o": row["pos_o"],
         }
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
+        wp.pk_mode = int(row["pk_mode"] or 0)
         s.pending_world_player = wp
         refine = self.server.db.get_refine_levels(row["id"])
         gm = self.server.db.get_guild_by_member(row["id"])
         s.respond(msg, {0: W.encode_main_player_create(
-            wp, refine=refine, guild_id=gm["id"] if gm else 0)})
+            wp, refine=refine, guild_id=gm["id"] if gm else 0,
+            pk_mode=wp.pk_mode)})
         for other in self.server.world.others(map_id, row["id"]):
             s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
         for npc in self.server.world.npcs_in(map_id):
@@ -1923,6 +1929,45 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             weapon_id, W._equip_visual_parts(equip, row["profession"]),
             ingot=ingot))
         return power, hp
+
+    async def h_request_change_pk_mode(self, s: Session, msg) -> None:
+        """request_change_pk_mode(226): the player switched PK mode (0 peace,
+        1 all, 2 guild, 3 team). Persist it and repaint the flag for every
+        nearby client via aoi_update_attribute (attribute_other.pkMode 16).
+        The requesting client already applied the mode locally
+        (PlayerData.SetPKModeState).
+        """
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        pk = self._int(msg.body.get(0), 0)
+        pk = db.set_pk_mode(row["id"], pk)
+        wp = getattr(s, "world_player", None)
+        if wp is not None:
+            wp.pk_mode = pk
+            map_id = wp.map_id
+        else:
+            map_id = str(row["map_id"] or economy.MAIN_CITY_MAP)
+        hp, max_hp = db.get_hp(row["id"])
+        data = db.get_char_data(row["id"]) or {}
+        power = int(data.get("power", 0) or 0)
+        gold = db.get_currency(row["id"], economy.CURRENCY_GOLD)
+        diamond = db.get_currency(row["id"], economy.CURRENCY_DIAMOND)
+        ingot = db.get_currency(row["id"], economy.CURRENCY_INGOT)
+        weapon_id = db.get_equipped(row["id"], 0)
+        blob = P.encode_aoi_update_attribute(
+            row["id"], hp, 0, row["level"], max_hp, gold, diamond, power,
+            weapon_id, None, ingot=ingot, pk_mode=pk)
+        frame = P.encode_frame_raw(P.AOI_UPDATE_ATTRIBUTE, blob)
+        seen = 0
+        for p in self.server.world.others(map_id, row["id"]):
+            p.conn.send_raw(frame)
+            seen += 1
+        if wp is not None:
+            s.send_raw(frame)
+        log.info("pk_mode char %s -> %s (broadcast %d nearby)",
+                 row["id"], pk, seen)
 
     async def h_equip_item(self, s: Session, msg) -> None:
         db = self.server.db

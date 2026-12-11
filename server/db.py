@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS characters (
     using_car   INTEGER NOT NULL DEFAULT 0,
     diamond     INTEGER NOT NULL DEFAULT 20,      -- diamond (ItemData 1003)
     contribute  INTEGER NOT NULL DEFAULT 0,       -- guild contribution (ItemData 1004)
+    pk_mode     INTEGER NOT NULL DEFAULT 0,       -- 0 peace, 1 all, 2 guild, 3 team
     -- map 1 is the client's LoadingScene placeholder; the real main city is 11
     map_id      TEXT NOT NULL DEFAULT '11',
     pos_x       INTEGER NOT NULL DEFAULT 0,
@@ -355,6 +356,10 @@ class Database:
         if "contribute" not in cols:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN contribute INTEGER"
+                " NOT NULL DEFAULT 0")
+        if "pk_mode" not in cols:
+            self._conn.execute(
+                "ALTER TABLE characters ADD COLUMN pk_mode INTEGER"
                 " NOT NULL DEFAULT 0")
         fcols = {r["name"] for r in self._conn.execute(
             "PRAGMA table_info(friends)")}
@@ -873,6 +878,14 @@ class Database:
         self._conn.execute(
             "UPDATE characters SET max_hp = ? WHERE id = ?", (max_hp, char_id))
         self._conn.commit()
+
+    def set_pk_mode(self, char_id: int, pk_mode: int) -> int:
+        pk_mode = max(0, min(int(pk_mode), 3))
+        self._conn.execute(
+            "UPDATE characters SET pk_mode = ? WHERE id = ?",
+            (pk_mode, char_id))
+        self._conn.commit()
+        return pk_mode
 
     # -- equipment / storage ---------------------------------------------
     def get_equipped(self, char_id: int, slot: int):

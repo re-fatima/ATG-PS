@@ -359,6 +359,7 @@ RETRIEVE_ACCOUNT = 660
 # --- login-time info burst (client fires these right after login; each has
 # a dedicated ret tag — an unanswered request leaves a UI panel waiting) -----
 REQUEST_ACTIVITY_INFO = 225
+REQUEST_CHANGE_PK_MODE = 226
 RET_REQUEST_ACTIVITY_INFO = 619
 REQUEST_DANCE_INFO = 227
 RET_REQUEST_DANCE_INFO = 623
@@ -680,6 +681,7 @@ TAG_NAMES = {
     LOGIN_MAX_COUNT: "login_max_count",
     RETRIEVE_ACCOUNT: "retrieve_account",
     REQUEST_ACTIVITY_INFO: "request_activity_info",
+    REQUEST_CHANGE_PK_MODE: "request_change_pk_mode",
     RET_REQUEST_ACTIVITY_INFO: "ret_request_activity_info",
     REQUEST_DANCE_INFO: "request_dance_info",
     RET_REQUEST_DANCE_INFO: "ret_request_dance_info",
@@ -876,6 +878,7 @@ REQUEST_SPECS = {
     UNEQUIP_BADGE: {0: "i"},       # worn badge indexId
     EQUIP_FASHION_ITEM: {0: "i"},  # bag fashion indexId
     UNEQUIP_FASHION_ITEM: {0: "i"},
+    REQUEST_CHANGE_PK_MODE: {0: "i"},   # pk mode (0 peace, 1 all, 2 guild, 3 team)
     EQUIP_APPRAISE: {0: "i"},      # bag item indexId to appraise
     # refine: {Id(0) s, preId(1) s, curId(2) s, partId(3) i, level(4) i,
     #          safe(5) b} — see RefineUIRootLogic.OnClickRefineUpgradeBtn
@@ -1664,7 +1667,8 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
                                 diamond: int = 0, comb_value: int = 0,
                                 weapon_item_id: str = None,
                                 visual_parts: dict = None,
-                                ingot: int = 0) -> bytes:
+                                ingot: int = 0,
+                                pk_mode: int = 0) -> bytes:
     """SprotoType.aoi_update_attribute.request {character(0)} where character
     is a character_aoi_attribute blob: id(0) attribute_other(1) attribute(2)
     attribute_all(3) visual(4) property(5). aoi_update_attribute_handler on
@@ -1672,8 +1676,9 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
     player — this is the real post-kill attribute sync (NOT sync_common_data,
     whose tag 0 is serverTime on the client!).
 
-    `comb_value` (16 on attribute_other), `weapon_item_id` (14 on visual) and
-    `visual_parts` ({tag: model name} for HeadId=2/BodyId=3/LegId=4/WeaponId=5)
+    `comb_value` (3 on attribute_other), `pk_mode` (16 on attribute_other),
+    `weapon_item_id` (14 on visual) and `visual_parts` ({tag: model name} for
+    HeadId=2/BodyId=3/LegId=4/WeaponId=5)
     let equipping/upgrading push the new combat value and swap the in-world
     armor/weapon mesh to the equipped pieces' EquipData.ModelId.
     """
@@ -1684,7 +1689,7 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         3: 100,               # def
     })
     attr_other = _enc.encode_object({
-        0: hp, 1: exp, 2: level, 3: int(comb_value),
+        0: hp, 1: exp, 2: level, 3: int(comb_value), 16: int(pk_mode),
     })
     character = {
         0: char_id,

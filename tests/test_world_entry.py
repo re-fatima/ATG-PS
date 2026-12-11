@@ -521,3 +521,36 @@ async def test_syn_friend_info_single_object(server):
         assert d[2] == "FriendSyncB"
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_request_change_pk_mode_broadcast(server):
+    """request_change_pk_mode(226) persists the mode (characters.pk_mode) and
+    repaints it for nearby clients with an aoi_update_attribute push whose
+    attribute_other.pkMode (tag 16) the real client reads as the in-world
+    character's PkMode. The requesting client sets its own flag locally."""
+    srv, gate_port, game_port = server
+    a, a_id = await _login_and_create(game_port, "PkModeA")
+    b, b_id = await _login_and_create(game_port, "PkModeB",
+                                      account=fresh_account(srv))
+    # put both in the main city (h_enter_map joins the world)
+    await a.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await b.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await a.drain(0.3)
+    await b.drain(0.3)
+    # drop the pick-time self aoi_update_attribute (char's own id) so the
+    # next one we see is the pk-mode broadcast
+    a.pushes.clear()
+    b.pushes.clear()
+    await a.send_request(P.REQUEST_CHANGE_PK_MODE, {0: 1})
+    push = await b.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2.0)
+    assert push is not None
+    ca = sproto.decode_typed(sproto.as_bytes(push.body[0]),
+                             {0: "i", 1: "o", 2: "o", 3: "o", 4: "o", 5: "o"})
+    assert ca[0] == a_id
+    attrs = sproto.decode_typed(sproto.as_bytes(ca[1]),
+                                {0: "i", 1: "i", 2: "i", 3: "i", 16: "i"})
+    assert attrs[16] == 1
+    assert srv.db.get_character(a_id)["pk_mode"] == 1
+    await a.close()
+    await b.close()

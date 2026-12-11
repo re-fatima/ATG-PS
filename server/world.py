@@ -22,7 +22,7 @@ from . import sproto
 class WorldPlayer:
     __slots__ = ("conn", "char_id", "name", "level", "sex", "profession",
                  "map_id", "line_index", "pos", "moving", "walk", "dead",
-                 "weapon_item_id")
+                 "weapon_item_id", "pk_mode")
 
     def __init__(self, conn, char_id: int, name: str, level: int = 1,
                  sex: int = 0, profession: int = 0) -> None:
@@ -39,6 +39,7 @@ class WorldPlayer:
         self.walk = True
         self.dead = False
         self.weapon_item_id = None
+        self.pk_mode = 0
 
     def movement_blob(self) -> bytes:
         return P._enc.encode_object({
@@ -296,7 +297,8 @@ def _runtime_blob(hp: int, exp: int) -> bytes:
 def _attribute_other_blob(hp: int, exp: int, level: int,
                           comb_value: int = 0, refine: dict = None,
                           guild_id: int = 0, guild_job: int = 0,
-                          guild_name: str = "") -> bytes:
+                          guild_name: str = "",
+                          pk_mode: int = 0) -> bytes:
     """SprotoType.attribute_other blob.
 
     Field tags follow analysis/SprotoType/attribute_other.cs:
@@ -322,7 +324,7 @@ def _attribute_other_blob(hp: int, exp: int, level: int,
         13: sum(part_levels), # refineLevel (total stars)
         14: 0,                # vip
         15: 0,                # camp
-        16: 0,                # pkMode
+        16: int(pk_mode),     # pkMode (0 peace, 1 all, 2 guild, 3 team)
         17: 0,                # dance_state
         18: "",               # dance_id
     })
@@ -411,7 +413,8 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
                               exp: int = 0, hp: int = None,
                               comb_value: int = 0,
                               weapon_item_id: str = None,
-                              refine: dict = None) -> bytes:
+                              refine: dict = None,
+                              pk_mode: int = 0) -> bytes:
     """SprotoType.character_aoi blob for aoi_add (NOT SprotoType.character!).
 
     aoi_add_handler calls ObjInitPlayerData.InitData(character_aoi), which
@@ -426,7 +429,8 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
         0: char_id,
         1: _visual_blob(profession, name, weapon_item_id),
         2: _general_blob(name, profession, line_index, map_id),
-        3: _attribute_other_blob(hp, exp, level, comb_value, refine=refine),
+        3: _attribute_other_blob(hp, exp, level, comb_value, refine=refine,
+                                 pk_mode=pk_mode),
         5: pos_blob,
         6: _runtime_blob(hp, exp),
     })
@@ -458,7 +462,8 @@ def encode_aoi_add(player: WorldPlayer) -> bytes:
     character = encode_character_aoi_blob(
         player.char_id, player.name, player.level, player.movement_blob(),
         profession=player.profession, line_index=player.line_index,
-        map_id=player.map_id, weapon_item_id=player.weapon_item_id)
+        map_id=player.map_id, weapon_item_id=player.weapon_item_id,
+        pk_mode=player.pk_mode)
     return P._enc.encode_object({0: character})
 
 
@@ -569,7 +574,8 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
                         guild_id: int = 0, guild_job: int = 0,
                         guild_name: str = "",
                         skill_positions: dict = None,
-                        skill_index: int = 0) -> bytes:
+                        skill_index: int = 0,
+                        pk_mode: int = 0) -> bytes:
     """v235 `my_player` blob from the captured working-server template.
 
     The client's ObjInitPlayerData.InitData dereferences general/visual/
@@ -619,7 +625,7 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
     if pos is not None:
         p = P.encode_position(**pos)
         fields[7] = P._enc.encode_object({0: p, 1: p})           # movement
-    if level is not None or power is not None or hp is not None:
+    if level is not None or power is not None or hp is not None or pk_mode:
         upd = {}
         if hp is not None:
             upd[0] = hp
@@ -627,6 +633,8 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
             upd[2] = level
         if power is not None:
             upd[3] = power
+        if pk_mode:
+            upd[16] = int(pk_mode)               # pkMode
         fields[2] = patch_sub(fields[2], upd)                    # attribute_other
     if skills is not None:
         if skill_positions:
@@ -682,7 +690,8 @@ def encode_main_player_create(player: WorldPlayer,
                               guild_id: int = 0, guild_job: int = 0,
                               guild_name: str = "",
                               skill_positions: dict = None,
-                              skill_index: int = 0) -> bytes:
+                              skill_index: int = 0,
+                              pk_mode: int = 0) -> bytes:
     """main_player_create.request {character(0), movement(1)}.
 
     character is a full SprotoType.character blob. A partial one crashes the
@@ -700,6 +709,7 @@ def encode_main_player_create(player: WorldPlayer,
                                refine=refine, guild_id=guild_id,
                                guild_job=guild_job, guild_name=guild_name,
                                skill_positions=skill_positions,
-                               skill_index=skill_index),
+                               skill_index=skill_index,
+                               pk_mode=pk_mode),
         1: movement,
     })
