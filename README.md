@@ -15,10 +15,12 @@ the **original `Assembly-CSharp.dll` running headlessly under Mono**.
 - **M13 — consign / auction house — DONE & committed** (`bbee2d9` +
   `6b7563a`). Tags 186–190 → 593–597, verified end-to-end through the real
   client with `tools/sim_client/scenarios/consign.json`.
-- **M14 — team / multi-copy system — IN PROGRESS**. Server-side team
-  handlers, DB tables and protocol specs are written and the multi-player
-  pytest e2e suite passes; see
-  [**Next steps for the next session**](#next-steps-for-the-next-session).
+- **M14 — team / multi-copy system — DONE & verified**. Team handlers, DB
+  tables, protocol specs and the live-session registry landed (commit
+  `e84e921`), then M14 was verified end-to-end against the **original client**
+  (`tools/sim_client/scenarios/team.json`, 34 PASS / 0 FAIL) after fixing a
+  `GameServer.__init__` truncation bug that broke every `verfiy` (committed
+  with this README update). Full pytest suite: **170 passed**.
 
 Implemented game systems (all handler-tested, ~170 pytest cases):
 
@@ -206,34 +208,25 @@ suites: `test_team.py` (M14), `test_economy.py`, `test_game_systems.py`,
 
 ## Next steps for the next session
 
-Handoff state at the last commit (M14 WIP):
+Handoff state from the last verification run (2026-12-11):
 
-1. **Commit the M14 work-in-progress** in `server/` (team mixin, protocol
-   tags/specs, DB tables + session registry) and `tests/test_team.py`
-   (7 e2e tests). Then re-run the full suite
-   (`python3 -m pytest tests/ -q`) — all 170 passed as of the M14
-   debugging session; the very last run was interrupted mid-suite.
-2. **Finish M14 verification.** The server-side flow works end-to-end
-   (create → join/invite/apply → kick/leave/disband → search → multi-copy
-   confirm → every ready member enters the copy scene). Remaining work:
-   - The e2e `tests/test_team.py` passes; the **Mono real-client team
-     scenario** (`tools/sim_client/scenarios/team.json`) was built and
-     mostly passes (create/reconfig/list/leave decode cleanly through the
-     original client).
-   - **Open issue:** after re-establishing `mono-complete` in the sandbox,
-     `run_sim_client.py` scenarios intermittently fail at the **`verfiy`
-     step** ("no response within 10 s") for ALL scenarios, not just team —
-     i.e. an environment/startup race to investigate, not a payload bug.
-     Rebuild via `bash tools/sim_client/build.sh` after installing
-     `mono-complete` (needs `mcs` + `monodis`, which powers
-     `gen_unity_shim.py`).
-   - Consider adding a second headless client to the harness for a real
-     two-player team join + multi-copy sim.
-   - When green, commit "M14 verify against the ORIGINAL client (Mono sim
-     harness)" and update this README.
+1. **M14 is verified and committed on `main`.** Full suite **170 passed**;
+   the team lifecycle was verified through the ORIGINAL client
+   (`tools/sim_client/scenarios/team.json`, 34 PASS / 0 FAIL) plus consign
+   (36/0), guild (49/0), signin (36/0) and dance (39/0).
+2. **The sim-harness `verfiy` timeout was NOT an env race** — it was a
+   real bug in the M14 `server/main.py` edit: the `advertise_ip` /
+   `_session_counter` init lines were accidentally swallowed into
+   `unregister_session`, so `next_session()` hit AttributeError on every
+   `verfiy`. Fixed (init lines dedented back into `GameServer.__init__`);
+   this also means no sandbox `/tmp` state is needed for the sim harness
+   besides `mono-complete` (`mcs`/`monodis` power `build.sh`).
 3. **Candidate next milestones** (each: client-path trace → implement →
    spec-audit → e2e test → real-client scenario):
-   - Team matchmaking / random selection (tags 214/216/681) already stubbed;
+   - Team matchmaking / random selection (tags 214/216/681) already stubbed
+     in `server/handlers_team.py` but not yet fully verified;
+   - A two-client variant of the sim harness for real multiplayer pushes
+     (team join + multi-copy entry from two `SimClient.exe` instances);
    - `ask_confirm(601)` / remaining unhandled server push tags;
    - Self-host the streamed map-scene assets (`Bundle/Scene/*.bundle`) so the
      real 3D scene loads (see `AGENTS.md` "Asset download");

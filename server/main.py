@@ -47,19 +47,18 @@ class GameServer:
         # reach a member standing in the map-loading / UI states too).
         self.sessions: dict = {}
         self.handlers = Handlers(self)
-
-    def register_session(self, char_id: int, session) -> None:
-        self.sessions[char_id] = session
-
-    def unregister_session(self, char_id: int) -> None:
-        self.sessions.pop(char_id, None)
-
         env_ip = config.ADVERTISE_IP or advertise_ip
         # default: whatever IP the client used to reach the login gate. The
         # client resolves the game hop itself when the gate advertises the
         # same host it is already talking to.
         self.advertise_ip = env_ip or ""
         self._session_counter = 0
+
+    def register_session(self, char_id: int, session) -> None:
+        self.sessions[char_id] = session
+
+    def unregister_session(self, char_id: int) -> None:
+        self.sessions.pop(char_id, None)
 
     def next_session(self) -> int:
         self._session_counter += 1

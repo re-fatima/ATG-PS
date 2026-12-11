@@ -11,6 +11,23 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 
+## Latest changes (2026-12-11, M14 verified via ORIGINAL client)
+
+- **ROOT-CAUSE FIX**: the M14 session-registry edit to `server/main.py`
+  accidentally nested the `advertise_ip`/`_session_counter` init lines
+  **inside `unregister_session`** instead of `__init__` (they were at 8-space
+  indent under the method def, so `__init__` ended at `Handlers(self)`).
+  Result: `next_session()` raised AttributeError on EVERY `verfiy`, the
+  handler died, the client saw "no response" — this was the *real* cause of
+  the intermittent sim-harness verfiy timeouts, not an env race. Fixed
+  (init lines dedented back into `__init__`); full suite **170 passed**,
+  sim scenarios all green (team 34/0, consign 36/0, guild 49/0, signin 36/0,
+  dance 39/0) against the ORIGINAL client, `check_protocol_specs` 0 issues.
+- **Lesson**: when editing `server/main.py`, verify `GameServer.__init__` is
+  not silently truncated by a nested `def` swallowing the tail of the method
+  (the file_editor insert put the two new methods mid-init). A quick
+  `GameServer(...)._session_counter` probe catches it.
+
 ## Latest changes (2026-12-10, M14 team/multi-copy WIP — see README "Next steps")
 
 - **Team system handlers live in `server/handlers_team.py`** (TeamHandlersMixin,
