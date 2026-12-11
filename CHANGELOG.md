@@ -6,6 +6,36 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Inherit system + full client-tag handler coverage
+
+- **Equipment "inherit" (transplant attribute) system** from the decompiled
+  `GameItem.InhertAttribute`/`GetInhertPrice` + `EquipInhertRootLogic.cs`:
+  - `equip_inhert` (184), `attribute_inhert` (302), `weapon_inhert` (305)
+    implemented. `attribute_inhert` is the real in-game path (choose a
+    random attribute, move it to the target piece, pay the gold fee);
+    `weapon_inhert` enforces weapon-only recipients.
+  - `game_data.inherit_price()` replicates `GameItem.GetInhertPrice`
+    (QualityData.EquipInherit / WeaponInherit by tier).
+  - Attribute slots are validated BEFORE the gold check (fixes the "insufficient
+    gold" reply race: state 2 = bad slot, state 3 = not enough gold).
+  - Tests: `tests/test_inhert_attrs.py` (valid move + fee, bad slot, no gold).
+- **Audit: every client→server request tag now has a handler.** After the
+  inherit work the audit showed 7 residual tags; each investigated against the
+  decompiled client and disposed of:
+  - `enter_empty_scene` (451) — REAL: `ActivityPoint.cs` SHOP_GATE interiors.
+    Implements `h_enter_empty_scene` (map switch like `enter_new_map`,
+    validated against the real `MapInfoData` id set, reply `{0:state}`).
+  - `real_pvp_register` (138), `open_multi_tower_reward` (283),
+    `request_guild_reward` (196), `equip_inlay` (304),
+    `enter_single_exp_scene` (276), `use_dance_sound_box` (314) — registered
+    in the v235 client's protocol table but have NO decompiled call site. They
+    are bound to `h_noop` (empty ack) so an errant send can never drop the
+    session, with REQUEST_SPECS added so the wire decode never raises.
+  - `tools/audit_protocol_coverage.py` now also prints the no-body/no-handler
+    tag list (12 tags, all server→client pushes).
+- `tools/check_protocol_specs.py`: 0 issues. Audit: **0** client→server
+  request tags missing a handler (was 9). Full suite: 208 passed, 9 skipped.
+
 ## 2026-12-10 — Big-pack shop flow (big sale / mystery shop)
 
 Wired the big-pack shop end-to-end from the decompiled `BigPackPageLogic.cs`

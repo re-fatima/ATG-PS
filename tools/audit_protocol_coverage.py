@@ -175,6 +175,8 @@ def main():
          sorted(missing_rpc))
     dump("client->server request tags (<500) with NO handler",
          sorted(missing_req_handlers))
+    dump("client tags with NO client body and NO server handler",
+         sorted(no_class))
 
     # Handler-only / spec-only tags the client does not know.
     h_no_cl = sorted(htags - set(names_by_tag.keys()))

@@ -700,6 +700,42 @@ class PvpHandlersMixin:
                                     exclude=wp.char_id)
         log.info("%s moved map %s -> %s", row["name"], old_map, map_id)
 
+    async def h_enter_empty_scene(self, s: Session, msg) -> None:
+        """enter_empty_scene {mapInfoId(0) STRING} — SHOP_GATE activity point
+        interior-map switch.
+
+        Evidence: analysis/ActivityPoint.cs — when a SHOP_GATE arrive-point has
+        a TargetMapID, the client sets CopySceneChange = true and sends
+        enter_empty_scene with that map id. The server switches the player
+        into the target map exactly like enter_new_map; replies {state(0)}.
+        """
+        wp = s.world_player
+        row = self._require_char(s)
+        if wp is None or row is None:
+            s.respond(msg, {0: 1})
+            return
+        map_id = str(msg.body.get(0, ""))
+        if not map_id or map_id not in GD.map_ids():
+            s.respond(msg, {0: 1})
+            log.info("%s refused enter_empty_scene (%r)", row["name"], map_id)
+            return
+        old_map = wp.map_id
+        self.server.world.leave(wp)
+        wp.map_id = map_id
+        self.server.db.save_position(row["id"], map_id, wp.pos["x"],
+                                     wp.pos["y"], wp.pos["z"], wp.pos["o"])
+        self.server.world.join(wp)
+        s.respond(msg, {0: 0})
+        for other in self.server.world.others(map_id, wp.char_id):
+            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+        for npc in self.server.world.npcs_in(map_id):
+            s.push(P.NPC_CREATE, {0: npc.blob()})
+        self.server.world.broadcast(map_id, P.AOI_ADD,
+                                    {0: W.encode_aoi_add(wp)},
+                                    exclude=wp.char_id)
+        log.info("%s entered empty scene %s (from %s)", row["name"],
+                 map_id, old_map)
+
     async def h_change_scene_line(self, s: Session, msg) -> None:
         """change_scene_line {line(0)} — switch map line (channel)."""
         wp = s.world_player

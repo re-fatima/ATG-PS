@@ -199,6 +199,22 @@ def _quality_rows(quality_id) -> list:
     return equipment_tables()["quality"].get(str(quality_id), [])
 
 
+def inherit_price(item_id, quality: int, is_weapon: bool) -> int:
+    """GameItem.GetInhertPrice replica: QualityData.EquipInherit /
+    WeaponInherit gold cost for inherit onto an item of a given quality tier.
+
+    Target's tier (white..red 0..5, QualityDataList index == GetItemQuality()).
+    """
+    row = equip_row(item_id)
+    if row is None:
+        return 0
+    qrows = _quality_rows(row.get("qualityid", ""))
+    if not qrows or quality < 0 or quality >= len(qrows):
+        return 0
+    key = "WeaponInherit" if is_weapon else "EquipInherit"
+    return int(qrows[quality].get(key, 0) or 0)
+
+
 def _quality_modulus(quality_id, item_quality: int) -> float:
     """QualityData.ModulusVal for a quality tier (white..red)."""
     rows = _quality_rows(quality_id)
@@ -505,6 +521,22 @@ def game_tables() -> dict:
         _path = Path(__file__).resolve().parent / "data" / "game_tables.json"
         _GAME_TABLES = json.loads(_path.read_text("utf-8"))
     return _GAME_TABLES
+
+
+def map_ids() -> set:
+    """The set of MapInfoData row ids (as strings) from the real tables."""
+    rows = game_tables().get("MapInfoData", []) or []
+    ids = set()
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        if "ID" in r and r["ID"]:
+            ids.add(str(r["ID"]))
+        else:
+            for k, v in r.items():
+                if isinstance(v, dict) and k:
+                    ids.add(str(k))
+    return ids
 
 
 _LOCALE = None

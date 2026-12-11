@@ -163,6 +163,25 @@ decompiled SprotoType classes (`tools/check_protocol_specs.py`, 0 issues),
 wire-type mismatches fixed, dead code removed, README + CHANGELOG rewritten.
 See [`CHANGELOG.md`](CHANGELOG.md) for the audit summary.
 
+**2026-12-10 (latest): inherit system + FULL client-tag handler coverage.**
+Every client→server request tag in the v235 protocol table now has a handler:
+- `attribute_inhert`(302)/`weapon_inhert`(305) implemented (the inherit
+  attribute-transplant system; `equip_inhert`(184) was pre-existing).
+  `game_data.inherit_price()` replicates `GameItem.GetInhertPrice` (QualityData
+  EquipInherit/WeaponInherit); attr-slot check runs BEFORE the gold check
+  (state 2 = bad slot, 3 = no gold). Tests: `tests/test_inhert_attrs.py`.
+- `enter_empty_scene`(451) implemented (`h_enter_empty_scene`, map switch like
+  `enter_new_map`, validated against the real `MapInfoData` id set via
+  `game_data.map_ids()`). Source: `ActivityPoint.cs` SHOP_GATE interiors.
+- The other leftovers (`real_pvp_register`138, `open_multi_tower_reward`283,
+  `request_guild_reward`196, `equip_inlay`304, `enter_single_exp_scene`276,
+  `use_dance_sound_box`314) have a protocol table entry but NO decompiled call
+  site in v235 — bound to `h_noop` (empty ack) + REQUEST_SPECS so an errant
+  send can never drop the session. `ask_confirm`(601) stays unhandled: it is a
+  server→client push we never emit.
+- `tools/audit_protocol_coverage.py` also prints the no-body/no-handler tag
+  list (12, all server→client pushes). Audit: 0 missing, suite 208 passed.
+
 **New agent? Start with [`SETUP.md`](SETUP.md)** for the run + device-connect
 quickstart, then read this file for the full protocol/RE notes.
 

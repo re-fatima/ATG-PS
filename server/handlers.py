@@ -91,6 +91,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.UNEQUIP_BADGE: self.h_unequip_badge,
             P.BADGE_MERGE: self.h_badge_merge,
             P.EQUIP_INHERT: self.h_equip_inhert,
+            P.ATTRIBUTE_INHERT: self.h_attribute_inhert,
+            P.WEAPON_INHERT: self.h_weapon_inhert,
             P.EQUIP_ENHANCE: self.h_equip_enhance,
             P.EQUIP_FASHION_ITEM: self.h_equip_fashion,
             P.UNEQUIP_FASHION_ITEM: self.h_unequip_fashion,
@@ -201,6 +203,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.PLAY_SOCIAL_DANCE: self.h_play_social_dance,
             P.UPDATE_SEX_MINI_SCORE: self.h_update_sex_mini_score,
             P.ENTER_NEW_MAP: self.h_enter_new_map,
+            P.ENTER_EMPTY_SCENE: self.h_enter_empty_scene,
             P.CHANGE_SCENE_LINE: self.h_change_scene_line,
             P.REQUEST_LINE_STATE: self.h_request_line_state,
             P.ENTER_TELEPORT_POINT: self.h_enter_teleport_point,
@@ -216,6 +219,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_RANK_PVP_DATA: self.h_request_rank_pvp_data,
             P.REQUEST_RANK_PVP_HISTORY: self.h_request_rank_pvp_history,
             P.TIANTI_REQ_WIN_COUNT_REWARDS: self.h_tianti_rewards,
+            P.REAL_PVP_REGISTER: self.h_noop,
+            P.OPEN_MULTI_TOWER_REWARD: self.h_noop,
+            P.REQUEST_GUILD_REWARD: self.h_noop,
             # tower
             P.REQUEST_TOWER_COPY_INFO: self.h_request_tower_info,
             P.ENTER_TOWER_COPY_INFO: self.h_request_tower_info,
@@ -289,6 +295,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ENTER_DOMIN_PK_SCENE: self.h_enter_domin_pk_scene,
             P.ENTER_GUILD_CITY_SCENE: self.h_enter_guild_city_scene,
             P.UPDATE_GUILD_DANCE_TIME: self.h_update_guild_dance_time,
+            # registered-but-unused client endpoints: ack so an errant send
+            # (e.g. an old cached path) never drops the connection. None of
+            # these has a decompiled call site in the v235 client.
+            P.EQUIP_INLAY: self.h_noop,
+            P.ENTER_SINGLE_EXP_SCENE: self.h_noop,
+            P.USE_DANCE_SOUND_BOX: self.h_noop,
         }
 
     # ------------------------------------------------------------------
@@ -2598,6 +2610,138 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         log.info("%s inherited %s exp (%s) from %s onto %s (lv %s->%s)",
                  row["name"], used, src_exp, src_id, dst_id, dst_level,
                  new_dst_level)
+
+    def _find_inhert_attr(self, char_id: int, src_id: int, dst_id: int,
+                          src_slot: int, dst_slot: int, weapon: bool) -> dict:
+        """Validate an attribute/weapon-inhert request and locate the source
+        attribute entry.
+
+        `weapon` picks weapon_inhert (SubType 0 pieces) vs attribute_inhert
+        (armor); both pieces must be equipment of the same family. Returns the
+        source random_attri entry to move, or None when the request is
+        invalid (different families, missing slot, same item).
+        """
+        db = self.server.db
+        sdef = economy.ITEMS.get(src_id, {})
+        ddef = economy.ITEMS.get(dst_id, {})
+        if sdef.get("type") != "equipment" or ddef.get("type") != "equipment":
+            return None
+        src_is_weapon = (sdef.get("slot") == 0)
+        if src_is_weapon != (ddef.get("slot") == 0) or src_is_weapon != weapon:
+            # weapon_inhert/attribute_inhert must match the piece family
+            return None
+        if src_id == dst_id:
+            return None
+        sa = db.get_item_attr(char_id, src_id)
+        for e in (sa.get("random_attri") or []):
+            if int(e.get("index", 0)) == src_slot:
+                return e
+        return None
+
+    async def _handle_inhert_move(self, s: Session, msg, weapon: bool) -> None:
+        """Shared body for attribute_inhert(302) / weapon_inhert(305).
+
+        Request: {index1(0) source IndexId (equipped piece), index2(1) target
+        IndexId (bag piece), attribute_index1(2) 1-based source attr slot,
+        attribute_index2(3) 1-based target slot}. The reply is just
+        {state(0)}; the client's update_item handler then refreshes the panel
+        via EquipInhertRootLogic.UpdateInhertItem.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        db = self.server.db
+        char_id = row["id"]
+        src_index = self._int(msg.body.get(0))
+        dst_index = self._int(msg.body.get(1))
+        src_slot = self._int(msg.body.get(2))
+        dst_slot = self._int(msg.body.get(3))
+        if None in (src_index, dst_index, src_slot, dst_slot):
+            s.respond(msg, {0: 2})
+            return
+        src = db.get_item_by_index(char_id, src_index)
+        dst = db.get_item_by_index(char_id, dst_index)
+        if src is None or dst is None or dst_index >= 10000:
+            # source may be worn or bagged; target must be a bag piece
+            s.respond(msg, {0: 2})
+            return
+        src_id, dst_id = src["item_id"], dst["item_id"]
+        entry = self._find_inhert_attr(char_id, src_id, dst_id, src_slot,
+                                       dst_slot, weapon)
+        if entry is None:
+            s.respond(msg, {0: 2})
+            return
+        # fee: GameItem.GetInhertPrice(target quality, isweapon) — the gold
+        # price the client showed (QualityData.EquipInherit/WeaponInherit)
+        dst_attr = db.get_item_attr(char_id, dst_id)
+        fee = GD.inherit_price(dst_id, int(dst_attr.get("quality", 0)),
+                               weapon)
+        if db.get_currency(char_id, economy.CURRENCY_GOLD) < fee:
+            s.respond(msg, {0: 3})
+            return
+        # MOVE: source loses the attribute, target slot takes a copy of it
+        sa = db.get_item_attr(char_id, src_id)
+        src_ra = [dict(e) for e in (sa.get("random_attri") or [])
+                  if int(e.get("index", 0)) != src_slot]
+        new_entry = dict(entry)
+        new_entry["index"] = dst_slot
+        dst_ra = [dict(e) for e in (dst_attr.get("random_attri") or [])
+                  if int(e.get("index", 0)) != dst_slot]
+        dst_ra.append(new_entry)
+        # re-derive the target's quality tier from its new attribute set so the
+        # colour always matches the attributes (repo convention; the client
+        # also recomputes GetQualityByScore on the next item sync)
+        db.set_item_attr(char_id, src_id, random_attri=src_ra)
+        db.set_item_attr(char_id, dst_id,
+                         random_attri=dst_ra,
+                         quality=GD._appraised_quality(dst_id, dst_ra))
+        db.add_currency(char_id, economy.CURRENCY_GOLD, -fee)
+        s.respond(msg, {0: 0})
+        # live-update client copies of both items (update_item handler feeds
+        # EquipInhertRootLogic.UpdateInhertItem and the equip bag)
+        src_attr = db.get_item_attr(char_id, src_id)
+        dst_attr = db.get_item_attr(char_id, dst_id)
+        dst_index_id = dst["id"] if dst_index < 10000 else dst_index
+        if src_index >= 10000:
+            slot = src_index - 10000
+            if db.get_equipped(char_id, slot) == src_id:
+                s.push(P.UPDATE_ITEM, P.encode_update_item(
+                    P.CONTAINER_EQUIPPACK, src_index,
+                    P.encode_gameitem(src_index, src_id,
+                                      quality=src_attr.get("quality", 0),
+                                      level=src_attr.get("level", 0),
+                                      appraise=src_attr.get("appraise", 0),
+                                      random_attri=src_attr.get(
+                                          "random_attri"),
+                                      parm=src_attr.get("parm"))))
+        else:
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_EQUIP_BACKPACK, src_index,
+                P.encode_gameitem(src_index, src_id,
+                                  quality=src_attr.get("quality", 0),
+                                  level=src_attr.get("level", 0),
+                                  appraise=src_attr.get("appraise", 0),
+                                  random_attri=src_attr.get("random_attri"),
+                                  parm=src_attr.get("parm"))))
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            P.CONTAINER_EQUIP_BACKPACK, dst_index_id,
+            P.encode_gameitem(dst_index_id, dst_id,
+                              quality=dst_attr.get("quality", 0),
+                              level=dst_attr.get("level", 0),
+                              appraise=dst_attr.get("appraise", 0),
+                              random_attri=dst_attr.get("random_attri"),
+                              parm=dst_attr.get("parm"))))
+        self._sync_backpack(s, char_id)
+        self._refresh_attr_push(s, char_id)
+        log.info("%s %s-inherit %s->%s (attrs %d->%d, fee %d)",
+                 row["name"], "weapon" if weapon else "armor",
+                 src_id, dst_id, src_slot, dst_slot, fee)
+
+    async def h_attribute_inhert(self, s: Session, msg) -> None:
+        await self._handle_inhert_move(s, msg, weapon=False)
+
+    async def h_weapon_inhert(self, s: Session, msg) -> None:
+        await self._handle_inhert_move(s, msg, weapon=True)
 
     async def h_equip_enhance(self, s: Session, msg) -> None:
         """equip_enhance (167): raise a bag equipment item's upgrade level.

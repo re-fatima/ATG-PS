@@ -97,6 +97,8 @@ EQUIP_REFINE = 183    # refine (equip-strengthen) an accessory part
 EQUIP_INHERT = 184    # inherit upgrade/refine from one item to another
 EQUIP_ENHANCE = 167   # equip upgrade (enhance) using EquipmentUpgradeData
 BADGE_MERGE = 199     # merge badge fragments into a badge
+ATTRIBUTE_INHERT = 302   # move an armor's random attribute to a bag piece
+WEAPON_INHERT = 305      # move a weapon's skill/attribute to a bag weapon
 # consign auction house
 CONSIGN_SALE_ITEM = 186
 CONSIGN_CANCEL_SALE = 187
@@ -294,6 +296,13 @@ TIANTI_REQ_WIN_COUNT_REWARDS = 157
 TIANTTI_RESULT = 551
 REAL_PVP_REGISTER = 138
 REAL_PVP_STATE = 548
+
+# --- registered-but-unused client endpoints (v1.19 never sends them) --------
+OPEN_MULTI_TOWER_REWARD = 283  # claim the reward of a multi-tower floor
+EQUIP_INLAY = 304              # embed a gem/diamond into equipment
+ENTER_SINGLE_EXP_SCENE = 276   # enter the solo EXP copy scene
+REQUEST_GUILD_REWARD = 196     # collect a guild welfare reward by id
+ENTER_EMPTY_SCENE = 451        # SHOP_GATE activity: enter an interior map
 
 # --- tower (climb floors of npcs) -------------------------------------------
 REQUEST_TOWER_COPY_INFO = 202
@@ -515,6 +524,8 @@ TAG_NAMES = {
     EQUIP_APPRAISE: "equip_appraise",
     EQUIP_REFINE: "equip_refine",
     EQUIP_INHERT: "equip_inhert",
+    ATTRIBUTE_INHERT: "attribute_inhert",
+    WEAPON_INHERT: "weapon_inhert",
     BADGE_MERGE: "badge_merge",
     OPEN_ITEM_PACKAGE: "open_item_package",
     RET_OPEN_ITEM_PACKAGE: "ret_open_item_package",
@@ -726,6 +737,11 @@ TAG_NAMES = {
     TIANTTI_RESULT: "tiantti_result",
     REAL_PVP_REGISTER: "real_pvp_register",
     REAL_PVP_STATE: "real_pvp_state",
+    OPEN_MULTI_TOWER_REWARD: "open_multi_tower_reward",
+    EQUIP_INLAY: "equip_inlay",
+    ENTER_SINGLE_EXP_SCENE: "enter_single_exp_scene",
+    REQUEST_GUILD_REWARD: "request_guild_reward",
+    ENTER_EMPTY_SCENE: "enter_empty_scene",
     REQUEST_TOWER_COPY_INFO: "request_tower_copy_info",
     RET_REQUEST_TOWER_COPY_INFO: "ret_request_tower_copy_info",
     ENTER_TOWER_COPY_INFO: "enter_tower_copy_info",
@@ -927,6 +943,16 @@ REQUEST_SPECS = {
     REQUEST_DANCE_STATE_INFO: {},
     PLAY_SOCIAL_DANCE: {0: "i", 1: "s"},       # {ServerId, danceId}
     UPDATE_SEX_MINI_SCORE: {0: "s", 1: "i"},   # {activityId, score}
+    # --- registered-but-unused in the v235 client (spec kept for wire sanity):
+    # use_dance_sound_box {index, x, z} — see line 934
+    REAL_PVP_REGISTER: {0: "i"},             # {state}: toggle live-pvp list
+    OPEN_MULTI_TOWER_REWARD: {0: "i", 1: "i"},  # {index, floor}
+    EQUIP_INLAY: {0: "i", 1: "i", 2: "i", 3: "i"},  # {index1,index2,d1,d2}
+    ENTER_SINGLE_EXP_SCENE: {0: "s"},        # {id}: solo EXP copy scene
+    REQUEST_GUILD_REWARD: {0: "s"},          # {id}: guild welfare reward
+    # enter_empty_scene {mapInfoId}: SHOP_GATE activity interior map switch
+    # (ActivityPoint.cs); handled server-side like enter_new_map
+    ENTER_EMPTY_SCENE: {0: "s"},
     USE_DANCE_SOUND_BOX: {0: "i", 1: "i", 2: "i"},  # {index, x, z}
     ENTER_SCUFFLE_BATTLE: {0: "s", 1: "i"},    # {scuffle ID, floor}
     # violent-street PVP drop pickup: {serverId(0)} (registered client
@@ -982,6 +1008,12 @@ REQUEST_SPECS = {
     EQUIP_ENHANCE: {0: "i", 1: "i"},
     # inherit: {indexId1(0), containerType1(1), indexId2(2), containerType2(3)}
     EQUIP_INHERT: {0: "i", 1: "i", 2: "i", 3: "i"},
+    # attribute/weapon inherit:
+    # {index1(0), index2(1), attribute_index1(2), attribute_index2(3)} —
+    # EquipInhertRootLogic.OnClickInhertBtn sends source IndexId, target
+    # IndexId and the 1-based random-attr slots (GetindexAtt index) on each.
+    ATTRIBUTE_INHERT: {0: "i", 1: "i", 2: "i", 3: "i"},
+    WEAPON_INHERT: {0: "i", 1: "i", 2: "i", 3: "i"},
     # badge_merge: {indexId(0) bag fragment index, nextItemId(1) target badge
     #               id STRING, count(2)} — BadgeMergeRootLogic
     BADGE_MERGE: {0: "i", 1: "s", 2: "i"},
@@ -1199,6 +1231,8 @@ RESPONSE_SPECS = {
     #                         allstar(3) i optional}
     EQUIP_REFINE: {0: "i", 1: "i", 2: "i", 3: "i"},
     EQUIP_INHERT: {0: "i", 1: "i", 2: "i", 3: "o", 4: "o"},  # state, c1, c2, item1, item2
+    ATTRIBUTE_INHERT: {0: "i"},  # {state} (0 success / 2 invalid / 3 no gold)
+    WEAPON_INHERT: {0: "i"},
     BADGE_MERGE: {0: "i"},
     RET_OPEN_ITEM_PACKAGE: {0: "i", 1: "oa"},
     RET_REQUEST_UPDATE_STORAGEPACK: {0: "oa"},
