@@ -134,6 +134,141 @@ async def test_copy_scene_unknown_id_rejected(server):
     await c.close()
 
 
+async def _clear_copy(c, srv, char_id, copy_id):
+    """Drive a full manual clear of a copy and drain its reward push."""
+    cdef = economy.COPY_SCENES[copy_id]
+    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: str(copy_id)})
+    assert resp.body[0] == 0
+    sess = _server_session(srv, char_id)
+    for wave_index in range(len(cdef["waves"])):
+        state = sess.copy_scene
+        deadline = asyncio.get_event_loop().time() + 2.0
+        while state["wave"] <= wave_index and \
+                asyncio.get_event_loop().time() < deadline:
+            await asyncio.sleep(0.05)
+        for npc_id in list(state["npc_ids"]):
+            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
+                               {0: char_id, 1: str(npc_id)})
+            assert resp.body[0] == 0
+        if wave_index + 1 < len(cdef["waves"]):
+            nxt = await c.next_push(P.NEXT_WAVE)
+            assert nxt is not None
+    await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+
+
+@pytest.mark.asyncio
+async def test_copy_swipe_out(server):
+    """copy_swipe_out: blocked before a clear, then wipes the cleared copy."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Swiper")
+
+    # uncleared copy: swipe is rejected (client gates on BestGrade too)
+    resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "1", 1: True})
+    assert resp.body[0] == 3
+
+    await _clear_copy(c, srv, char_id, 1)
+    cdef = economy.COPY_SCENES[1]
+    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+
+    # wipe: same payout as a manual clear, then the refreshed copy list is
+    # pushed (the client closes its wait box in sync_copyscenes_info)
+    resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "1", 1: True})
+    assert resp.body[0] == 0
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
+        gold_before + cdef["reward"]["gold"]
+    syn = await c.next_push(P.SYNC_COPYSCENES_INFO)
+    assert syn is not None, "sync_copyscenes_info push after swipe-out"
+    tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+    assert tips is not None, "wipe-out reward tips"
+
+    # unknown copy id -> state 2
+    resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "999", 1: True})
+    assert resp.body[0] == 2
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_use_skill_buff(server):
+    """use_skill_buff accepts a buff list {serverId, effinfoId}."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Bufmeister")
+    buff_blob = sproto.encode_object({0: 123, 1: "eff_001"})
+    resp = await c.rpc(P.USE_SKILL_BUFF,
+                       {0: sproto.encode_object_array([buff_blob])})
+    assert resp.body[0] == 0
+    resp = await c.rpc(P.USE_SKILL_BUFF, {0: sproto.encode_object_array([])})
+    assert resp.body[0] == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_car_chase_result_persists_best(server):
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Racer")
+    resp = await c.rpc(P.CAR_CHASE_RESULT, {0: True, 1: 3000, 2: "win"})
+    assert resp.body[0] == 0
+    assert srv.db.get_progress(char_id, "car_chase_best") == 3000
+    resp = await c.rpc(P.CAR_CHASE_RESULT, {0: True, 1: 2500, 2: "win"})
+    assert srv.db.get_progress(char_id, "car_chase_best") == 2500
+    resp = await c.rpc(P.CAR_CHASE_RESULT, {0: True, 1: 2800, 2: "win"})
+    assert srv.db.get_progress(char_id, "car_chase_best") == 2500
+    # a loss never overrides the best
+    resp = await c.rpc(P.CAR_CHASE_RESULT, {0: False, 1: 0, 2: "lose"})
+    assert srv.db.get_progress(char_id, "car_chase_best") == 2500
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_watch_video_info_reward(server):
+    """watch_video_info credits diamonds per ad, capped daily."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "AdWatcher")
+    cap = economy.VIDEO_REWARD["daily_cap"]
+    per = economy.VIDEO_REWARD["diamond_per_ad"]
+    dia_before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+    for i in range(cap):
+        resp = await c.rpc(P.WATCH_VIDEO_INFO, {0: 0})
+        assert resp.body[0] == 0, "ad #%d accepted" % (i + 1)
+    assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
+        dia_before + per * cap
+    resp = await c.rpc(P.WATCH_VIDEO_INFO, {0: 0})
+    assert resp.body[0] == 2, "ad cap reached"
+    assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
+        dia_before + per * cap
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_buy_big_pack(server):
+    """buy_big_pack grants the real DailyBuyData row, once per day."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PackBuyer")
+
+    resp = await c.rpc(P.BUY_BIG_PACK, {0: "999"})
+    assert resp.body[0] == 2, "unknown pack rejected"
+
+    pack = economy.big_pack("1")
+    assert pack is not None and pack["items"], "real DailyBuyData row"
+    dia_before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+    cash_before = srv.db.get_currency(char_id, economy.CURRENCY_CASH)
+
+    resp = await c.rpc(P.BUY_BIG_PACK, {0: "1"})
+    assert resp.body[0] == 0
+    assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
+        dia_before - pack["value"]
+    # cash reward (ItemID 1001) landed
+    cash_gain = next((cnt for iid, cnt in pack["items"] if iid == 1001), 0)
+    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) == \
+        cash_before + cash_gain
+
+    tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+    assert tips is not None, "big-pack reward tips push"
+
+    resp = await c.rpc(P.BUY_BIG_PACK, {0: "1"})
+    assert resp.body[0] == 3, "already bought today"
+    await c.close()
+
+
 @pytest.mark.asyncio
 async def test_rank_pvp_ladder_flow(server):
     """opponent picker (133/542) -> select_pk_character (135) -> fight -> result.

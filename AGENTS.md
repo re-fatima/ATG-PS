@@ -3,6 +3,31 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, M18 welfare/minigame handlers)
+
+- **Wired 5 more unhandled client->server tags (22 -> 17).**
+  - `copy_swipe_out(232)`: daily-copy wipe button — rejects uncleared copies
+    (`{0:3}`), grants the same payout as a manual clear, then PUSHES
+    `sync_copyscenes_info(555)` (regenerated per-copy list) so the client
+    closes its 232 wait box; no response class exists, the grant rides
+    `SHOW_REWARD_ITEMS_TIPS` + backpack sync.
+  - `use_skill_buff(209)`: parses `{0: List<buff>}` where each element is
+    `{id(serverId), effinfoId}` and records the application. Buffs are
+    rendered client-side; there is no relay push tag, so no broadcast.
+  - `car_chase_result(193)`: persists `car_chase_best` (best time) from
+    `{state, param1=time, param2=text}`; losses never override.
+  - `watch_video_info(452)`: credits 5 diamonds/ad up to a 20/day cap via
+    `progress` keys `ad_day`/`ad_watched` (no VideoData table ships in the
+    APK; payout is a documented server assumption).
+  - `buy_big_pack(272)`: purchases a REAL `DailyBuyData` row (`economy.big_pack`)
+    for `Value` diamonds, once per calendar-day key `big_pack_<id>_day`;
+    ItemID 1001/1002 map to cash/ingot currency, the rest to bag items.
+- New constants/specs in `server/protocol.py` (tags 193/209/232/272/452),
+  dispatch entries in `handlers.py`, handlers in `handlers_pvp.py`.
+  `tools/audit_protocol_coverage.py`: handlers **208**, request specs **170**,
+  response specs **159**, unhandled (<500) **17**. `check_protocol_specs.py`
+  still 0 issues. Full suite **192 passed, 9 skipped**.
+
 ## Latest changes (2026-12-10, mission-dialog session)
 
 - **Mission dialogs / surveys DONE & committed (M16).**

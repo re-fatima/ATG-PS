@@ -6,6 +6,28 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 — Welfare/minigame handlers (M18)
+
+Wired five more unhandled client→server tags (22 → 17) with real handlers,
+specs, tests and docs:
+
+- `copy_swipe_out` (232): daily-copy wipe — cleared-copy gate, same payout as
+  a manual clear, refreshes the client via the `sync_copyscenes_info` push.
+- `use_skill_buff` (209): accepts the `List<buff>` `{serverId, effinfoId}`
+  report; buffs are client-rendered so no relay push.
+- `car_chase_result` (193): persists the best chase time (`car_chase_best`).
+- `watch_video_info` (452): rewarded-ad diamonds, daily-capped via
+  `progress` (`ad_day`/`ad_watched`); payout is a documented assumption
+  (no VideoData table ships in the APK).
+- `buy_big_pack` (272): purchases a real `DailyBuyData` row for `Value`
+  diamonds once per day (`economy.big_pack`), mapping 1001/1002 currency rows.
+
+Coverage after: handlers **208**, request specs **170**, response specs **159**,
+unhandled client→server (<500) **17**; `check_protocol_specs.py` 0 issues;
+test suite **192 passed, 9 skipped**. New tests:
+`test_copy_swipe_out`, `test_use_skill_buff`, `test_car_chase_result_persists_best`,
+`test_watch_video_info_reward`, `test_buy_big_pack` (tests/test_pvp_dungeons.py).
+
 ## 2026-12-10 — Rank-PvP ladder wire rework (M17)
 
 - **`request_random_rank_pvp_opponent(133)`** is now a fire-and-forget push

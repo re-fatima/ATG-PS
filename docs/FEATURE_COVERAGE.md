@@ -105,12 +105,22 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | Enter owned guild city | partial | `enter_guild_city_scene(322)` acked but no map switch (streamed scene bundles absent) |
 | Facebook link/unlink | partial | No-op ack (state 0) so the linking UI closes; no FB graph integration on a revival server |
 
+## Welfare & minigames (M18)
+
+| System | Status | Notes |
+|--------|--------|-------|
+| Copy swipe-out | ✔ server | `copy_swipe_out(232)` requires the copy cleared (BestGrade), grants the same payout, pushes `sync_copyscenes_info` so the client closes its wait box |
+| Rewarded video ads | ✔ server | `watch_video_info(452)` credits diamonds per ad capped daily (payout is a server assumption — no VideoData table ships in the APK) |
+| Car-chase minigame | partial | `car_chase_result(193)` persists the best time (`car_chase_best`); no gold payout — the chase reward rides the copy result flow |
+| Big packs / daily buy | ✔ server | `buy_big_pack(272)` purchases a real `DailyBuyData` row for `Value` diamonds, once per calendar day; cash/ingot rows map to currency |
+| Skill-buff report | ✔ server | `use_skill_buff(209)` accepts + records `{serverId, effinfoId}` buffs (buffs are client-rendered; no relay tag exists) |
+
 ## Explicitly unsupported registry
 
 Tags the client defines but the server deliberately does not implement, with
 the reason. (Current counts from `tools/audit_protocol_coverage.py`:
-client tags **409**, server handlers **200**, RPC tags **19**, RPC handlers
-**18/19**, unhandled request tags (<500) **23**.)
+client tags **409**, server handlers **208**, RPC tags **19**, RPC handlers
+**18/19**, unhandled request tags (<500) **17**.)
 
 - **`ask_confirm` (601)** — a *server→client* confirm-prompt push
   (`attachAskHandler("ask_confirm_handler.ask_confirm_request")` returns
@@ -118,9 +128,13 @@ client tags **409**, server handlers **200**, RPC tags **19**, RPC handlers
   no client output is produced on the other tags because of it.
 - **Facebook graph flows** — token exchange/verification against
   `graph.facebook.com` (dead third party). Ack-only; see above.
-- **23 client→server requests (`<500`) with no handler** — mostly
+- **17 client→server requests (`<500`) with no handler** — mostly
   client-only UI effects (`use_dance_sound_box`, …) whose server side is
   nonexistent or purely broadcast. They are logged, never guessed.
+  (`copy_swipe_out`, `use_skill_buff`, `car_chase_result`, `watch_video_info`
+  and `buy_big_pack` moved OUT of this list in M18: the swipe/wipe, buff
+  report, car-chase record, rewarded-ad and daily-big-pack purchases are now
+  served by real handlers.)
   (`local_character_attack`, `gather_other_player` and the mission-dialog
   tags `update_misison_parm`/`update_misison_complete` moved OUT of this
   list: the in-world PvP handler applies damage, the revenge warp handler

@@ -253,6 +253,13 @@ ENTER_TELEPORT_POINT = 251
 GATHER_OTHER_PLAYER = 321
 UPDATE_PLAYER_MAP_INFO = 324
 
+# --- client-only / miscellaneous request tags --------------------------------
+COPY_SWIPE_OUT = 232        # daily-copy swipe-out (wipe a cleared copy)
+USE_SKILL_BUFF = 209        # client reports buffs applied by a skill
+CAR_CHASE_RESULT = 193      # car-chase minigame result {state, time, str}
+WATCH_VIDEO_INFO = 452      # rewarded-ad viewed; server credits a reward
+BUY_BIG_PACK = 272          # DailyBuyData pack purchase {receive_id? -> ID}
+
 # --- rank pvp (tianTi ladder) ----------------------------------------------
 REQUEST_RANDOM_RANK_PVP_OPPONENT = 133
 RET_REQUEST_RANDOM_RANK_PVP_OPPONENT = 542
@@ -600,6 +607,11 @@ TAG_NAMES = {
     SINGLE_COPY_SCENE_NPC_DIE: "single_copy_scene_npc_die",
     ASK_COPYSCENES_INFO: "ask_copyscenes_info",
     STOP_LEAVE_COPY: "stop_leave_copy",
+    COPY_SWIPE_OUT: "copy_swipe_out",
+    USE_SKILL_BUFF: "use_skill_buff",
+    CAR_CHASE_RESULT: "car_chase_result",
+    WATCH_VIDEO_INFO: "watch_video_info",
+    BUY_BIG_PACK: "buy_big_pack",
     NEXT_WAVE: "next_wave",
     COPY_SCENE_RESULT: "copy_scene_result",
     SYNC_COPYSCENES_INFO: "sync_copyscenes_info",
@@ -1018,6 +1030,11 @@ REQUEST_SPECS = {
     LEAVE_COPY_SCENE: {},
     SINGLE_COPY_SCENE_NPC_DIE: {0: "i", 1: "s", 2: "i", 3: "i", 4: "i"},
     ASK_COPYSCENES_INFO: {},
+    COPY_SWIPE_OUT: {0: "s", 1: "b"},          # copyInfoId(string), reaminItem
+    USE_SKILL_BUFF: {0: "oa"},                 # List<buff> {id, effinfoId}
+    CAR_CHASE_RESULT: {0: "b", 1: "i", 2: "s"},  # state, param1(time), param2(text)
+    WATCH_VIDEO_INFO: {0: "i"},                # state (0 = ad finished)
+    BUY_BIG_PACK: {0: "s"},                    # pack ID (DailyBuyData row)
     ENTER_NEW_MAP: {0: "s"},                    # map id
     CHANGE_SCENE_LINE: {0: "i"},
     REQUEST_LINE_STATE: {0: "s"},
@@ -1211,6 +1228,11 @@ RESPONSE_SPECS = {
     RET_SLOT_SUM_REWARD: {0: "i"},
     UPDATE_LINE_STATE: {0: "ia"},
     SYNC_COPYSCENES_INFO: {0: "oa"},
+    COPY_SWIPE_OUT: {0: "i"},
+    USE_SKILL_BUFF: {0: "i"},
+    CAR_CHASE_RESULT: {0: "i"},
+    WATCH_VIDEO_INFO: {0: "i"},
+    BUY_BIG_PACK: {0: "i"},
     ENTER_NEW_MAP: {0: "i"},
     CHANGE_SCENE_LINE: {0: "i"},
     ENTER_TELEPORT_POINT: {0: "i"},

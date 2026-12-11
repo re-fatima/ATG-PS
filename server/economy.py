@@ -421,6 +421,52 @@ RANK_PVP = {
     "max_times": 10,             # ladder fights per day (PlayerRankPVPData.MaxRankTimes)
 }
 
+# --- rewarded video ads (watch_video_info 452) -------------------------------
+# No VideoData config survives in the shipped Data.bundle, so the per-ad
+# payout is a server-side assumption (documented, not client-sourced).
+VIDEO_REWARD = {
+    "diamond_per_ad": 5,
+    "daily_cap": 20,
+}
+
+
+def day_key() -> str:
+    """Local calendar day key (YYYY-MM-DD) for daily-reset progress keys."""
+    import time
+    return time.strftime("%Y-%m-%d")
+
+
+# --- big packs / daily buy (buy_big_pack 272) --------------------------------
+# Rewards come from the real DailyBuyData table (ContentValues are strings).
+# `value` = the diamond cost; items 1001/1002 are cash/ingot currency rows.
+def big_pack(pack_id) -> dict | None:
+    rows = GD.game_tables().get("DailyBuyData") or []
+    for r in rows:
+        if str(r.get("ID")) != str(pack_id):
+            continue
+        items = []
+        for slot in range(1, 6):
+            iid = r.get("ItemID%d" % slot)
+            cnt = r.get("ItemCount%d" % slot)
+            if iid:
+                try:
+                    items.append((int(iid), int(cnt)))
+                except (TypeError, ValueError):
+                    pass
+        return {
+            "id": str(pack_id),
+            "items": items,
+            "value": int(r.get("Value") or 0),
+        }
+    return None
+
+
+try:
+    BIG_PACK_IDS = [str(r.get("ID")) for r in
+                    (GD.game_tables().get("DailyBuyData") or [])]
+except Exception:
+    BIG_PACK_IDS = []
+
 # --- slot machine ------------------------------------------------------------
 # three reels of 0..5; three of a kind pays 10x, a pair pays 2x
 SLOT = {

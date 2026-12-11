@@ -142,16 +142,172 @@ class PvpHandlersMixin:
         if row is None:
             s.respond(msg, {0: 1})
             return
+        s.respond(msg, {0: sproto.encode_object_array(
+            await self._copyscenes_info_blobs(s, row["id"]))})
+
+    async def _copyscenes_info_blobs(self, s: Session, char_id: int):
         db = self.server.db
         blobs = []
         for copy_id, cdef in economy.COPY_SCENES.items():
-            best = db.get_progress(row["id"], "copy_best_%d" % copy_id)
+            best = db.get_progress(char_id, "copy_best_%d" % copy_id)
             blobs.append(sproto.encode_object({
                 0: copy_id,
                 1: best,
                 2: 1 if best >= len(cdef["waves"]) else 0,
             }))
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        return blobs
+
+    async def h_copy_swipe_out(self, s: Session, msg) -> None:
+        """copy_swipe_out {copyInfoId(str), reaminItem}.
+
+        The daily-copy wipe button (DailyCopyUIRootLogic.OnClickWipeOutBtn)
+        requires the copy fully cleared (BestGrade) and then asks the server
+        to instantly re-clear it. The client has no response class for this
+        tag: it closes its wait box 232 in the sync_copyscenes_info handler,
+        so we grant the reward, force best=cleared and PUSH the refreshed
+        copy list (same body as ask_copyscenes_info).
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        db = self.server.db
+        copy_id = self._int(msg.body.get(0))
+        cdef = economy.COPY_SCENES.get(copy_id)
+        if cdef is None:
+            s.respond(msg, {0: 2})   # unknown copy scene
+            return
+        best = db.get_progress(char_id, "copy_best_%d" % copy_id)
+        if best < len(cdef["waves"]):
+            s.respond(msg, {0: 3})   # not cleared yet — cannot wipe
+            return
+        s.respond(msg, {0: 0})
+        # wipe = instant re-clear at the same reward as a manual clear
+        await self._grant_copy_reward(s, cdef["reward"])
+        s.push(P.SYNC_COPYSCENES_INFO, {0: sproto.encode_object_array(
+            await self._copyscenes_info_blobs(s, char_id))})
+        log.info("char %s wiped copy %s", row["name"], copy_id)
+
+    async def h_use_skill_buff(self, s: Session, msg) -> None:
+        """use_skill_buff {0: List<buff>} — client reports buffs a skill
+        applied to {serverId targets}. No relay push exists in the protocol;
+        buffs are rendered locally by each client, so the server just records
+        the application for audit/debug.
+        """
+        row = self._require_char(s)
+        buffs = msg.body.get(0)
+        if row is None or not isinstance(buffs, list):
+            s.respond(msg, {0: 1})
+            return
+        applied = []
+        for blob in buffs:
+            b = sproto.decode_typed(sproto.as_bytes(blob), {0: "i", 1: "s"})
+            applied.append((b.get(0, 0), b.get(1, "")))
+        s.respond(msg, {0: 0})
+        if applied:
+            log.info("char %s applied %d buff(s): %s", row["name"],
+                     len(applied), applied[:5])
+
+    async def h_car_chase_result(self, s: Session, msg) -> None:
+        """car_chase_result {state(b), param1(time), param2(text)} — the
+        client reports its car-chase minigame result; persist the best time
+        per copy (a parked copyscene_info.BestGrade sync rides this).
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        db = self.server.db
+        success = bool(msg.body.get(0))
+        run_time = self._int(msg.body.get(1, 0))
+        if success:
+            best = db.get_progress(char_id, "car_chase_best")
+            if run_time and (not best or run_time < best):
+                db.set_progress(char_id, "car_chase_best", run_time)
+        s.respond(msg, {0: 0})
+        log.info("char %s car chase %s time=%s", row["name"],
+                 "win" if success else "lose", run_time)
+
+    async def h_watch_video_info(self, s: Session, msg) -> None:
+        """watch_video_info {state} — rewarded-ad finished. Credit the
+        ConfigData-style ad reward to the viewer (no response class, so the
+        payout rides reward-tips + backpack pushes). Capped per day by the
+        same progress-key machinery used for daily pvp.
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        db = self.server.db
+        day = economy.day_key()
+        watched = db.get_progress(char_id, "ad_day") or 0
+        if day != watched:
+            db.set_progress(char_id, "ad_day", day)
+            db.set_progress(char_id, "ad_watched", 0)
+        n = db.get_progress(char_id, "ad_watched") or 0
+        cap = economy.VIDEO_REWARD["daily_cap"]
+        if n >= cap:
+            s.respond(msg, {0: 2})   # no more rewamped ads today
+            return
+        s.respond(msg, {0: 0})
+        db.set_progress(char_id, "ad_watched", n + 1)
+        diamond = economy.VIDEO_REWARD["diamond_per_ad"]
+        db.add_currency(char_id, economy.CURRENCY_DIAMOND, diamond)
+        s.push(P.SHOW_REWARD_ITEMS_TIPS,
+               P.encode_reward_tips([(1003, diamond)]))
+        self._sync_backpack(s, char_id)
+        log.info("char %s watched ad #%d (+%d diamond)", row["name"],
+                 n + 1, diamond)
+
+    async def h_buy_big_pack(self, s: Session, msg) -> None:
+        """buy_big_pack {ID(str)} — purchase a DailyBuyData pack.
+
+        The big-sale / mystery-shop page (BigPackPageLogic.OnClickBuyBtn)
+        opens a 10 s wait box on tag 272 then sends the pack ID. There is no
+        response class, so the payout rides SHOW_REWARD_ITEMS_TIPS +
+        SYNC_BACKPACK_ITEM pushes; each pack is buyable once per calendar day
+        (name "DailyBuyData") and costs `Value` diamonds.
+        """
+        row = self._require_char(s)
+        if row is None:
+            s.respond(msg, {0: 1})
+            return
+        char_id = row["id"]
+        db = self.server.db
+        raw = msg.body.get(0)
+        if raw is None:
+            s.respond(msg, {0: 2})
+            return
+        pack = economy.big_pack(self._int(raw))
+        if pack is None:
+            s.respond(msg, {0: 2})       # unknown pack
+            return
+        day = economy.day_key()
+        if db.get_progress(char_id, "big_pack_%s_day" % pack["id"]) == day:
+            s.respond(msg, {0: 3})       # already bought today
+            return
+        if db.get_currency(char_id, economy.CURRENCY_DIAMOND) < pack["value"]:
+            s.respond(msg, {0: 4})       # not enough diamonds
+            return
+        db.add_currency(char_id, economy.CURRENCY_DIAMOND, -pack["value"])
+        db.set_progress(char_id, "big_pack_%s_day" % pack["id"], day)
+        s.respond(msg, {0: 0})
+        tips = []
+        for item_id, cnt in pack["items"]:
+            if item_id == 1001:
+                db.add_currency(char_id, economy.CURRENCY_CASH, cnt)
+            elif item_id == 1002:
+                db.add_currency(char_id, economy.CURRENCY_INGOT, cnt)
+            else:
+                db.add_item(char_id, item_id, cnt)
+            tips.append((item_id, cnt))
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
+        self._sync_backpack(s, char_id)
+        log.info("char %s bought big pack %s (+%d diamond)",
+                 row["name"], pack["id"], -pack["value"])
 
     async def _grant_copy_reward(self, s: Session, reward: dict) -> None:
         """Shared payout for a cleared dungeon."""
