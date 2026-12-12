@@ -459,6 +459,7 @@ REQUEST_DANCE_STATE_INFO = 313
 SYNC_DANCE_STATE_INFO = 686
 PLAY_SOCIAL_DANCE = 275        # broadcast: I'm dancing {id, danceId}
 AOI_SOCIAL_DANCE = 657         # push: nearby/visible player is dancing
+COMB_VALUE_UP_TIP = 651        # push: {current, next} — gear-up combat-value overlay
 UPDATE_SEX_MINI_SCORE = 277    # M19 time-activity type 8 score {id, score}
 USE_DANCE_SOUND_BOX = 314      # place a dance sound box at a map position
 REQUEST_GUILD_MAP_INFO = 319
@@ -827,6 +828,7 @@ TAG_NAMES = {
     PLAY_SOCIAL_DANCE: "play_social_dance",
     AOI_SOCIAL_DANCE: "aoi_social_dance",
     UPDATE_SEX_MINI_SCORE: "update_sex_mini_score",
+    COMB_VALUE_UP_TIP: "comb_value_up_tip",
     USE_DANCE_SOUND_BOX: "use_dance_sound_box",
     REQUEST_GUILD_MAP_INFO: "request_guild_map_info",
     RET_REQUEST_GUILD_MAP_INFO: "ret_request_guild_map_info",
@@ -1443,6 +1445,7 @@ RESPONSE_SPECS = {
     START_ENTER_GAME: {0: "i"},     # state
     UPDATE_COPYSCENE_INFO: {0: "o"},  # copyscene_info
     NOTIFY_COPY_START_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # end_time,type,wave_time,curWave
+    COMB_VALUE_UP_TIP: {0: "i", 1: "i"},   # gear-up overlay {current, next}
     COPY_SWIPE_OUT: {0: "i"},
     USE_SKILL_BUFF: {0: "i"},
     CAR_CHASE_RESULT: {0: "i"},

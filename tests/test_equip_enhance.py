@@ -136,3 +136,36 @@ async def test_enhance_unknown_item_is_ignored(server):
         assert srv.db.get_item_count(char_id, 3001) == 0
     finally:
         await c.close()
+
+
+@pytest.mark.asyncio
+async def test_enhance_worn_weapon_pushes_comb_value_up_tip(server):
+    """Enhancing a worn weapon raises the combat value and pushes
+    comb_value_up_tip(651) {current, next}.
+
+    analysis/comb_value_up_tip_handler.cs hands {current, next} to
+    FightingValUpgradeRootLogic for the count-up overlay, so `current` is the
+    pre-upgrade power and `next` the persisted post-upgrade power.
+    """
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "CombTip")
+        worn_weapon = srv.db.get_equipped(char_id, 0)
+        assert worn_weapon is not None          # starting outfit has a weapon
+        srv.db.add_item(char_id, 3001, 500)     # enhance material
+        srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 500_000)
+        old_power = (srv.db.get_char_data(char_id) or {}).get("power") or 0
+
+        resp = await c.rpc(P.EQUIP_ENHANCE, {0: 10000})   # worn slot 0
+        assert resp.body[0] == 0
+
+        tip = await c.next_push(P.COMB_VALUE_UP_TIP)
+        assert tip.body[1] > tip.body[0]          # value went up
+        assert tip.body[0] == old_power           # current = pre power
+        assert tip.body[1] == (srv.db.get_char_data(
+            char_id) or {}).get("power")          # next = persisted power
+        assert srv.db.list_item_attrs(char_id)[worn_weapon]["level"] == 1
+    finally:
+        await c.close()

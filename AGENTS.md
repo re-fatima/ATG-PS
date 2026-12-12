@@ -3,6 +3,32 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, leaderboards + combat-value tip + push specs)
+
+- **Every leaderboard tab is live.** `request_top_rank_list(191)`→598 now
+  serves all 7 boards the client's `RANK_TYPE` enum exposes: FIGHT (combat
+  value), LEVEL (character level), GUILD (member count), LADDER (rank-pvp
+  `pvp_score`, desc), TOWER (cleared `tower_floor`, desc), CAR (best
+  `car_chase_best` chase time, ASC), SEX (sex-mini score via
+  `update_sex_mini_score(277)`). Only record-holders appear. Tests:
+  `tests/test_rank_list.py`.
+- **`comb_value_up_tip(651)` wired.** The push was registered client-side
+  (`comb_value_up_tip_handler` → `FightingValUpgradeRootLogic.Reset(pre,
+  next)`, the count-up overlay) but never emitted by the server. It now fires
+  from the gear-progression flows that actually move the combat value —
+  `equip_enhance(167)` (the blast of the source is its `K*itemLevel` term),
+  `equip_item`, `equip_appraise` on worn gear, `equip_inhert` —
+  whenever `power > old_power`, with `{current: old_power, next: power}`.
+  NOTE: `equip_refine` does NOT change `combValue` (refine attrs feed only
+  the displayed stats, not per-item combat values), so it never tips.
+- **Protocol spec audit**: the 5 server pushes missing RESPONSE_SPECS
+  (AOI_ADD, NOTIFY_COPY_START_INFO, NPC_CREATE, START_ENTER_GAME,
+  UPDATE_COPYSCENE_INFO) got shapes; `REQUEST_DANCE_STATE_INFO` gained
+  `{detail}`; 27 more TAG_NAMES added. `tools/check_protocol_specs.py`:
+  uncovered 115, issues 0. Push shapes the test harness decodes land in
+  RESPONSE_SPECS (`decode_response` reads it), though the client itself
+  decodes pushes with the REQUEST class.
+
 ## Latest changes (battle-info damage board — bar fight / wild boss / guild boss)
 
 - **`request_battle_info(231)` / `start_battle(220)` / `ret_battle_info(627)`

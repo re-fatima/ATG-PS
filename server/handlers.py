@@ -2105,7 +2105,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.SYNC_FASHION_BACKPACK_ITEM,
                {0: sproto.encode_object_array(blobs)})
 
-    def _refresh_attr_push(self, s: Session, char_id: int) -> tuple:
+    def _refresh_attr_push(self, s: Session, char_id: int,
+                           notify_comb: bool = False) -> tuple:
         """Recompute the equipped-set combat value, persist it and push an
         aoi_update_attribute so the character panel's combValue and the
         in-world weapon model refresh after equipping unequipping/appraising."""
@@ -2118,6 +2119,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                     attrs=attr_map,
                                     refine=db.get_refine_levels(char_id))
         data = db.get_char_data(char_id)
+        old_power = int(data.get("power", 0) or 0)
         data["power"] = power
         db.set_char_data(char_id, data)
         db.set_max_hp(char_id, hp)
@@ -2136,6 +2138,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
             weapon_id, W._equip_visual_parts(equip, row["profession"]),
             ingot=ingot))
+        if notify_comb and power > old_power:
+            # comb_value_up_tip reuses the level-up overlay for gear gains:
+            # it counts up from the previous combat value to the new one.
+            s.push(P.COMB_VALUE_UP_TIP, {0: old_power, 1: power})
         return power, hp
 
     async def h_request_change_pk_mode(self, s: Session, msg) -> None:
@@ -2321,7 +2327,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                               level=attr.get("level", 0),
                               appraise=1,
                               random_attri=attr.get("random_attri"))))
-        self._refresh_attr_push(s, char_id)
+        self._refresh_attr_push(s, char_id, notify_comb=True)
         self._sync_backpack(s, char_id)
         log.info("char %d equipped %s on slot %d", char_id, item_id, slot)
 
@@ -2414,7 +2420,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                               appraise=1, random_attri=ra)))
         # push the new gold balance (appraise fee); refresh power if the piece
         # is worn so its improved quality is reflected live
-        self._refresh_attr_push(s, char_id)
+        self._refresh_attr_push(s, char_id, notify_comb=True)
         self._sync_backpack(s, char_id)
         log.info("char %d appraised %s", char_id, item_id)
 
@@ -2496,6 +2502,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.set_refine_level(char_id, part, level)
         refine = db.get_refine_levels(char_id)
         allstar = sum(int(v) for v in refine.values())
+        # refine bonuses feed the displayed attributes, not the combat value,
+        # so no comb_value_up_tip here
         self._refresh_attr_push(s, char_id)
         self._sync_backpack(s, char_id)
         s.respond(msg, {0: 0, 1: part, 2: level, 3: allstar})
@@ -2716,7 +2724,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.UPDATE_ITEM, P.encode_update_item(
             c2, dst_index,
             P.encode_gameitem(dst_index, dst_id, level=new_dst_level)))
-        self._refresh_attr_push(s, char_id)
+        self._refresh_attr_push(s, char_id, notify_comb=True)
         self._sync_backpack(s, char_id)
         log.info("%s inherited %s exp (%s) from %s onto %s (lv %s->%s)",
                  row["name"], used, src_exp, src_id, dst_id, dst_level,
@@ -2843,7 +2851,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                               random_attri=dst_attr.get("random_attri"),
                               parm=dst_attr.get("parm"))))
         self._sync_backpack(s, char_id)
-        self._refresh_attr_push(s, char_id)
+        self._refresh_attr_push(s, char_id, notify_comb=True)
         log.info("%s %s-inherit %s->%s (attrs %d->%d, fee %d)",
                  row["name"], "weapon" if weapon else "armor",
                  src_id, dst_id, src_slot, dst_slot, fee)
@@ -2937,7 +2945,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                               level=target,
                               parm=[prev_exp + need_exp] +
                                    list(a.get("parm") or [0])[1:])))
-        self._refresh_attr_push(s, char_id)
+        self._refresh_attr_push(s, char_id, notify_comb=True)
         s.respond(msg, {0: 0})
         self._bump_daily_active(char_id, 8)      # DAILY_ACTIVE_TYPE.EQUIP_UPGRADE
         log.info("%s enhanced %s (part %s) %s -> lv %s (exp +%s, gold -%s)",
