@@ -328,6 +328,24 @@ def test_chat_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_shop_scenario():
+    """Shop list + purchase (143/144 -> 554/652) decoded by the ORIGINAL
+    client: the shop_item object-list decodes through the client's read_obj_list
+    and the buy result carries the granted shop_item + count."""
+    r = _run(os.path.join(SCENARIOS, "shop.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc ask_shop_list [143] sent (fire-and-forget)" in out, out
+    assert "push ret_ask_shop_list [554] decoded=request" in out, out
+    assert "expect shop_list.Count == 6" in out, out
+    assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
+    assert "push ret_buy_shop_item [652] decoded=request" in out, out
+    assert "expect state == 0" in out, out
+    assert "expect count == 1" in out, out
+    assert "rpc character_list [103] decoded=response" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_scenario():
     """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
     driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,
