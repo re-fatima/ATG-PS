@@ -1,79 +1,272 @@
 {
   "name": "guild",
-  "timeout": 8.0,
+  "timeout": 12.0,
   "steps": [
-    {"rpc": "visitor", "request": {},
-     "save":  [{"path": "id", "var": "accountId"},
-               {"path": "key", "var": "accountKey"}],
-     "expect": {"state": 0}},
-    {"rpc": "verfiy", "request": {"id": "$accountId", "key": "$accountKey",
-                                  "versionCode": "1.012.017"},
-     "save":  [{"path": "session", "var": "sessionId"}],
-     "expect": {"state": 0, "dataVersionCode": "235"}},
-    {"rpc": "login", "request": {"session": "$sessionId", "id": "$accountId",
-                                 "logintype": 1, "version": "1.012.017",
-                                 "unityVersion": "Unity4.7", "serverId": 1},
-     "expect": {"dataVersionCode": "235"}},
-    {"rpc": "character_list"},
-    {"rpc": "character_create",
-     "request": {"character": {"name": "MonoGuild", "profession": 1}},
-     "save":  [{"path": "character.id", "var": "charId"}],
-     "expect": {"errno": 0}},
-    {"rpc": "character_pick", "request": {"id": "$charId"},
-     "expect": {"errno": 1}},
-    {"wait_pushes": 5.0,
-     "see": [{"tag": "enter_map", "expect": {"mapInfoId": 11}},
-             {"tag": "main_player_create"},
-             {"tag": "sync_skill_info"}]},
-
-    {"rpc": "request_guild_map_info", "mode": "fb", "request": {}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "ret_request_guild_map_info",
-              "expect": {"guild_map_info.101.id": "101",
-                         "guild_map_info.105.id": "105",
-                         "guild_map_info.101.guildId": 0,
-                         "guild_map_info.101.state": 0}}]},
-
-    {"rpc": "request_domin_info", "mode": "fb", "request": {}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "ret_domin_info",
-              "expect": {"domin_infos.1.id": "1",
-                         "domin_infos.6.id": "6",
-                         "domin_infos.1.state": 0}}]},
-
-    {"rpc": "request_guild_boss", "mode": "fb", "request": {}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "ret_request_guild_boss",
-              "expect": {"guild_boss.1001.id": "1001",
-                         "guild_boss.1007.id": "1007",
-                         "level": 0,
-                         "guild_map_info.103.id": "103"}}]},
-
-    {"rpc": "request_guild_map_domine_top", "mode": "fb",
-     "request": {"id": "101"}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "ret_guild_map_domine_top",
-              "expect": {"my_rank": -1, "my_rank2": -1}}]},
-
-    {"rpc": "open_guild_boss", "mode": "fb", "request": {"id": "1001"}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "ret_open_guild_boss",
-              "expect": {"ok": true,
-                         "guild_boss.id": "1001"}}]},
-
-    {"rpc": "enter_guild_boss_scene", "mode": "fb", "request": {"id": "1001"}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "npc_create"},
-             {"tag": "count_down"}]},
-
-    {"rpc": "enter_domin_pk_scene", "mode": "fb", "request": {"id": "1"}},
-    {"wait_pushes": 2.0,
-     "see": [{"tag": "npc_create"},
-             {"tag": "count_down"}]},
-
-    {"rpc": "require_domin_rewards", "mode": "fb",
-     "request": {"id": "1", "index": 0, "cost": false}},
-
-    {"rpc": "character_list"}
+    {
+      "rpc": "visitor",
+      "request": {},
+      "save": [
+        {
+          "path": "id",
+          "var": "accountId"
+        },
+        {
+          "path": "key",
+          "var": "accountKey"
+        }
+      ],
+      "expect": {
+        "state": 0
+      }
+    },
+    {
+      "rpc": "verfiy",
+      "request": {
+        "id": "$accountId",
+        "key": "$accountKey",
+        "versionCode": "1.012.017"
+      },
+      "save": [
+        {
+          "path": "session",
+          "var": "sessionId"
+        }
+      ],
+      "expect": {
+        "state": 0,
+        "dataVersionCode": "235"
+      }
+    },
+    {
+      "rpc": "login",
+      "request": {
+        "session": "$sessionId",
+        "id": "$accountId",
+        "logintype": 1,
+        "version": "1.012.017",
+        "unityVersion": "Unity4.7",
+        "serverId": 1
+      },
+      "expect": {
+        "dataVersionCode": "235"
+      }
+    },
+    {
+      "rpc": "character_list"
+    },
+    {
+      "rpc": "character_create",
+      "request": {
+        "character": {
+          "name": "MonoGuild",
+          "profession": 1
+        }
+      },
+      "save": [
+        {
+          "path": "character.id",
+          "var": "charId"
+        }
+      ],
+      "expect": {
+        "errno": 0
+      }
+    },
+    {
+      "rpc": "character_pick",
+      "request": {
+        "id": "$charId"
+      },
+      "expect": {
+        "errno": 1
+      }
+    },
+    {
+      "wait_pushes": 5.0,
+      "see": [
+        {
+          "tag": "enter_map",
+          "expect": {
+            "mapInfoId": 11
+          }
+        },
+        {
+          "tag": "main_player_create"
+        },
+        {
+          "tag": "sync_skill_info"
+        }
+      ]
+    },
+    {
+      "rpc": "map_ready",
+      "mode": "fb",
+      "request": {}
+    },
+    {
+      "pump": 1.0
+    },
+    {
+      "rpc": "request_guild_map_info",
+      "mode": "fb",
+      "request": {}
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "ret_request_guild_map_info",
+          "expect": {
+            "guild_map_info.101.id": "101",
+            "guild_map_info.105.id": "105",
+            "guild_map_info.101.guildId": 0,
+            "guild_map_info.101.state": 0
+          }
+        }
+      ]
+    },
+    {
+      "rpc": "request_domin_info",
+      "mode": "fb",
+      "request": {}
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "ret_domin_info",
+          "expect": {
+            "domin_infos.1.id": "1",
+            "domin_infos.6.id": "6",
+            "domin_infos.1.state": 0
+          }
+        }
+      ]
+    },
+    {
+      "rpc": "request_guild_boss",
+      "mode": "fb",
+      "request": {}
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "ret_request_guild_boss",
+          "expect": {
+            "guild_boss.1001.id": "1001",
+            "guild_boss.1007.id": "1007",
+            "level": 0,
+            "guild_map_info.103.id": "103"
+          }
+        }
+      ]
+    },
+    {
+      "rpc": "request_guild_map_domine_top",
+      "mode": "fb",
+      "request": {
+        "id": "101"
+      }
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "ret_guild_map_domine_top",
+          "expect": {
+            "my_rank": -1,
+            "my_rank2": -1
+          }
+        }
+      ]
+    },
+    {
+      "rpc": "open_guild_boss",
+      "mode": "fb",
+      "request": {
+        "id": "1001"
+      }
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "ret_open_guild_boss",
+          "expect": {
+            "ok": true,
+            "guild_boss.id": "1001"
+          }
+        }
+      ]
+    },
+    {
+      "rpc": "enter_guild_boss_scene",
+      "mode": "fb",
+      "request": {
+        "id": "1001"
+      }
+    },
+    {
+      "rpc": "request_battle_info",
+      "mode": "fb",
+      "request": {}
+    },
+    {
+      "wait_pushes": 3.0,
+      "see": [
+        {
+          "tag": "ret_battle_info",
+          "expect": {
+            "HasBattle_info": true,
+            "type": 0,
+            "battle_info.my_rank": 1,
+            "battle_info.all_damage": 0,
+            "battle_info.HasEnd_time": true
+          }
+        }
+      ]
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "npc_create"
+        },
+        {
+          "tag": "count_down"
+        }
+      ]
+    },
+    {
+      "rpc": "enter_domin_pk_scene",
+      "mode": "fb",
+      "request": {
+        "id": "1"
+      }
+    },
+    {
+      "wait_pushes": 2.0,
+      "see": [
+        {
+          "tag": "npc_create"
+        },
+        {
+          "tag": "count_down"
+        }
+      ]
+    },
+    {
+      "rpc": "require_domin_rewards",
+      "mode": "fb",
+      "request": {
+        "id": "1",
+        "index": 0,
+        "cost": false
+      }
+    },
+    {
+      "rpc": "character_list"
+    }
   ]
 }

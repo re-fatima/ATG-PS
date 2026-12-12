@@ -1697,8 +1697,11 @@ class PvpHandlersMixin:
             for bdef in (GD.game_tables().get("WildBossData") or []):
                 if str(bdef.get("MapID") or "") == str(wp.map_id):
                     return ("wild", str(bdef.get("ID") or ""), 0)
-            if getattr(s, "battle_key", None):
-                return (s.battle_key[0], s.battle_key[1], 0)
+        # wild-boss matching needs the map, but a guild-boss scene registers
+        # its board on entry even before the client lands on the map, so the
+        # per-session battle_key fallback must not sit behind wp.
+        if getattr(s, "battle_key", None):
+            return (s.battle_key[0], s.battle_key[1], 0)
         return None
 
     async def h_request_battle_info(self, s: Session, msg) -> None:

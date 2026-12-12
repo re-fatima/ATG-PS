@@ -475,6 +475,12 @@ def test_guild_scenario():
     assert "expect ok == True" in out, out
     assert "push npc_create [509] decoded=request" in out, out
     assert "push count_down [553] decoded=request" in out, out
+    # the damage-board poll the guild-boss scene drives while in the fight
+    assert "rpc request_battle_info [231] sent (fire-and-forget)" in out, out
+    assert "push ret_battle_info [627] decoded=request" in out, out
+    assert "expect battle_info.my_rank == 1" in out, out
+    assert "expect battle_info.all_damage == 0" in out, out
+    assert "expect battle_info.HasEnd_time == True" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 

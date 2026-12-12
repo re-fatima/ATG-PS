@@ -19,6 +19,7 @@ from server import sproto
 from tests.test_e2e import server  # noqa: F401  (pytest fixture)
 from tests.test_economy import (decode_object_array, fresh_account,
                                 login_and_pick)
+from tests.test_economy import _connect
 
 
 def _guild_blob_create(srv, name):
@@ -280,3 +281,47 @@ async def test_guild_battle_round_resolution(server):
     finally:
         await a.close()
         await b.close()
+
+
+async def _pick_only(game_port, name):
+    """Visitor -> verfiy -> login -> create -> pick WITHOUT entering a map
+    (matches the sim harness's guild flow, which never sends map_ready)."""
+    c = await _connect(game_port)
+    resp = await c.rpc(P.VISITOR, {})
+    account_id = sproto.as_str(resp.body[0])
+    key = sproto.as_str(resp.body[1])
+    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    session_id = resp.body[1]
+    await c.rpc(P.LOGIN, {0: session_id, 1: account_id, 2: 0,
+                          3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345})
+    general = sproto.encode_object({0: name, 2: 0})
+    resp = await c.rpc(P.CHARACTER_CREATE, {0: general})
+    char_id = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                                  {0: "i", 1: "o", 2: "o", 3: "o",
+                                   4: "i", 5: "i"})[0]
+    await c.rpc(P.CHARACTER_PICK, {0: char_id})
+    await c.drain(0.4)
+    return c, char_id
+
+
+@pytest.mark.asyncio
+async def test_battle_info_served_without_map_entry(server):
+    """enter_guild_boss_scene registers the damage board on session entry;
+    a request_battle_info poll must serve it (my_rank 1) even before the
+    client lands on a map (sim harness sends no map_ready). The battle_key
+    fallback used to sit behind the world-player guard, so those players got
+    an empty board."""
+    srv, gate_port, game_port = server
+    c, char_id = await _pick_only(game_port, "BossNoMap")
+    try:
+        await c.send_fb(P.ENTER_GUILD_BOSS_SCENE, {0: "1001"})
+        await asyncio.sleep(0.3)
+        frame = await c.push_rpc(P.REQUEST_BATTLE_INFO, {}, P.RET_BATTLE_INFO)
+        info = sproto.decode_typed(frame.body[0],
+                                   {0: "oa", 1: "i", 2: "i", 3: "i",
+                                    4: "s", 5: "i"})
+        assert frame.body[1] == 0    # type 0 = plain boss board
+        assert info[1] == 1          # the entering player ranks first
+        assert info[3] == 0          # no damage dealt yet
+    finally:
+        await c.close()
