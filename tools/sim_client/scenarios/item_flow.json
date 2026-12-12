@@ -30,6 +30,10 @@
                {"tag": "sync_backpack_item"} ] },
     { "rpc": "change_item_state", "mode": "fb",
       "request": {"indexId": 10003} },
-    { "pump": 0.5 }
+    { "rpc": "use_item", "mode": "fb",
+      "request": {"indexId": 1},
+      "note": "bag index 1 is the unequipped armour; use_item must refuse to consume gear" },
+    { "wait_pushes": 1.8,
+      "see": [ {"tag": "ret_use_item"} ] }
   ]
 }

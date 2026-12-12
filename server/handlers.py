@@ -1808,6 +1808,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         item_id = brow["item_id"]
         count = msg.body.get(1, 1)
+        idef = economy.ITEMS.get(item_id, {})
+        if idef.get("type") in ("equipment", "badge", "fashion"):
+            # never let use_item destroy gear; the client only sends it for
+            # consumables/packs and sends equip via equip_item instead.
+            s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
+            return
         if brow["count"] < count:
             s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
             return
@@ -1821,7 +1827,52 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         else:
             s.push(P.UPDATE_ITEM, P.encode_update_item(
                 P.CONTAINER_ITEM_BACKPACK, index_id))
+        self._apply_item_use(s, char_id, item_id)
         self._sync_backpack(s, char_id)
+
+    def _apply_item_use(self, s: Session, char_id: int, item_id: int) -> None:
+        """Apply a use_item's server-side effect from its real ItemData.
+
+        The client only consumes the stack on ret_use_item success; the
+        actual HP/currency/exp change rides an aoi_update_attribute push
+        (ExpLineRootLogic.UpdateExp reads level/exp, the HUD money reads
+        money1, the HP frame reads hp/max_hp). The granted amount is the
+        ItemData `Function` column (stored as `use_effect`).
+        """
+        idef = economy.ITEMS.get(item_id)
+        if not idef:
+            return
+        itype = idef.get("item_type", "")
+        amount = int(idef.get("use_effect") or 0)
+        if amount <= 0:
+            return
+        db = self.server.db
+        if itype in ("3", "27"):
+            # POTION / POTION_2: restore Function HP, capped at max_hp.
+            hp, max_hp = db.get_hp(char_id)
+            new_hp = min(hp + amount, max_hp)
+            if new_hp != hp:
+                db.set_hp(char_id, new_hp)
+                self._refresh_attr_push(s, char_id)
+        elif itype == "7":        # ADD_COIN -> money1
+            db.add_currency(char_id, economy.CURRENCY_CASH, amount)
+            self._refresh_attr_push(s, char_id)
+        elif itype == "8":        # ADD_GOLD -> gold bars
+            db.add_currency(char_id, economy.CURRENCY_INGOT, amount)
+            self._refresh_attr_push(s, char_id)
+        elif itype == "9":        # ADD_DIAMOND
+            db.add_currency(char_id, economy.CURRENCY_DIAMOND, amount)
+            self._refresh_attr_push(s, char_id)
+        elif itype == "12":       # DKP -> guild contribution
+            db.add_currency(char_id, economy.CURRENCY_CONTRIBUTE, amount)
+            self._refresh_attr_push(s, char_id)
+        elif itype == "11":       # ADD_EXP
+            _level, exp_left = db.add_exp(char_id, amount)
+            self._refresh_attr_push(s, char_id, exp=exp_left)
+        elif itype == "10":       # ADD_HONOR -> title exp
+            t_level, t_exp = self._add_title_exp(char_id, amount)
+            self._refresh_attr_push(s, char_id,
+                                    title_level=t_level, title_exp=t_exp)
 
     async def h_sell_item(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -2166,10 +2217,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                {0: sproto.encode_object_array(blobs)})
 
     def _refresh_attr_push(self, s: Session, char_id: int,
-                           notify_comb: bool = False) -> tuple:
+                           notify_comb: bool = False,
+                           exp: int = None,
+                           title_level: int = None,
+                           title_exp: int = None) -> tuple:
         """Recompute the equipped-set combat value, persist it and push an
         aoi_update_attribute so the character panel's combValue and the
-        in-world weapon model refresh after equipping unequipping/appraising."""
+        in-world weapon model refresh after equipping/unequipping/appraising.
+        `exp` / `title_level` / `title_exp` override the pushed values when
+        the caller granted experience/honor (use_item packs, mission rewards)."""
         db = self.server.db
         row = db.get_character(char_id)
         equip = db.list_equipped_quality(char_id)
@@ -2195,10 +2251,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if wp is not None:
             wp.weapon_item_id = weapon_id
             wp.equip = equip
+        if exp is None:
+            exp = row["exp"]
+        if title_level is None or title_exp is None:
+            _t = db.get_title(char_id)
+            title_level = _t["level"]
+            title_exp = _t["exp"]
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
-            char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
+            char_id, cur_hp, exp, row["level"], hp, gold, diamond, power,
             weapon_id, W._equip_visual_parts(equip, row["profession"]),
-            ingot=ingot))
+            ingot=ingot, title_level=title_level, title_exp=title_exp))
         if notify_comb and power > old_power:
             # comb_value_up_tip reuses the level-up overlay for gear gains:
             # it counts up from the previous combat value to the new one.

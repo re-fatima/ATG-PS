@@ -208,3 +208,39 @@ async def test_use_item_consumes_from_backpack(server):
     assert srv.db.get_item_count(char_id, 1) == 2
 
     await c.close()
+
+
+@pytest.mark.asyncio
+async def test_use_item_grants_currency_and_heals(server):
+    """Use-item effects come from the real ItemData Function (use_effect):
+    potions (type 3/27) restore HP, coin/gold packs (7/8) bank currency."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PackWrangler")
+    db = srv.db
+
+    # HP potion 9001 (ItemType 3, Function=30000): heal capped at max_hp
+    db.add_item(char_id, 9001, 2)
+    idx = db.get_item_index(char_id, 9001)
+    _, max_hp = db.get_hp(char_id)
+    db.set_hp(char_id, 1)
+    resp = await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
+    assert resp.body[0] == 1
+    hp, max_hp2 = db.get_hp(char_id)
+    assert hp == min(1 + 30000, max_hp2)
+    assert db.get_item_count(char_id, 9001) == 1
+
+    # coin pack 5001 (ItemType 7, Function=500000): money1 += 500000
+    db.add_item(char_id, 5001, 1)
+    idx = db.get_item_index(char_id, 5001)
+    before = db.get_currency(char_id, economy.CURRENCY_CASH)
+    await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
+    assert db.get_currency(char_id, economy.CURRENCY_CASH) == before + 500000
+
+    # gold-bar pack 5004 (ItemType 8, Function=100): ingot += 100
+    db.add_item(char_id, 5004, 1)
+    idx = db.get_item_index(char_id, 5004)
+    before = db.get_currency(char_id, economy.CURRENCY_INGOT)
+    await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
+    assert db.get_currency(char_id, economy.CURRENCY_INGOT) == before + 100
+
+    await c.close()

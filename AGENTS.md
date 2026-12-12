@@ -3,6 +3,31 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, use_item effects from real ItemData.Function)
+
+- **`use_item` now grants real-world effects** (`_apply_item_use` in
+  server/handlers.py, driven by `economy.ITEMS` entries). The enrichment loop
+  in `server/economy.py` stores each real item's raw `ItemData.ItemType`
+  (`item_type`) and its `Function` amount (`use_effect`), and `h_use_item`
+  applies: POTION(3)/POTION_2(27) → restore Function HP capped at max_hp;
+  ADD_COIN(7) → money1; ADD_GOLD(8) → gold bars (ingot); ADD_DIAMOND(9) →
+  diamond; DKP(12) → guild contribution; ADD_EXP(11) → exp;
+  ADD_HONOR(10) → title exp. Each grant pushes the fresh balances through
+  `_refresh_attr_push` (which now also carries the CURRENT exp and title
+  level/exp instead of 0 — the client's ExpLine reads real progress after any
+  equip/appraise refresh).
+- **`use_item` REFUSES gear** (`equipment`/`badge`/`fashion`) — success 0 and
+  no stack change — so a stray/malicious request can't destroy equipment that
+  the client only manages through `equip_item`.
+- **Boxes are NOT consumed via use_item** — the client opens type-15 packages
+  through the separate `open_item_package(224)` → `ret_open_item_package(617)`
+  flow (`h_open_item_package`, already implemented), so `_apply_item_use`
+  leaves their Function alone.
+- Verified by `tests/test_economy.py::test_use_item_grants_currency_and_heals`
+  and the original-client Mono sim (`item_flow.json` now ends with a `use_item`
+  on the unequipped armour that the ORIGINAL `Assembly-CSharp` encoder sends;
+  server replies ret_use_item success=0 and the client decodes it — 20 PASS).
+
 ## Latest changes (2026-12-10, spawn/visuals + original-client sim validation)
 
 - **Spawn position canonicalized to the main city.** `W.entry_spawn(row)`

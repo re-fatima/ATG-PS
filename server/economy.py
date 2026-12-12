@@ -118,17 +118,27 @@ def _price_base(value):
 
 for _iid, _row in GD.item_table().items():
     _name = GD.localize(_row.get("Name", ""))
-    _typ = _ITEM_TYPE_OF.get(_row.get("ItemType", ""), "consumable")
+    _itype = _row.get("ItemType", "")    # raw client enum number (see below)
+    _typ = _ITEM_TYPE_OF.get(_itype, "consumable")
     _price = _price_base(_row.get("Price"))
+    # The usable/one-shot items carry their granted amount in ItemData
+    # Function (5001..5006 = coin/gold packs, 9001..9006 = potions, ...).
+    _effect = _ec_int(_row.get("Function"))
     if _iid in ITEMS:
         _it = ITEMS[_iid]
         if not _it.get("name") or "{#" in str(_it.get("name")):
             _it["name"] = _name or _it["name"]
         if _price:
             _it.setdefault("sell_price", _price)
+        _it.setdefault("item_type", _itype)      # 3 potion, 7 add_coin, ...
+        if _effect:
+            _it.setdefault("use_effect", _effect)
     elif _price:
         ITEMS[_iid] = {"name": _name or str(_iid), "type": _typ,
-                       "price": _price, "sell_price": _price}
+                       "price": _price, "sell_price": _price,
+                       "item_type": _itype}
+        if _effect:
+            ITEMS[_iid]["use_effect"] = _effect
 
 # --- cars --------------------------------------------------------------------
 # legacy placeholder cars (shop goods 901-903 reference ids 1-3)
