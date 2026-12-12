@@ -3,6 +3,20 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, offline mailbox delivery + wire-tag sweep)
+
+- **The mailbox is PURELY push-driven, so offline mail is now re-delivered at
+  login.** `FriendInfo.UserMailList` is filled ONLY by `mail_update(531)`
+  pushes — there is NO client request that fetches the mailbox list
+  (`SendMailBox` is the GM report form; `MailUIRootLogic` only sends
+  `mail_operation(123)`). `req_offline_chat(168)` is the client's one-and-only
+  init call, so `h_req_offline_chat` now pushes EVERY persisted mail as a
+  `mail_update` (`_push_mail_updates`), so a player who got mail while away
+  still sees it in the box after relogin. `mail_operation` op 0 (read) now
+  persists via a new `mails.read` column (schema migration added), and the
+  re-delivery emits `readTime`/`mailState` accordingly so the client shows it
+  marked read. New regression test `test_offline_mail_delivered_on_req_offline_chat`.
+
 ## Latest changes (2026-12-10, wire-tag drift sweep — 3 encoders fixed)
 
 - **A systematic sweep found THREE hand-written encoders using property-index

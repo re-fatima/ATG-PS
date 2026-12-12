@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS mails (
     gold        INTEGER NOT NULL DEFAULT 0,
     diamond     INTEGER NOT NULL DEFAULT 0,
     collected   INTEGER NOT NULL DEFAULT 0,
+    read        INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL
 );
 
@@ -396,6 +397,11 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE characters ADD COLUMN car_colors TEXT"
                 " NOT NULL DEFAULT '{}'")
+        mcols = {r["name"] for r in self._conn.execute(
+            "PRAGMA table_info(mails)")}
+        if "read" not in mcols:
+            self._conn.execute(
+                "ALTER TABLE mails ADD COLUMN read INTEGER NOT NULL DEFAULT 0")
         fcols = {r["name"] for r in self._conn.execute(
             "PRAGMA table_info(friends)")}
         if "status" not in fcols:
@@ -1648,6 +1654,12 @@ class Database:
     def set_mail_collected(self, mail_id: int) -> None:
         self._conn.execute(
             "UPDATE mails SET collected = 1 WHERE id = ?", (mail_id,))
+        self._conn.commit()
+
+    def mark_mail_read(self, char_id: int, mail_id: int) -> None:
+        self._conn.execute(
+            "UPDATE mails SET read = 1 WHERE id = ? AND char_id = ?",
+            (mail_id, char_id))
         self._conn.commit()
 
     def delete_mail(self, char_id: int, mail_id: int) -> None:

@@ -574,6 +574,61 @@ async def test_mail_flow(server):
 
 
 @pytest.mark.asyncio
+async def test_offline_mail_delivered_on_req_offline_chat(server):
+    # The mailbox has NO fetch request: FriendInfo.UserMailList is filled
+    # ONLY by mail_update(531) pushes. req_offline_chat(168) is the client's
+    # one-and-only init call, so persisted mails must be re-pushed there.
+    srv, gate_port, game_port = server
+    a, a_id = await login_and_pick(game_port, "MailerOffline")
+    b_acct = fresh_account(srv)
+    b, b_id = await login_and_pick(game_port, "MailRecvOffline",
+                                   account=b_acct)
+    await a.drain(0.4)   # aoi_add for b's arrival
+    await b.close()      # B goes OFFLINE before the mail arrives
+
+    resp = await a.rpc(P.SEND_MAIL, {0: b_id, 1: "While away", 2: "Body"})
+    assert resp.body[0] == 0
+    assert len(srv.db.list_mails(b_id)) == 1
+
+    # B returns and runs the init sync: the mail must be re-pushed as a
+    # mail_update with the client's request layout and readTime=0/mailState=0.
+    b = await _relogin_pick(game_port, b_acct, b_id, "MailRecvOffline")
+    # req_offline_chat has no response class — it answers with pushes, so use
+    # push_rpc and wait for the re-delivered mail_update.
+    upd = await b.push_rpc(P.REQ_OFFLINE_CHAT, {}, P.MAIL_UPDATE)
+    assert upd is not None
+    mu = upd.body
+    assert mu[1] == 5 and mu[3] == "While away" and mu[5] == b_id
+    assert mu[7] == "Body" and mu[8] == 0 and mu[6] == 0
+
+    # Marking read persists; a later relogin re-delivers it marked read so
+    # the client shows it as already opened/collected.
+    resp = await b.rpc(P.MAIL_OPERATION, {0: mu[0], 1: 0})
+    assert resp.body[0] == 0
+    assert srv.db.get_mail(b_id, mu[0])["read"] == 1
+    await b.close()
+    b = await _relogin_pick(game_port, b_acct, b_id, "MailRecvOffline")
+    upd = await b.push_rpc(P.REQ_OFFLINE_CHAT, {}, P.MAIL_UPDATE)
+    assert upd is not None and upd.body[6] == 1 and upd.body[8] == 1
+    await a.close()
+    await b.close()
+
+
+async def _relogin_pick(game_port, account, char_id, name):
+    """Reconnect with a SAVED account and pick the EXISTING character
+    (skips CHARACTER_CREATE — names are unique so a second create fails)."""
+    c = await _connect(game_port)
+    account_id, key = str(account[0]), account[1]
+    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    await c.rpc(P.LOGIN, {0: resp.body[1], 1: account_id, 2: 0,
+                          3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345})
+    await c.rpc(P.CHARACTER_PICK, {0: char_id})
+    await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await c.drain(0.4)
+    return c
+
+
+@pytest.mark.asyncio
 async def test_request_daily_mission_pushes_send_daily_mission(server):
     """request_daily_mission(121) has NO response class — the daily missions
     must arrive as send_daily_mission(530) pushes (ownmission {missionId,

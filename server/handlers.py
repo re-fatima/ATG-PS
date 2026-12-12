@@ -1402,6 +1402,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.clear_private_chat(char_id)
         if items:
             s.push(P.RET_OFFLINE_CHAT, self._ret_chat_body(items))
+        # The mailbox has NO fetch request (FriendInfo.UserMailList is
+        # populated ONLY by mail_update(531) pushes), so re-deliver every
+        # persisted mail here — the client's one-and-only init call.
+        self._push_mail_updates(s, char_id)
+
+    def _push_mail_updates(self, s: Session, char_id: int) -> None:
+        # mail_update.request tags (FriendInfo.UpdateMailData): mailId(0)
+        # sendertype(1) title(3) senderTime(4) receiveId(5) readTime(6)
+        # context(7) mailState(8) sortTime(9) items(10 map) expireday(11).
+        # readTime>0 = read; mailState mirrors the client's ReadMail turn.
+        for m in self.server.db.list_mails(char_id):
+            read = 1 if m["read"] else 0
+            s.push_raw(P.MAIL_UPDATE, P.encode_mail_update(
+                m["id"], 5, m["title"], m["created_at"], char_id,
+                read, m["body"], read, m["created_at"]))
 
     async def h_heart_beat(self, s: Session, msg) -> None:
         # heart_beat.request {time(0), time2(1)}
@@ -4449,7 +4464,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             db.delete_mail(row["id"], msg.body.get(0))
         elif op == 4:
             db.delete_all_mails(row["id"])
-        # op 0 (read) needs no server-side grant/persistence.
+        elif op == 0:
+            # Persist the read flag so a relogin's mail_update re-delivery
+            # keeps the message marked read (readTime + mailState > 0).
+            db.mark_mail_read(row["id"], msg.body.get(0))
         s.respond(msg, {0: 0})
 
     async def h_send_mail_box(self, s: Session, msg) -> None:
