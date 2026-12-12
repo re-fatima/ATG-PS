@@ -295,6 +295,22 @@ def test_team_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_damage_board_scenario():
+    """In-world damage popups ride show_damage_board(511) — the ONLY
+    damage-board push the client wires (accept_damge 111 is client->server).
+    The attack_local_npc flow is driven with the ORIGINAL client: it decodes
+    npc_create to learn the server's npc id, sends the attack, and must
+    decode the returned 511 object-array (HasDamges) without throwing."""
+    r = _run(os.path.join(SCENARIOS, "damage_board.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc attack_local_npc [317] sent (fire-and-forget)" in out, out
+    assert "push show_damage_board [511] decoded=request" in out, out
+    assert "expect HasDamges == True" in out, out
+    assert "rpc character_list [103] decoded=response" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_scenario():
     """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
     driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,

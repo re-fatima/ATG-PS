@@ -6,6 +6,17 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — Damage board verified against the original Mono client
+
+- New `tools/sim_client/scenarios/damage_board.json` + `test_damage_board_scenario`
+  in `tests/test_sim_client.py`: the ORIGINAL Assembly-CSharp.dll logs in,
+  `map_ready`s, decodes the `npc_create` burst (learning the NPC's server id
+  — 9001+, not the kind row id), sends `attack_local_npc` and decodes the
+  server's `show_damage_board` (511) object-array reply. Proves the 111→511
+  fix produces bytes the real client handles.
+- Sim page: scen requires `map_ready` first when `ATG_GATE_HANDOFF=0`; the
+  player object only joins the world on `h_map_ready`.
+
 ## 2026-12-10 (server) — Damage-board wire fix (111 -> 511)
 
 - **Every server-authored damage popup was broadcast at tag 111

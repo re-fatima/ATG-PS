@@ -3,6 +3,21 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, damage board SIM-verified via the original client)
+
+- `tools/sim_client/scenarios/damage_board.json` (+ `test_damage_board_scenario`)
+  drives the 511 damage popup through the ORIGINAL Assembly-CSharp.dll: after
+  map_ready the Mono client decodes the `npc_create` burst to learn the
+  NPC's *server id* (WorldNpc ids are 9001+, NOT the NpcData kind row id —
+  `damge/effinfoId` field 0 must be that server id or `get_npc` returns
+  None), sends `attack_local_npc`(317), and decodes the returned
+  `show_damage_board` object array (`HasDamges=True`). Sim: 20 passed.
+- **Sim gotcha**: the scenario must send `map_ready`(100) first — with
+  `ATG_GATE_HANDOFF=0` the harness never triggers the scene load, so
+  `s.world_player` is only set by `h_map_ready` (the real client fires
+  map_ready after OnLoadingOver). Without it `h_attack_local_npc` returns
+  silently (wp None) and no board is broadcast.
+
 ## Latest changes (2026-12-10, damage-board wire fixes)
 
 - **Damage popups now ride `show_damage_board`(511), the ONLY damage-board
