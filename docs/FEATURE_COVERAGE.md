@@ -44,7 +44,7 @@ not implemented / no evidence.
 | PvP (rank/real) | ✔ server | `handlers_pvp.py`; history in `pvp_history`. Ladder: 133 → ret 542 picker cards (`character_look` list), 135 `select_pk_character` starts the fight, 210 pushes `syn_rank_pvp_data` (8-field), 551 `tiantti_result` rides `{win, items, rankPos1/2, bestRankPos}` |
 | PK mode | ✔ server | `change_pk_mode(226)`; `characters.pk_mode` + `attribute_other.pkMode` repaint |
 | In-world PvP | ✔ server | `local_character_attack(128)`; CampTool-gated damage, authoritative HP sync + relife push |
-| Leaderboard | ✔ server | `request_top_rank_list(191)`→598; FIGHT/LEVEL/GUILD from real DB |
+| Leaderboard | ✔ server | `request_top_rank_list(191)`→598; FIGHT/LEVEL/GUILD/LADDER/TOWER/CAR/SEX from real DB state (combat value, level, guild member count, pvp_score, cleared tower floors, best car-chase time (asc), sex-mini score) |
 | Quick-use potion | ✔ server | `change_potion(185)` → `character.potionIndex` (tag 12) persisted |
 | Daily challenge copies | ✔ server | `enter_copy_scene` (real `CopySceneData` incl. row 906 equip dungeon, level-gated, MaxPlayNum attempts/day) spawns the wave NPCs + countdown; `single_copy_scene_npc_die` pays per kill, advances `NEXT_WAVE`, and on the final wave grants the ShowRewardData payout, pushes `update_copyscene_info` and **`copy_scene_result(552)`** {subType,id,win,gradeFlag,grade,items} so the client closes its wait box and opens the StarRewardPage; `ask_copyscenes_info`→`sync_copyscenes_info` (BestGrade/CurNum/enable per copy); `leave_copy_scene` aborts |
 

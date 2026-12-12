@@ -2246,6 +2246,27 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     rows.append((char_id, score, c["name"],
                                  c["profession"], ""))
             return rows[:50]
+        if sort_type == 3:            # RANK_TYPE.LADDER — rank-pvp score
+            return [(r["char_id"], r["score"], r["name"], r["profession"], "")
+                    for r in db.top_pvp_scores(50)]
+        if sort_type == 5:            # RANK_TYPE.TOWER — cleared tower floors
+            rows = []
+            for c in db.list_all_characters():
+                floor = int(db.get_progress(c["id"], "tower_floor") or 0)
+                if floor:
+                    rows.append((c["id"], floor, c["name"],
+                                 c["profession"], ""))
+            rows.sort(key=lambda r: (r[1], r[0]), reverse=True)
+            return rows[:50]
+        if sort_type == 7:            # RANK_TYPE.CAR — best chase time (asc)
+            rows = []
+            for c in db.list_all_characters():
+                best = int(db.get_progress(c["id"], "car_chase_best") or 0)
+                if best:
+                    rows.append((c["id"], best, c["name"],
+                                 c["profession"], ""))
+            rows.sort(key=lambda r: (r[1], r[0]))   # lower time ranks first
+            return rows[:50]
         return []
 
     async def h_equip_item(self, s: Session, msg) -> None:
