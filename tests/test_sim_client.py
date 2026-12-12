@@ -346,6 +346,27 @@ def test_shop_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_inventory_scenario():
+    """Buy -> use -> sell inventory cycle decoded by the ORIGINAL client:
+    the buy pushes update_item(525) with the granted gameitem (indexId saved
+    and reused), ret_use_item(526) consumes one (stack left, HasGameitem),
+    and selling the last one pushes an update_item WITH NO gameitem (the
+    client's container Reset path)."""
+    r = _run(os.path.join(SCENARIOS, "inventory.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
+    assert "push update_item [525] decoded=request" in out, out
+    assert "expect containertype == 2" in out, out
+    assert "rpc use_item [115] sent (fire-and-forget)" in out, out
+    assert "push ret_use_item [526] decoded=request" in out, out
+    assert "expect success == 1" in out, out
+    assert "expect indexId == 1" in out, out
+    assert "rpc sell_item [129] sent (fire-and-forget)" in out, out
+    assert "expect HasGameitem == False" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_scenario():
     """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
     driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,
