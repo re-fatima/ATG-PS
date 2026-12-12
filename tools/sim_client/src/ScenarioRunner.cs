@@ -111,19 +111,20 @@ public class ScenarioRunner
             // scan the loaded assemblies (Type.GetType by assembly name is
             // unreliable across BCL/profile differences).
             Type protoType = FindType("Protocol+" + rpcName);
-            Type outer = FindType("SprotoType." + rpcName);
-            if (protoType == null || outer == null)
+            if (protoType == null)
             {
-                SimClient.Check(false, "rpc " + rpcName + ": no Protocol/SprotoType type found");
+                SimClient.Check(false, "rpc " + rpcName + ": no Protocol type found");
                 return;
             }
-            Type reqType = outer.GetNestedType("request");
+            Type outer = FindType("SprotoType." + rpcName);
+            Type reqType = (outer != null) ? outer.GetNestedType("request") : null;
             int tag = SimClient.Proto[protoType];
             bool hasResponse = SimClient.Proto[tag].Response.Value != null;
             string mode = step.Has("mode") ? step.Str("mode") : null;
 
-            // Some protocols (character_list) have no request class; the
-            // original client sends a plain type frame with a null request.
+            // Some protocols (character_list, map_ready) have no SprotoType
+            // request class; the original client sends a plain type frame
+            // with a null request body.
             SprotoTypeBase req = null;
             if (reqType != null)
             {
@@ -429,8 +430,14 @@ public class ScenarioRunner
     static Type FindType(string fullName)
     {
         foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
-            foreach (Type t in a.GetTypes())
-                if (t.FullName == fullName) return t;
+        {
+            Type[] types;
+            try { types = a.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { types = e.Types; }
+            if (types == null) continue;
+            foreach (Type t in types)
+                if (t != null && t.FullName == fullName) return t;
+        }
         return null;
     }
 

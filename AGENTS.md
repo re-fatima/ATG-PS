@@ -28,6 +28,25 @@ revival backend + on-device runtime redirect.
   on the unequipped armour that the ORIGINAL `Assembly-CSharp` encoder sends;
   server replies ret_use_item success=0 and the client decodes it — 20 PASS).
 
+## Latest changes (2026-12-10, mission-flow sim — sim can now send body-less rpcs)
+
+- **`map_ready` (100) is a body-less frame** — `Protocol.map_ready` exists but
+  there is NO `SprotoType.map_ready` class (`SetProtocol` without `SetRequest`),
+  so the client sends tag 100 with a null request body.
+- **Sim runner fix**: `ScenarioRunner.DoRpc` no longer requires a
+  `SprotoType.<name>` class — body-less protocols (character_list, map_ready)
+  send a null request through the original `NetSender`. `FindType` now tolerates
+  partial type loads (`ReflectionTypeLoadException` → `e.Types`).
+- **`world_player` is only assigned in `h_map_ready`** — so world-driven server
+  behavior (move → visit-mission progress, aoi broadcasts to self, adds) is
+  inert until the client sends tag 100. The mission_flow scenario sends
+  `map_ready` right after the world-entry burst.
+- **New `tools/sim_client/scenarios/mission_flow.json`** — full
+  login/create/pick/spawn + map_ready → accept_mission(112) → move(101) →
+  complete_mission(113) through the ORIGINAL client: ret_accept_mission (520)
+  `ret=0`, `set_mission_state` (523) pushes `missionstate=2` after the move,
+  and ret_complete_mission (521) `ret=0`. 20 PASS / 0 FAIL.
+
 ## Latest changes (2026-12-10, spawn/visuals + original-client sim validation)
 
 - **Spawn position canonicalized to the main city.** `W.entry_spawn(row)`
