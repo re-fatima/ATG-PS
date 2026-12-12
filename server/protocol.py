@@ -1473,7 +1473,10 @@ RESPONSE_SPECS = {
     RET_MOUNT_EQUIP: {0: "oa", 1: "s"},   # mount_info, ID
     RET_MOUNT_USE_COLOR: {0: "oa", 1: "s", 2: "s"},  # mount_info, mountId, colorId
     RET_BUY_CAR_SHOP: {0: "s", 1: "i"},   # mountId s, state
-    ENTER_COPY_SCENE: {0: "i"},
+    # enter_copy_scene has NO response class on the client: the one-way
+    # request is answered with a session-less push burst (npc_create via 509,
+    # count_down 553, notice_money_copy_reward 615), never a tag-107 frame.
+    ENTER_COPY_SCENE: None,
     # copy_scene_result is a server PUSH decoded by the client's REQUEST class
     # {subType(0), id(1 STRING), win(2 bool), gradeFlag(3), grade(4),
     # items(5 List<item>), swipe(6), parm(7), type(8)}.
@@ -1692,7 +1695,8 @@ def decode_request(msg_type: int, data: bytes) -> dict:
 
 
 def decode_response(msg_type: int, data: bytes) -> dict:
-    spec = RESPONSE_SPECS.get(RESPONSE_ALIASES.get(msg_type, msg_type), {})
+    spec = (RESPONSE_SPECS.get(RESPONSE_ALIASES.get(msg_type, msg_type))
+            or {})
     return _enc.decode_typed(data, spec)
 
 
@@ -1768,12 +1772,22 @@ def encode_game_server(server_id, name, ip, port, state=0,
 
 # --- mission / shop / item wire objects (provisional schemas) --------------
 
-def encode_mission_state(mission_id: int, progress: int, state: int) -> bytes:
-    """sync_mission element: {mission_id(0), progress(1), state(2)}.
+def encode_mission_state(mission_id: int, progress: int, state: int,
+                         server_time: int = 0, quality: int = 0) -> bytes:
+    """sync_mission element: SprotoType.ownmission {missionId(0 STRING),
+    missionstate(1), missionquality(2), parm(3 int-list)}.
 
-    state: 0 = active, 1 = complete (reward claimable), 2 = finished/claimed.
+    `state` is the CLIENT's MISSION_STATE (1=ACCEPTED, 2=COMPLETE). The
+    client's SyncMissionList reads parm[7] (last-change serverTime)
+    UNCONDITIONALLY before any HasParm check, so parm must carry 8 entries;
+    the progress count lives at parm[0] because set_mission_param_handler
+    stores `paramindex - 1` (wire index 1 -> local param[0]).
     """
-    return _enc.encode_object({0: mission_id, 1: progress, 2: state})
+    return _enc.encode_object({
+        0: str(mission_id), 1: int(state), 2: int(quality),
+        3: _enc.encode_integer_array([int(progress), 0, 0, 0, 0, 0, 0,
+                                      int(server_time)]),
+    })
 
 
 def encode_random_attri(index: int, att_id: int, value: int,

@@ -78,6 +78,15 @@ class Client:
         await self.writer.drain()
         return self.session_counter
 
+    async def send_fb(self, tag: int, body: dict = None):
+        """Fire-and-forget request: a TYPE frame with NO session, matching the
+        v235 client's one-way Send<T>(req) overload. Server answers with
+        session-less pushes only (ret_*/sync_* or other burst tags)."""
+        payload = (sproto.encode_object({0: tag})
+                   + sproto.encode_object(body or {}))
+        self.writer.write(sproto.frame_encode(payload))
+        await self.writer.drain()
+
     @staticmethod
     def _parse(payload, pending):
         # server frames: responses carry session only, pushes type only

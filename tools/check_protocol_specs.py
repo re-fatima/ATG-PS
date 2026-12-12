@@ -160,6 +160,11 @@ def main():
             cname = name.lower() if name else str(tag)
             cname = ALT_NAMES.get(cname, cname)
             ct = client.get(cname)
+            want_dir = "request" if specs is P.REQUEST_SPECS else "response"
+            if spec is None:
+                print("  NO-REPLY     tag %-5d %s  (server emits a push burst,"
+                      " never a %s frame)" % (tag, name, want_dir))
+                continue
             if ct is None:
                 if cname not in EMPTY_BODY or spec:
                     print("  NO-CLIENT-TYPE  tag %-5d %s  spec=%s"

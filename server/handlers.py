@@ -1545,8 +1545,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
 
     def _sync_missions(self, s: Session, char_id: int) -> None:
         rows = self.server.db.list_missions(char_id)
-        blobs = [P.encode_mission_state(r["mission_id"], r["progress"],
-                                        r["state"]) for r in rows]
+        # DB state 0=active/1=done maps onto the client's MISSION_STATE
+        # ACCEPTED=1/COMPLETE=2; claimed rows are deleted from the table.
+        blobs = [P.encode_mission_state(
+                     r["mission_id"], r["progress"],
+                     1 if r["state"] == 0 else 2,
+                     server_time=r["accepted_at"])
+                 for r in rows]
         s.push(P.SYNC_MISSION, {0: sproto.encode_object_array(blobs)})
 
     def _sync_backpack(self, s: Session, char_id: int) -> None:

@@ -45,27 +45,35 @@ class PvpHandlersMixin:
         return getattr(s, "copy_scene", None)
 
     async def h_enter_copy_scene(self, s: Session, msg) -> None:
-        """enter_copy_scene {copy_id(0)} -> spawn wave 1 + countdown.
+        """enter_copy_scene {mapInfoId(0 string), reaminItem(1)} -> wave 1.
 
         The client runs the fight; the server tracks wave progress and pays
-        per-kill exp/gold on single_copy_scene_npc_die.
+        per-kill exp/gold on single_copy_scene_npc_die. enter_copy_scene has
+        NO response class and NO NetReceiver handler on the v235 client — it
+        is a pure one-way request (Send<T>(req), no session), so the "reply"
+        must be a session-less push burst (npc_create/count_down), NEVER an
+        echoed-session frame or a tag-107 frame (the client's sproto would
+        decode it as enter_copy_scene.request and overrun on the int errno
+        field 0 vs its string mapInfoId).
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         # mapInfoId is a STRING on the wire (SprotoType.enter_copy_scene)
         copy_id = self._int(msg.body.get(0))
         cdef = economy.COPY_SCENES.get(copy_id)
         if cdef is None:
-            s.respond(msg, {0: 2})   # unknown copy scene
+            log.info("copy entry rejected: %s unknown copy scene %s",
+                     row["name"], copy_id)
             return
         lvl = self.server.db.get_level(row["id"])
         if (cdef.get("min_level") or 0) and lvl < cdef["min_level"]:
-            s.respond(msg, {0: 3})   # below the copy's level gate
+            log.info("copy entry rejected: %s below copy %s level gate",
+                     row["name"], copy_id)
             return
         if cdef.get("max_level") and lvl > cdef["max_level"]:
-            s.respond(msg, {0: 3})   # above the copy's level gate
+            log.info("copy entry rejected: %s above copy %s level gate",
+                     row["name"], copy_id)
             return
         db = self.server.db
         char_id = row["id"]
@@ -82,7 +90,6 @@ class PvpHandlersMixin:
             "reward": cdef["reward"],
             "npc_ids": [],
         }
-        s.respond(msg, {0: 0})
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: cdef["countdown"]})
         self._push_money_copy_reward(s, cdef)

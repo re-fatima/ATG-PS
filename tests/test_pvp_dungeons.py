@@ -68,6 +68,14 @@ def _server_session(srv, char_id):
     return None
 
 
+async def _enter_copy(c, copy_id, timeout=3.0):
+    """Fire enter_copy_scene (a one-way request: no response class and no
+    NetReceiver handler on the client, so a tag-107 frame is never emitted).
+    The success signal IS the count_down push; None means rejected."""
+    await c.send_fb(P.ENTER_COPY_SCENE, {0: str(copy_id)})
+    return await c.next_push(P.COUNT_DOWN, timeout)
+
+
 @pytest.mark.asyncio
 async def test_copy_scene_full_dungeon_run(server):
     """enter_copy_scene -> kill wave npcs -> next_wave -> clear -> reward."""
@@ -75,12 +83,10 @@ async def test_copy_scene_full_dungeon_run(server):
     c, char_id = await login_and_pick(game_port, "Dungeoneer")
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
 
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "1"})
-    assert resp.body[0] == 0
     cdef = economy.COPY_SCENES[1]
 
-    # countdown push arrives
-    cd = await c.next_push(P.COUNT_DOWN)
+    # countdown push arrives as the entry ack
+    cd = await _enter_copy(c, "1")
     assert cd is not None and cd.body[0] == cdef["countdown"]
 
     # kill every wave's npcs; the server session owns the authoritative
@@ -163,12 +169,12 @@ async def test_real_daily_copy_enter_and_reward(server):
 
     # below the copy's MinLevel gate -> rejected before any scene state
     set_level(60)
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "906"})
-    assert resp.body[0] == 3
+    cd = await _enter_copy(c, "906")
+    assert cd is None, "below the copy's level gate -> no scene start"
 
     set_level(75)
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "906"})
-    assert resp.body[0] == 0
+    cd = await _enter_copy(c, "906")
+    assert cd is not None
 
     sess = _server_session(srv, char_id)
     assert sess is not None and sess.copy_scene is not None
@@ -208,8 +214,8 @@ async def test_money_copy_pushes_reward(server):
                        if int(d.get("sub_type", 0)) == 11]
         assert cash_copies
         cdef = economy.COPY_SCENES[cash_copies[0]]
-        resp = await c.rpc(P.ENTER_COPY_SCENE, {0: str(cash_copies[0])})
-        assert resp.body[0] == 0
+        cd = await _enter_copy(c, str(cash_copies[0]))
+        assert cd is not None
 
         notice = await c.next_push(P.NOTICE_MONEY_COPY_REWARD)
         assert notice is not None, "cash copy start must push the reward total"
@@ -225,16 +231,16 @@ async def test_money_copy_pushes_reward(server):
 async def test_copy_scene_unknown_id_rejected(server):
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "LostDiver")
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: "999"})
-    assert resp.body[0] == 2
+    cd = await _enter_copy(c, "999")
+    assert cd is None, "unknown copy id -> no scene start"
     await c.close()
 
 
 async def _clear_copy(c, srv, char_id, copy_id):
     """Drive a full manual clear of a copy and drain its reward push."""
     cdef = economy.COPY_SCENES[copy_id]
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: str(copy_id)})
-    assert resp.body[0] == 0
+    cd = await _enter_copy(c, str(copy_id))
+    assert cd is not None
     sess = _server_session(srv, char_id)
     for wave_index in range(len(cdef["waves"])):
         state = sess.copy_scene
@@ -340,11 +346,10 @@ async def test_car_chase_reward_push(server):
     cdef = economy.COPY_SCENES[car_copy]
 
     # enter the chase (spawns the wave + countdown like any copy)
-    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: str(car_copy)})
-    assert resp.body[0] == 0
-    for _ in range(len(cdef["waves"])):
-        await c.next_push(P.NPC_CREATE)
-    await c.next_push(P.COUNT_DOWN)
+    cd = await _enter_copy(c, str(car_copy))
+    assert cd is not None
+    npc = await c.next_push(P.NPC_CREATE)
+    assert npc is not None, "wave-1 npc spawned at entry"
 
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
     resp = await c.rpc(P.CAR_CHASE_RESULT,

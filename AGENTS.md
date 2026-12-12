@@ -3,6 +3,31 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, copy-scene entry wire fix)
+
+- **`enter_copy_scene` (107) is a PURE ONE-WAY request on the v235 client** —
+  no `response` class, no NetReceiver handler (`Send<T>(req)` opens
+  `WaitResponseUIRootLogic.OpenWaitBox(107, …)`, which closes on the SCENE
+  change driven by the push burst, not on a reply). The old server ack
+  `s.respond(msg, {0: 0})` emitted a tag-107 frame whose body was decoded by
+  the sim's request-class generic handler as `enter_copy_scene.request` and
+  blew up ("invalid pos": field 0 `mapInfoId` is a STRING, the ack carried an
+  INT). The real client drops an echoed-session frame but the wire shape was
+  still wrong. **Fix: the server never sends a tag-107 frame.** `h_enter_copy_scene`
+  rejects silently (log only) and answers the one-way request with the
+  session-less push burst it already emitted (`npc_create` 509 + `count_down`
+  553 + `notice_money_copy_reward` 615). `RESPONSE_SPECS[ENTER_COPY_SCENE] =
+  None` marks "no reply ever"; `check_protocol_specs.py` prints it as
+  `NO-REPLY`. General rule: a protocol with no client `response` class and no
+  NetReceiver handler must NOT be given a session echo or a same-tag ack —
+  answer with ret_*/sync_* pushes only.
+- Full 15/15 sim-scenario sweep green (PASSED~530, FAILURES=0, PUSHES~424,
+  zero "pump decode exception"), incl. new `copy_flow.json` (enter 107 ->
+  npc_create/count_down pushes, original-client decode). Full pytest suite:
+  **265 passed**. `tools/sim_client/src/ScenarioRunner.cs` keeps a tiny
+  `DumpLastFrame` (raw last-buffer hex) + full exception stack on pump catches
+  for the next wire hunt; server `send_raw` trace was removed after the bisect.
+
 ## Latest changes (2026-12-10, use_item effects from real ItemData.Function)
 
 - **`use_item` now grants real-world effects** (`_apply_item_use` in

@@ -86,7 +86,7 @@ class Session:
         # matches the ret's field-0 wire kind; a mismatched frame (e.g. an int
         # errno where the client expects an object) would desync the client's
         # sproto decode and silently drop the reply.
-        kind = P.RESPONSE_SPECS.get(tag, {}).get(0)
+        kind = (P.RESPONSE_SPECS.get(tag) or {}).get(0)
         ok = False
         if kind == "i":
             ok = isinstance(body.get(0), int)

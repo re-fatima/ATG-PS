@@ -465,6 +465,32 @@ public class ScenarioRunner
         return v.Serialize();
     }
 
+    // Diagnostics: dump the last frame the ORIGINAL client tried to decode
+    // (NetLogic.mMaxRevOnePackbytes holds the latest ProcessPack read buffer).
+    static void DumpLastFrame()
+    {
+        try
+        {
+            object nl = SimClient.NL;
+            byte[] buf = (byte[])SimClient.Field(nl, "mMaxRevOnePackbytes");
+            int maxLen = (int)SimClient.Field(nl, "mMaxRevOnePackCount");
+            int have = 0;
+            if (buf != null)
+            {
+                for (int i = 0; i < buf.Length && i < maxLen; i++)
+                {
+                    if (buf[i] != 0) { have = i + 1; }
+                }
+            }
+            string hex = BitConverter.ToString(buf, 0, Math.Min(have, 600));
+            Console.WriteLine("        lastFrame[" + have + "]=" + hex);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("        lastFrame unavailable: " + ex.Message);
+        }
+    }
+
     static void Pump(double seconds)
     {
         DateTime until = DateTime.UtcNow.AddSeconds(seconds);
@@ -475,8 +501,11 @@ public class ScenarioRunner
             {
                 Console.WriteLine("    [pump decode exception] " +
                                   e.GetType().Name + ": " + e.Message);
+                Console.WriteLine("        stack: " +
+                                  e.ToString().Replace("\n", " | "));
                 if (e.InnerException != null)
                     Console.WriteLine("        inner: " + e.InnerException.Message);
+                DumpLastFrame();
             }
             Thread.Sleep(20);
         }
