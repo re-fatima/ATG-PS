@@ -1022,6 +1022,16 @@ quickstart, then read this file for the full protocol/RE notes.
   SHOW_REWARD_ITEMS_TIPS(638) — never a session reply (no response class).
   `test_multi_tower_reward_claims`.
 
+## Latest changes (2026-12-10, server announcements)
+
+- **`notice` (529) push implemented.** The client's NetReceiver `notice_handler`
+  feeds `{notice(0): string, repeate(1): bool}` into
+  `NoticeLogic.AddNotifyData` (the scrolling-announcement UI). Spec lives in
+  `server/protocol.py` (`NOTICE = 529`, response `{0:"s",1:"b"}`);
+  `world.broadcast_notice(text, repeate)` pushes to all online players.
+  Tests: `tests/test_notice.py` (wire round-trip + e2e). check_protocol_specs
+  uncovered types 158→157.
+
 ## Latest changes (2026-12-10, real EXP curve)
 
 - **Level-ups use the APK `BaseLvData.Exp` curve.** `db.add_exp` was the last

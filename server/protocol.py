@@ -134,6 +134,7 @@ NPC_CREATE = 509
 SHOW_DAMAGE_BOARD = 511
 AOI_RELIFE_PLAYER = 512
 DROP_ITEM_INFO = 527
+NOTICE = 529                    # push: server announcement (notice, repeate)
 NOTICE_RELIFE_PLAYER = 618
 SYNC_SKILL_INFO = 540
 SKILL_LEVEL_UP = 130
@@ -551,6 +552,7 @@ TAG_NAMES = {
     NPC_CREATE: "npc_create",
     SHOW_DAMAGE_BOARD: "show_damage_board",
     DROP_ITEM_INFO: "drop_item_info",
+    NOTICE: "notice",
     NOTICE_RELIFE_PLAYER: "notice_relife_player",
     SYNC_SKILL_INFO: "sync_skill_info",
     SKILL_LEVEL_UP: "skill_level_up",
@@ -1262,6 +1264,9 @@ RESPONSE_SPECS = {
     CHANGE_SKILL_INDEX: {0: "i"},
     SHOW_DAMAGE_BOARD: {0: "oa"},  # damges: object array of acceptdamge
     DROP_ITEM_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "o", 7: "i"},
+    # notice (529) push: the client's notice_handler adds a scrolling
+    # announcement (NoticeLogic.AddNotifyData(notice, repeate))
+    NOTICE: {0: "s", 1: "b"},
     AOI_UPDATE_ATTRIBUTE: {0: "o"},  # character_aoi_attribute blob
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>

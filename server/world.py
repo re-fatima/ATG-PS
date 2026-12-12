@@ -158,6 +158,16 @@ class World:
             out.extend(m.values())
         return out
 
+    def broadcast_notice(self, text: str, repeate: bool = False,
+                         exclude: int = None) -> None:
+        """Push a scrolling server announcement to every online player.
+
+        The client's notice_handler (NetReceiver) feeds `notice` (529) into
+        NoticeLogic.AddNotifyData(notice, repeate) — the same UI used for the
+        unlock-level prompts, so ops can surface announcements in-game.
+        """
+        self.broadcast_all(P.NOTICE, {0: text, 1: repeate}, exclude=exclude)
+
     # -- combat -----------------------------------------------------------
     def player_attack(self, player: WorldPlayer, attack: int) -> int:
         return max(1, attack + random.randint(-2, 2))

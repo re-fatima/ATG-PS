@@ -6,6 +6,18 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — server announcement (notice/529)
+
+- **`notice` (529) push wired.** The v235 client registers it in NetReceiver
+  and feeds `{notice(0): string, repeate(1): bool}` into
+  `NoticeLogic.AddNotifyData` — the same scrolling-announcement UI as the
+  unlock-level prompts. The server now has `NOTICE=529` in
+  `server/protocol.py` (response spec `{0:"s",1:"b"}`) and
+  `world.broadcast_notice(text, repeate)` pushes it to every online player.
+  Wire test pins the round-trip against the client's `notice.request` shape
+  plus an end-to-end broadcast to an in-world player. The audit's
+  "uncovered client types" drops 158→157.
+
 ## 2026-12-10 (server) — real BaseLvData EXP curve
 
 - **Level-ups now follow the APK's `BaseLvData.Exp` per-level curve instead
