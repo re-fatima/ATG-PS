@@ -5,3 +5,6 @@ __pycache__/
 tools/sim_client/bin/
 tools/sim_client/.build/
 tools/sim_client/src/UnityGen.cs
+*.db-journal
+*.db-wal
+*.db-shm
