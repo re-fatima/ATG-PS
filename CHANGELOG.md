@@ -6,6 +6,24 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — tower wipe-out + copy-scene reward frames
+
+- **Tower (终极挑战) end-to-end** from the real `TowerData` table (80 floors,
+  every-5th special floor): `request_tower_copy_info(202)`/`enter_tower_copy_info(204)`
+  → push `ret_request_tower_copy_info(606)`; `continue_tower_copy(205)` deploys
+  the next floor; `tower_wipe_out(208)` free (state 2) or diamond-paid with a
+  countdown (state 1, Σ ExistTime/60 = the client's curNeedDiamond); 
+  `grant_tower_reward(203)` pays the real per-floor ShowRewardData (type 0 = block
+  aggregate `[paid_floor..floor)`, type 1 = special floor) via `ret_grant_tower_reward(625)`;
+  `tower_reset(230)` diamonds once/day. Test: `test_tower_climb_and_rewards`.
+- **`copy_scene_result(552)` now pushed** — was missing entirely, so a real
+  daily-copy clear left the client wait box open. Manual clears push `{subType,
+  id, win, gradeFlag, grade, items}` (→ StarRewardPage); `copy_swipe_out` pushes
+  it with the swipe flag + items (→ equip-dungeon MissionPassShow). The 552 spec
+  was corrected to the client REQUEST class `{id string, win bool, items List<item>}`
+  (was int/int/int). Tests: `test_copy_scene_full_dungeon_run`,
+  `test_copy_swipe_out`.
+
 ## 2026-12-10 (server) — online missions (scuffle pane, Class-7 kill missions)
 
 - **Online missions end-to-end**, driven by the REAL OnlineMissionData /

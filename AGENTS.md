@@ -960,6 +960,23 @@ quickstart, then read this file for the full protocol/RE notes.
   so ladder/sim attacks must exceed that or target a synthetic rival
   (`select_pk_character` with a nonexistent id) to finish a battle.
 
+## Latest changes (2026-12-10, tower wipe-out + copy-scene result frames)
+
+- **Tower end-to-end on real TowerData** (economy `_load_tower`, 80 floors,
+  every-5th special): 202/204 → push 606; `continue_tower_copy(205)` deploys
+  the next floor; `tower_wipe_out(208)` free (state 2) or diamond countdown
+  (state 1, Σ ExistTime/60); `grant_tower_reward(203)` pays per-floor
+  ShowRewardData (type 0 block aggregate `[paid_floor..floor)`, type 1 special)
+  via 625; `tower_reset(230)` once/day. Progress keys: `tower_floor`,
+  `tower_paid_floor`, `tower_wipe_state`, `tower_wipe_time`, `tower_special_*`,
+  `tower_reset_day`. `test_tower_climb_and_rewards`.
+- **`copy_scene_result(552)` pushed now** (was missing → real-client wait box
+  hung on daily-copy clears). Manual clear → `{subType,id,win,gradeFlag,grade,
+  items}` (StarRewardPage); `copy_swipe_out` → also 552 with swipe=1 + items
+  (MissionPassShow). Spec fixed to the client REQUEST class {id string, win
+  bool, items List<item>}. `_push_copy_result`/`_copy_reward_item_blobs`
+  helpers in handlers_pvp.py.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

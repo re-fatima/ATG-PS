@@ -45,6 +45,7 @@ not implemented / no evidence.
 | In-world PvP | ✔ server | `local_character_attack(128)`; CampTool-gated damage, authoritative HP sync + relife push |
 | Leaderboard | ✔ server | `request_top_rank_list(191)`→598; FIGHT/LEVEL/GUILD from real DB |
 | Quick-use potion | ✔ server | `change_potion(185)` → `character.potionIndex` (tag 12) persisted |
+| Daily challenge copies | ✔ server | `enter_copy_scene` (real `CopySceneData` incl. row 906 equip dungeon, level-gated, MaxPlayNum attempts/day) spawns the wave NPCs + countdown; `single_copy_scene_npc_die` pays per kill, advances `NEXT_WAVE`, and on the final wave grants the ShowRewardData payout, pushes `update_copyscene_info` and **`copy_scene_result(552)`** {subType,id,win,gradeFlag,grade,items} so the client closes its wait box and opens the StarRewardPage; `ask_copyscenes_info`→`sync_copyscenes_info` (BestGrade/CurNum/enable per copy); `leave_copy_scene` aborts |
 
 ## Items & economy
 
@@ -111,7 +112,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 
 | System | Status | Notes |
 |--------|--------|-------|
-| Copy swipe-out | ✔ server | `copy_swipe_out(232)` requires the copy cleared (BestGrade), grants the same payout, pushes `sync_copyscenes_info` so the client closes its wait box |
+| Copy swipe-out | ✔ server | `copy_swipe_out(232)` requires the copy cleared (BestGrade), grants the same payout, pushes `sync_copyscenes_info` (the client closes its wait box there) **and** `copy_scene_result(552)` with the swipe flag + reward items so the equip-dungeon MissionPassShow panel opens |
 | Rewarded video ads | ✔ server | `watch_video_info(452)` credits diamonds per ad capped daily (payout is a server assumption — no VideoData table ships in the APK) |
 | Car-chase minigame | partial | `car_chase_result(193)` persists the best time (`car_chase_best`); no gold payout — the chase reward rides the copy result flow |
 | Big packs / daily buy / IAP | ✔ server | `request_big_pack(260)` / `request_special_big_pack(274)` fire the `ret_request_big_pack(648)` / `ret_special_big_pack(656)` pushes (one `special_big_pack` blob per eligible `BigPackageData` row: ID/state/remain_times/end_time); `buy_big_pack(272)` purchases a real `BigPackageData` pack for its `PriceType/PriceCost` (1=gold bars, 2=diamond), grants the profession-specific XD/QJ/NQ set + ItemID5, and re-pushes the lists so the panel greys out sold packs (once per player). `check_purchase(266)` (IAP `productId#packageName#token#payload`) pays out the `ProductId` SKU immediately (no billing in sandbox) and acks via `ret_commercail_reward(650)`; `request_first_buy(259)`→`ret_request_first_buy(647)` + `require_first_buy_reward(264)`→`ret_commercail_reward(650)` claim the real FirstBuyData gift |
@@ -122,6 +123,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | System | Status | Notes |
 |--------|--------|-------|
 | Bar fight | ✔ server | `activity_info` gains the TimerActivityData "Battle Event" row (type 4); `sign_bar_fight(282)` enrolls (state 1→2, persisted per day), `enter_bar_fight(207)` starts the bar brawl reusing the survive wave machinery (NPC_CREATE + COUNT_DOWN); no bar_fight_finish tag exists — the run ends via leave_copy_scene |
+| Tower (终极挑战) | ✔ server | `request_tower_copy_info(202)`/`enter_tower_copy_info(204)` → push `ret_request_tower_copy_info(606)` {tower_info, specials}; `continue_tower_copy(205)` deploys the next floor's NPC (TowerSceneManager.GoNextLevel/Retry); `tower_wipe_out(208)` wipes a 5-floor block free (state 2) or for diamonds with a countdown (state 1, charge = Σ ExistTime/60 like the client's curNeedDiamond); `grant_tower_reward(203)` pays the real per-floor `ShowRewardData` (type 0 block aggregate `[paid_floor..floor)`, type 1 special-floor reward) via `ret_grant_tower_reward(625)`; `tower_reset(230)` spends diamonds once/day and rewinds. Real TowerData drives everything: 80 floors, special floors every 5th, `wipe_out_state` rides tower_info field 4 |
 
 ## Explicitly unsupported registry
 

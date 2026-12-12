@@ -89,6 +89,17 @@ _ITEM_TYPE_OF = {
 }
 
 
+def _ec_int(value, default=0) -> int:
+    """Tolerant int parse for CSV table cells (blank -> default)."""
+    value = (value or "").strip()
+    if value == "":
+        return default
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
+
+
 def _price_base(value):
     """ItemData Price is sometimes `tier1#tier2#...`; use the base tier."""
     try:
@@ -664,15 +675,77 @@ def copy_reward(copy_id) -> dict | None:
 
 
 # --- tower (climb endless npc floors) ----------------------------------------
-# client flow: request_tower_copy_info -> enter_tower_copy_info ->
-# fight (single_copy_scene_npc_die) -> grant_tower_reward per floor block
+# client flow: request_tower_copy_info(202) -> enter_tower_copy_info(204)
+# {floorID} -> fight -> continue_tower_copy(205) -> ... -> tower_wipe_out(208)
+# {wipeType} -> grant_tower_reward(203) {type, id} -> tower_reset(230).
+# The real floor table is TowerData (80 rows): every floor carries its own
+# MapID (701+), ShowRewardID/DropID and ExistTime; the ShowRewardData of the
+# per-floor ShowRewardID is what `grant` pays out. Floors whose SpecialRewardId
+# is non-empty (e.g. every 5th) ride `tower_special_reward {floor, state}`.
 TOWER = {
-    "max_floor": 100,
+    "max_floor": 0,
     "floors_per_reward_block": 5,
-    "gold_per_floor": 150,
-    "exp_per_floor": 60,
     "reset_diamond_cost": 20,
+    "per_floor": {},          # floor_id -> TowerData row (ints)
 }
+
+
+def _load_tower() -> dict:
+    cfg = {
+        "max_floor": 0,
+        "floors_per_reward_block": 5,
+        "reset_diamond_cost": 20,       # ConfigData TowerResetCost falls back
+        "per_floor": {},
+    }
+    for r in (GD.game_tables().get("TowerData") or []):
+        fid = str(r.get("FloorID") or "")
+        if not fid.isdigit():
+            continue
+        if not r.get("ShowRewardID"):
+            continue          # some rows are pure placeholders
+        try:
+            cfg["per_floor"][int(fid)] = {
+                "map_id": str(r.get("MapID") or ""),
+                "show_reward": int(r["ShowRewardID"]),
+                "drop": str(r.get("DropID") or ""),
+                "wait_time": _ec_int(r.get("WaitTime")),
+                "exist_time": _ec_int(r.get("ExistTime")),
+                "special_reward": str(r.get("SpecialRewardId") or ""),
+                "need_combo": _ec_int(r.get("NeedComboVal")),
+            }
+        except (TypeError, ValueError):
+            continue
+    cfg["max_floor"] = len(cfg["per_floor"])
+    for _cfg in (GD.game_tables().get("ConfigData") or []):
+        if str(_cfg.get("Key")) in ("TowerResetCost", "ResetTowerDiamondCost"):
+            try:
+                cfg["reset_diamond_cost"] = int(_cfg.get("ContentValue"))
+            except (TypeError, ValueError):
+                pass
+    return cfg
+
+
+TOWER = _load_tower()
+
+
+def tower_floor_row(floor_id: int):
+    """TowerData row for a 0-based floor index, or {} past the top."""
+    return TOWER["per_floor"].get(int(floor_id)) or {}
+
+
+def tower_special_rewards(cleared_floor: int, claimed) -> list:
+    """[(floor, state)] for every floor with a SpecialRewardId.
+
+    `claimed` is a callable(fid) -> bool (DB progress lookup); the client
+    shows a tip when an unclaimed (state 0) special floor is <= cleared.
+    """
+    out = []
+    for fid in sorted(TOWER["per_floor"]):
+        row = TOWER["per_floor"][fid]
+        if not row["special_reward"]:
+            continue
+        out.append((fid, 1 if claimed(fid) else 0))
+    return out
 
 # --- rank pvp (tianTi ladder) ------------------------------------------------
 # client flow: request_random_rank_pvp_opponent -> rank_pvp_start ->

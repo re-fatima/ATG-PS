@@ -1313,7 +1313,11 @@ RESPONSE_SPECS = {
     RET_MOUNT_USE_COLOR: {0: "oa", 1: "s", 2: "s"},  # mount_info, mountId, colorId
     RET_BUY_CAR_SHOP: {0: "s", 1: "i"},   # mountId s, state
     ENTER_COPY_SCENE: {0: "i"},
-    COPY_SCENE_RESULT: {0: "i", 1: "i", 2: "i"},
+    # copy_scene_result is a server PUSH decoded by the client's REQUEST class
+    # {subType(0), id(1 STRING), win(2 bool), gradeFlag(3), grade(4),
+    # items(5 List<item>), swipe(6), parm(7), type(8)}.
+    COPY_SCENE_RESULT: {0: "i", 1: "s", 2: "b", 3: "i", 4: "i", 5: "oa",
+                        6: "i", 7: "i", 8: "i"},
     NEXT_WAVE: {0: "i"},
     COUNT_DOWN: {0: "i"},
     # ret_request_random_rank_pvp_opponent (542): {opponentNum(0),

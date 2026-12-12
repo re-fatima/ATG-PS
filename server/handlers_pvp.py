@@ -22,6 +22,7 @@ documented in research/server/README.md.
 
 import logging
 import random
+import time
 import uuid
 
 from . import economy
@@ -269,6 +270,10 @@ class PvpHandlersMixin:
                 if cdef is not None:
                     s.push(P.UPDATE_COPYSCENE_INFO, {0: self._copyscenes_info_blob(
                         s, char_id, state["copy_id"], cdef)})
+                    # copy_scene_result(552) closes the wait box and opens the
+                    # reward page (StarRewardPage for a daily win) — the frame
+                    # the client's copy_scene_result_handler keys on.
+                    self._push_copy_result(s, state["copy_id"], cdef, win=True)
                 s.copy_scene = None
 
     async def h_leave_copy_scene(self, s: Session, msg) -> None:
@@ -371,6 +376,10 @@ class PvpHandlersMixin:
         await self._grant_copy_reward(s, cdef["reward"])
         s.push(P.SYNC_COPYSCENES_INFO, {0: sproto.encode_object_array(
             await self._copyscenes_info_blobs(s, char_id))})
+        # copy_scene_result(552) with swipe=1 opens the MissionPassShow reward
+        # panel (copy_scene_result_handler win && HasSwipe path) — the equip
+        # dungeon wipe's reward display.
+        self._push_copy_result(s, copy_id, cdef, win=True, swipe=True)
         log.info("char %s wiped copy %s", row["name"], copy_id)
 
     async def h_use_skill_buff(self, s: Session, msg) -> None:
@@ -723,6 +732,36 @@ class PvpHandlersMixin:
                [(int(k), v) for k, v in reward.get("items", {}).items()]
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
+
+    def _copy_reward_item_blobs(self, reward: dict) -> list:
+        """Reward dict ({gold, diamond, items, exp}) -> List<item> blobs, the
+        shape ret copy_scene_result(552) items field carries."""
+        blobs = []
+        if reward.get("gold"):
+            blobs.append(P.encode_reward_item(1001, reward["gold"]))
+        if reward.get("diamond"):
+            blobs.append(P.encode_reward_item(1003, reward["diamond"]))
+        for item_id, cnt in reward.get("items", {}).items():
+            blobs.append(P.encode_reward_item(item_id, cnt))
+        if reward.get("exp"):
+            blobs.append(P.encode_reward_item(2001, reward["exp"]))
+        return blobs
+
+    def _push_copy_result(self, s: Session, copy_id: int, cdef: dict,
+                          win: bool, swipe: bool = False) -> None:
+        """Push copy_scene_result(552) {subType, id, win, gradeFlag, grade,
+        items, swipe, parm, type} — the frame the client keys its reward page
+        on (copy_scene_result_handler: closes the wait box, then shows the
+        StarRewardPage for a daily win or the MissionPassShow for a swipe).
+        """
+        grade = min(len(cdef.get("waves") or []), 3)
+        s.push(P.COPY_SCENE_RESULT, {
+            0: cdef.get("sub_type", 0), 1: str(copy_id), 2: bool(win),
+            3: (1 << grade) - 1, 4: grade,
+            5: sproto.encode_object_array(
+                self._copy_reward_item_blobs(cdef.get("reward") or {})),
+            6: 1 if swipe else 0, 7: 0, 8: 0,
+        })
 
     # ------------------------------------------------------------------
     # map/line helpers (multi-line maps + teleport points)
@@ -1222,103 +1261,222 @@ class PvpHandlersMixin:
     # ------------------------------------------------------------------
     # tower (endless climb)
     # ------------------------------------------------------------------
+    # Wire rules (ground truth): none of the six client tags
+    # (202/203/204/205/208/230) has a response class in Protocol.cs, so the
+    # server never replies on the session here — the ret_* payloads
+    # (606/625/607/626) are pushed as client-decoded "request" types instead
+    # (same rule the slot machine follows).
+    def _tower_state(self, char_id: int):
+        """(floor, cur_floor, wipe_state, wipe_time) from DB progress."""
+        db = self.server.db
+        return (int(db.get_progress(char_id, "tower_floor") or 0),
+                int(db.get_progress(char_id, "tower_paid_floor") or 0),
+                int(db.get_progress(char_id, "tower_wipe_state") or 0),
+                int(db.get_progress(char_id, "tower_wipe_time") or 0))
+
+    def _tower_special_blob(self, char_id: int):
+        db = self.server.db
+        cleared = self._tower_state(char_id)[0]
+
+        def _claimed(fid):
+            return bool(db.get_progress(
+                char_id, "tower_special_%d" % fid))
+
+        return sproto.encode_object_array(
+            P._enc.encode_object({0: fid, 1: st})
+            for fid, st in economy.tower_special_rewards(cleared, _claimed))
+
+    def _tower_info_blob(self, char_id: int, wipe_state=None,
+                         wipe_time=None, now=None):
+        floor, cur_floor, ws, wt = self._tower_state(char_id)
+        if wipe_state is None:
+            wipe_state = ws
+        if wipe_time is None:
+            # a completed countdown is served as state 2 (the client locally
+            # flips 1 -> 2 at wipe_time and re-fetches; we finalize too)
+            if wipe_state == 1 and now is not None and now >= wt:
+                wipe_state = 2
+            wt = wipe_time if wipe_time is not None else wt
+        else:
+            wt = wipe_time or 0
+        db = self.server.db
+        times = 0
+        if db.get_progress(char_id, "tower_reset_day") != \
+                economy.day_key():
+            if (floor > 0 or cur_floor > 0):
+                times = 1
+        return P.encode_tower_info(
+            floor, cur_floor, times=times, sum_time=0,
+            wipe_out_state=wipe_state, wipe_time=wt,
+            max_floor=economy.TOWER["max_floor"])
+
     async def h_request_tower_info(self, s: Session, msg) -> None:
-        """ret_request_tower_copy_info (606) {tower_info, special_rewards}."""
+        """request_tower_copy_info (202) / enter_tower_copy_info (204).
+
+        Pushes ret_request_tower_copy_info (606) {tower_info, specials}.
+        """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
-        floor = self.server.db.get_progress(row["id"], "tower_floor")
-        tinfo = P.encode_tower_info(floor, floor, times=0, sum_time=0,
-                                    wipe_out_state=0, wipe_time=0,
-                                    max_floor=economy.TOWER["max_floor"])
-        s.push(P.RET_REQUEST_TOWER_COPY_INFO, {0: tinfo})
+        char_id = row["id"]
+        now = int(time.time())
+        tinfo = self._tower_info_blob(char_id, now=now)
+        s.push(P.RET_REQUEST_TOWER_COPY_INFO, {
+            0: tinfo,
+            2: self._tower_special_blob(char_id),
+        })
 
     async def h_continue_tower_copy(self, s: Session, msg) -> None:
-        """Enter (or continue) the tower: spawn the current floor's NPC."""
+        """continue_tower_copy — deploy the next tower floor after a clear.
+
+        The tower grows one floor per continue; the floor's NPC is spawned so
+        the player can fight it in the tower scene (client sends this from
+        TowerSceneManager.GoNextLevel/Retry).
+        """
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
-        floor = db.get_progress(row["id"], "tower_floor") + 1
-        if floor > economy.TOWER["max_floor"]:
-            s.respond(msg, {0: 2})
+        char_id = row["id"]
+        floor, _, wipe_state, _ = self._tower_state(char_id)
+        if floor >= economy.TOWER["max_floor"] or wipe_state == 1:
             return
-        db.set_progress(row["id"], "tower_floor", floor)
+        db.set_progress(char_id, "tower_floor", floor + 1)
         kind = 1 if floor < 20 else (2 if floor < 50 else 3)
         npc = W.WorldNpc(kind, "tower", {"x": 500, "y": 0, "z": 500, "o": 0})
         npc.max_hp += floor * 10
         npc.hp = npc.max_hp
         self.server.world.npcs.setdefault("tower", {})[npc.npc_id] = npc
         s.tower_npc_id = npc.npc_id
-        s.respond(msg, {0: 0, 1: floor})
-        self._bump_daily_active(row["id"], 5)    # DAILY_ACTIVE_TYPE.TOWER_COPY
+        self._bump_daily_active(char_id, 5)    # DAILY_ACTIVE_TYPE.TOWER_COPY
         s.push(P.NPC_CREATE, {0: npc.blob()})
-        log.info("char %s entered tower floor %d", row["name"], floor)
+        log.info("char %s entered tower floor %d", row["name"], floor + 1)
+
+    def _tower_floor_items(self, floor_lo: int, floor_hi: int) -> list:
+        """Aggregate ShowRewardData of cleared TowerData floors over the
+        half-open range [lo..hi) (floor indices < `tower_floor` are cleared),
+        as [(item_id int, count int)]."""
+        agg = {}
+        for fid in range(floor_lo, floor_hi):
+            row = economy.tower_floor_row(fid)
+            if not row:
+                continue
+            for item_id, _q, count in GD.show_reward(str(row["show_reward"])):
+                agg[int(item_id)] = agg.get(int(item_id), 0) + int(count)
+        return list(agg.items())
 
     async def h_grant_tower_reward(self, s: Session, msg) -> None:
-        """grant_tower_reward — pay per-floor rewards for unclaimed floors."""
+        """grant_tower_reward {type, id} (203).
+
+        type 0 = the wipe-out reward block [cur_floor..floor]; type 1 = the
+        special reward of floor `id`. Pushes ret_grant_tower_reward (625)
+        {type, id, items, tower_info, specials}.
+        """
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        floor = db.get_progress(char_id, "tower_floor")
-        paid = db.get_progress(char_id, "tower_paid_floor")
-        floors = floor - paid
-        if floors <= 0:
-            s.respond(msg, {0: 2})
-            return
-        gold = floors * economy.TOWER["gold_per_floor"]
-        exp = floors * economy.TOWER["exp_per_floor"]
-        db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
-        db.add_exp(char_id, exp)
-        db.set_progress(char_id, "tower_paid_floor", floor)
-        # ret_grant_tower_reward(625) {type, id, items, tower_info}
-        tinfo = P.encode_tower_info(floor, floor,
-                                    max_floor=economy.TOWER["max_floor"])
-        s.push(P.RET_GRANT_TOWER_REWARD, {0: 0, 1: 0, 2: b"", 3: tinfo})
-        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips([(1001, gold)]))
+        gtype = int(msg.body.get(0, 0) or 0)
+        gid = int(msg.body.get(1, 0) or 0)
+        claimed = []
+        floor, cur_floor, wipe_state, _ = self._tower_state(char_id)
+        now = int(time.time())
+        if gtype == 0:
+            if cur_floor >= floor:
+                items = []
+            else:
+                items = self._tower_floor_items(cur_floor, floor)
+                self._grant_reward_items(char_id, items)
+                claimed = [P.encode_reward_item(i, c) for i, c in items]
+                db.set_progress(char_id, "tower_paid_floor", floor)
+                db.set_progress(char_id, "tower_wipe_state", 0)
+        else:
+            rowf = economy.tower_floor_row(gid)
+            rid = rowf.get("special_reward") if rowf else ""
+            if not rid or db.get_progress(char_id, "tower_special_%d" % gid):
+                items = []
+            else:
+                items = [(int(i), int(c)) for i, _q, c in
+                         GD.show_reward(rid)]
+                self._grant_reward_items(char_id, items)
+                claimed = [P.encode_reward_item(i, c) for i, c in items]
+                db.set_progress(char_id, "tower_special_%d" % gid, 1)
+        tinfo = self._tower_info_blob(char_id, wipe_state=0, now=now)
+        s.push(P.RET_GRANT_TOWER_REWARD, {
+            0: gtype, 1: gid,
+            2: sproto.encode_object_array(claimed),
+            3: tinfo, 4: self._tower_special_blob(char_id),
+        })
+        if items:
+            s.push(P.SHOW_REWARD_ITEMS_TIPS,
+                   P.encode_reward_tips(items))
 
     async def h_tower_reset(self, s: Session, msg) -> None:
-        """tower_reset — spend diamonds to start over from floor 1."""
+        """tower_reset — spend diamonds to start over from the first floor."""
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
+        floor, cur_floor, wipe_state, _ = self._tower_state(char_id)
         cost = economy.TOWER["reset_diamond_cost"]
+        if economy.day_key() == db.get_progress(char_id,
+                                                     "tower_reset_day"):
+            s.push(P.RET_TOWER_RESET, {0: False})   # reset already used today
+            return
+        if (floor == 0 and cur_floor == 0) or wipe_state == 1:
+            s.push(P.RET_TOWER_RESET, {0: False})
+            return
         if db.get_currency(char_id, economy.CURRENCY_DIAMOND) < cost:
-            s.respond(msg, {0: 2})
+            s.push(P.RET_TOWER_RESET, {0: False})
             return
         db.add_currency(char_id, economy.CURRENCY_DIAMOND, -cost)
         db.set_progress(char_id, "tower_floor", 0)
         db.set_progress(char_id, "tower_paid_floor", 0)
-        # ret_tower_reset(626) {state bool}
+        db.set_progress(char_id, "tower_wipe_state", 0)
+        db.set_progress(char_id, "tower_reset_day", economy.day_key())
         s.push(P.RET_TOWER_RESET, {0: True})
+        log.info("char %s reset the tower", row["name"])
 
     async def h_tower_wipe_out(self, s: Session, msg) -> None:
-        """tower_wipe_out — instantly clear the current floor (paid feature)."""
+        """tower_wipe_out {wipeType} (208): clear a 5-floor block instantly.
+
+        wipeType 0 = free (reward page shown at once, state 2); wipeType 1 =
+        diamond-paid with a countdown (state 1, wipe_time = now + block
+        ExistTime, charged sum/60 diamonds like the client's cost label).
+        """
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        floor = db.get_progress(char_id, "tower_floor") + 1
-        if floor > economy.TOWER["max_floor"]:
-            s.respond(msg, {0: 2})
+        wipe_type = int(msg.body.get(0, 0) or 0)
+        floor, _cur, wipe_state, _ = self._tower_state(char_id)
+        block = economy.TOWER["floors_per_reward_block"]
+        target = min(floor + block, economy.TOWER["max_floor"])
+        if wipe_state == 1 or target <= floor:
             return
-        db.set_progress(char_id, "tower_floor", floor)
-        # ret_tower_wipe_out(607) {tower_info}; wipe_out_state 2 shows the
-        # rewards page covering cur_floor..floor
-        tinfo = P.encode_tower_info(
-            floor, db.get_progress(char_id, "tower_floor") - 1,
-            wipe_out_state=2, wipe_time=0,
-            max_floor=economy.TOWER["max_floor"])
+        # charge diamonds for the special wipe: sum(ExistTime)/60 like the
+        # client's curNeedDiamond label
+        need = sum(
+            economy.tower_floor_row(f).get("exist_time", 0)
+            for f in range(floor + 1, target + 1))
+        if wipe_type == 1:
+            cost = need // 60
+            if db.get_currency(char_id, economy.CURRENCY_DIAMOND) < cost:
+                return
+            db.add_currency(char_id, economy.CURRENCY_DIAMOND, -cost)
+        db.set_progress(char_id, "tower_floor", target)
+        if wipe_type == 1:
+            db.set_progress(char_id, "tower_wipe_state", 1)
+            db.set_progress(char_id, "tower_wipe_time", int(time.time()) + need)
+            log.info("char %s started a diamond wipe to floor %d (%ds)",
+                     row["name"], target, need)
+        else:
+            db.set_progress(char_id, "tower_wipe_state", 2)
+            log.info("char %s wiped out to floor %d", row["name"], target)
+        tinfo = self._tower_info_blob(char_id, now=int(time.time()))
         s.push(P.RET_TOWER_WIPE_OUT, {0: tinfo})
 
     # ------------------------------------------------------------------

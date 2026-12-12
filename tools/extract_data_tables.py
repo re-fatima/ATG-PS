@@ -113,10 +113,14 @@ def _parse_table(text: str):
     """
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     rows = [ln.split(",") for ln in lines]
+    # First-column header names beyond the usual "ID" (tower rows are
+    # keyed by "FloorID", survive by "LayerID", etc.)
+    KEY_HEADS = ("ID", "PartID", "Lv", "Key", "Day", "FloorID", "LayerID",
+                 "Floor", "Layer")
     candidates = [
         (sum(ord(c) > 0x7F for c in "".join(r[1:])), i)
         for i, r in enumerate(rows[:12])
-        if len(r) > 2 and r[1] in ("ID", "PartID", "Lv", "Key", "Day")
+        if len(r) > 2 and r[1] in KEY_HEADS
     ]
     if not candidates:
         return [], []

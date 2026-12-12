@@ -21,30 +21,32 @@ from tests.test_economy import (decode_object_array, fresh_account,
 _REWARD_ITEM_SPEC = {0: "s", 1: "i", 2: "i"}
 
 
+def _decode_item_list(blob):
+    """Decode a consecutive (u32 len + SprotoType.item) stream into
+    {itemId(str): count} (shared by the 638 tips and tower 625 items)."""
+    import struct
+    if not isinstance(blob, (bytes, bytearray)):
+        return {d[0]: d[1] for d in (sproto.decode_typed(e, _REWARD_ITEM_SPEC)
+                                     for e in list(blob))}
+    data = sproto.as_bytes(blob)
+    elems = []
+    i = 0
+    while i < len(data):
+        n = struct.unpack_from("<I", data, i)[0]
+        i += 4
+        elems.append(data[i:i + n])
+        i += n
+    return {d[0]: d[1] for d in
+            (sproto.decode_typed(e, _REWARD_ITEM_SPEC) for e in elems)}
+
+
 def _tip_items(frame):
     """Decode the show_reward_items_tips(638) body into {itemId(str): count}.
 
     The client schema has ONE field (0 = List<item>); currency rewards travel
     as item rows (1001 cash / 1003 diamond), not bare ints.
     """
-    import struct
-    blobs = frame.body[0]
-    if isinstance(blobs, (bytes, bytearray)):
-        data = sproto.as_bytes(blobs)
-        elems = []
-        i = 0
-        while i < len(data):
-            n = struct.unpack_from("<I", data, i)[0]
-            i += 4
-            elems.append(data[i:i + n])
-            i += n
-    else:
-        elems = list(blobs)
-    items = {}
-    for e in elems:
-        d = sproto.decode_typed(e, _REWARD_ITEM_SPEC)
-        items[d[0]] = d[1]
-    return items
+    return _decode_item_list(frame.body[0])
 
 
 def _drain_pushes(c, want_type, want_count=1, timeout=3.0):
@@ -115,6 +117,17 @@ async def test_copy_scene_full_dungeon_run(server):
         gold_before + reward["gold"]
     assert srv.db.get_progress(char_id, "copy_best_1") == \
         len(cdef["waves"])
+
+    # copy_scene_result(552) closes the wait box and opens the reward page
+    # with the same payout in a List<item> field + the star grade
+    res = await c.next_push(P.COPY_SCENE_RESULT)
+    assert res is not None, "copy_scene_result push on dungeon clear"
+    dec = res.body
+    assert dec[0] == cdef.get("sub_type", 0)
+    assert sproto.as_str(dec[1]) == "1"
+    assert dec[2] == 1
+    assert dec[4] == min(len(cdef["waves"]), 3)
+    assert _decode_item_list(dec[5]).get("1001") == reward["gold"]
 
     # dungeon state cleared; asking the scene list shows it done
     resp = await c.rpc(P.ASK_COPYSCENES_INFO, {})
@@ -209,6 +222,7 @@ async def _clear_copy(c, srv, char_id, copy_id):
             nxt = await c.next_push(P.NEXT_WAVE)
             assert nxt is not None
     await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+    await c.next_push(P.COPY_SCENE_RESULT)   # drain the win frame too
 
 
 @pytest.mark.asyncio
@@ -235,6 +249,17 @@ async def test_copy_swipe_out(server):
     assert syn is not None, "sync_copyscenes_info push after swipe-out"
     tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
     assert tips is not None, "wipe-out reward tips"
+
+    # swipe reward rides copy_scene_result(552) with field 6 set, so the
+    # client opens the MissionPassShow (ResetEquipSwipe) rather than the
+    # star page
+    res = await c.next_push(P.COPY_SCENE_RESULT)
+    assert res is not None, "copy_scene_result swipe push"
+    dec = res.body
+    assert dec[6] == 1
+    assert dec[2] == 1
+    assert _decode_item_list(dec[5]).get("1001") == \
+        cdef["reward"]["gold"]
 
     # unknown copy id -> state 2
     resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "999", 1: True})
@@ -539,40 +564,76 @@ async def test_rank_pvp_ladder_flow(server):
 async def test_tower_climb_and_rewards(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Climber")
+    # top up so the diamond wipe (10) + reset (20) fit, isolating the tower
+    # state logic from the starting-currency default
+    srv.db.add_currency(char_id, economy.CURRENCY_DIAMOND, 100)
 
-    TI = {0: "i", 1: "i", 4: "i", 6: "i"}   # tower_info decode
-    # ret_request_tower_copy_info(606) {tower_info(0), special rewards(2)}
-    resp = await c.rpc(P.REQUEST_TOWER_COPY_INFO, {})
+    TI = {0: "i", 1: "i", 4: "i", 5: "i", 6: "i"}   # tower_info decode
+    # request_tower_copy_info(202) has no response class; the server PUSHES
+    # ret_request_tower_copy_info(606) {tower_info(0), specials(2)}.
+    resp = await c.push_rpc(P.REQUEST_TOWER_COPY_INFO, {},
+                            P.RET_REQUEST_TOWER_COPY_INFO)
     tower = sproto.decode_typed(resp.body[0], TI)
-    assert tower[0] == 0            # current floor
+    assert tower[0] == 0            # current floor (cleared top)
     assert tower[6] == economy.TOWER["max_floor"]
 
-    resp = await c.rpc(P.CONTINUE_TOWER_COPY, {})
-    assert resp.body[0] == 0
-    assert resp.body[1] == 1            # now on floor 1
+    # continue_tower_copy(205) deploys floor 1 (clears floor 0) and pushes
+    # the floor NPC; nothing is echoed on the session.
+    await c.send_request(P.CONTINUE_TOWER_COPY, {})
     f = await _collect_push(c, P.NPC_CREATE)
     assert f is not None, "tower floor npc spawned"
+    assert srv.db.get_progress(char_id, "tower_floor") == 1
 
+    # grant_tower_reward(203) {type 0} pays the real ShowRewardData of the
+    # cleared floors [cur_floor..floor] via ret_grant_tower_reward(625).
+    import server.game_data as GD
+    exp0 = dict((int(i), int(n)) for i, _q, n in GD.show_reward("34001"))
+    assert exp0[1001] > 0
     gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
-    resp = await c.rpc(P.GRANT_TOWER_REWARD, {})
+    exp_before = srv.db.get_character(char_id)["exp"]
+    resp = await c.push_rpc(P.GRANT_TOWER_REWARD, {0: 0},
+                            P.RET_GRANT_TOWER_REWARD)
     assert resp.body[0] == 0
+    assert resp.body[1] == 0
+    got = _decode_item_list(resp.body[2])
+    assert got[str(1001)] == exp0[1001]
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
-        gold_before + economy.TOWER["gold_per_floor"]
+        gold_before + exp0[1001]
+    assert srv.db.get_character(char_id)["exp"] == exp_before + exp0[2001]
+    assert srv.db.get_progress(char_id, "tower_paid_floor") == 1
 
-    # wipe out advances a floor instantly (ret_tower_wipe_out(607) tower_info)
-    resp = await c.rpc(P.TOWER_WIPE_OUT, {})
+    # wipe out blocks (wipeType 0 = free) clear the next 5 floors instantly
+    # (ret_tower_wipe_out(607) tower_info), showing the rewards page state 2.
+    resp = await c.push_rpc(P.TOWER_WIPE_OUT, {0: 0}, P.RET_TOWER_WIPE_OUT)
     tower = sproto.decode_typed(resp.body[0], TI)
-    assert tower[0] == 2
+    assert tower[0] == 6
     assert tower[4] == 2            # wipe_out_state 2 = rewards page shown
-    assert srv.db.get_progress(char_id, "tower_floor") == 2
+    assert srv.db.get_progress(char_id, "tower_floor") == 6
 
-    # reset spends diamonds and rewinds (ret_tower_reset(626) state bool)
+    # wipeType 1 (special) is diamond-paid with a state-1 countdown
+    resp = await c.push_rpc(P.TOWER_WIPE_OUT, {0: 1}, P.RET_TOWER_WIPE_OUT)
+    tower = sproto.decode_typed(resp.body[0], TI)
+    assert tower[4] == 1
+    assert tower[5] > 0  # wipe_time = server-now + block ExistTime
+
+    # reset is blocked while a wipe is in progress (client also hides it)
+    resp = await c.push_rpc(P.TOWER_RESET, {}, P.RET_TOWER_RESET)
+    assert resp.body[0] is False
+
+    # once the countdown completes (state 2), reset spends diamonds and
+    # rewinds (ret_tower_reset(626)); a fresh account gets one free daily reset
+    srv.db.set_progress(char_id, "tower_wipe_state", 2)
+    srv.db.set_progress(char_id, "tower_wipe_time", 0)
     diamonds = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
-    resp = await c.rpc(P.TOWER_RESET, {})
+    resp = await c.push_rpc(P.TOWER_RESET, {}, P.RET_TOWER_RESET)
     assert resp.body[0] is True
     assert srv.db.get_progress(char_id, "tower_floor") == 0
     assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
         diamonds - economy.TOWER["reset_diamond_cost"]
+
+    # the second reset is rejected (the free daily reset is used up)
+    resp = await c.push_rpc(P.TOWER_RESET, {}, P.RET_TOWER_RESET)
+    assert resp.body[0] is False
     await c.close()
 
 
