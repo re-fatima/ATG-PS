@@ -1258,12 +1258,15 @@ class PvpHandlersMixin:
                 0: economy.RANK_PVP["win_gold"],
                 1: economy.RANK_PVP["win_diamond"],
             })
-        # record history {result(0), opp_name(1), score(2)}
-        db.append_pvp_history(char_id, sproto.encode_object({
-            0: 1 if win else 0,
-            1: battle["opp_name"],
-            2: new_score,
-        }))
+        # record history: a plain log line (PVPLogUIRootLogic.GetLogs splits
+        # on '^' and renders verbatim text + a unix-seconds timestamp; the
+        # `^<sec>` suffix is appended on read from the row's created_at)
+        who = battle["opp_name"]
+        db.append_pvp_history(
+            char_id,
+            "You defeated %s, score %d" % (who, new_score)
+            if win else
+            "You lost to %s, score %d" % (who, new_score))
         # tiantti_result (551): {win, items, preRankPos, rankPos2, bestRankPos}
         items = [(1001, economy.RANK_PVP["win_gold"]),
                  (1003, economy.RANK_PVP["win_diamond"])] if win else []
@@ -1318,13 +1321,18 @@ class PvpHandlersMixin:
         })
 
     async def h_request_rank_pvp_history(self, s: Session, msg) -> None:
+        """request_rank_pvp_history (211, empty body) is ONE-WAY: the v235
+        client has no response class for it — it waits for the
+        rank_pvp_history(546) PUSH (field 0 = string list of log lines,
+        each "<text>^<unix-sec>"). Reply by pushing 546, never by echoing
+        the 211 session (rank_pvp_history_handler closes the wait box and
+        feeds PVPLogUIRootLogic.UpdataLogList(request.logs))."""
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         rows = self.server.db.list_pvp_history(row["id"])
-        blobs = [bytes(r["blob"]) for r in rows]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        lines = ["%s^%d" % (r["blob"], r["created_at"]) for r in rows]
+        s.push(P.RANK_PVP_HISTORY, {0: sproto.encode_string_array(lines)})
 
     async def h_request_top_rank_pvp_list(self, s: Session, msg) -> None:
         """ret_request_top_rank_pvp_list (543): top ladder ranks as real

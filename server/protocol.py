@@ -1477,6 +1477,7 @@ RESPONSE_SPECS = {
     # request is answered with a session-less push burst (npc_create via 509,
     # count_down 553, notice_money_copy_reward 615), never a tag-107 frame.
     ENTER_COPY_SCENE: None,
+    REQUEST_RANK_PVP_HISTORY: None,     # one-way: reply is the 546 push
     # copy_scene_result is a server PUSH decoded by the client's REQUEST class
     # {subType(0), id(1 STRING), win(2 bool), gradeFlag(3), grade(4),
     # items(5 List<item>), swipe(6), parm(7), type(8)}.
@@ -1635,6 +1636,7 @@ RESPONSE_ALIASES = {
     REQUEST_MOUNT_INFO: RET_MOUNT_INFO,
     BUY_CAR_SHOP: RET_BUY_CAR_SHOP,
     REQUEST_RANK_PVP_DATA: SYN_RANK_PVP_DATA,
+    REQUEST_RANK_PVP_HISTORY: RANK_PVP_HISTORY,
     REQUEST_RANDOM_RANK_PVP_OPPONENT: RET_REQUEST_RANDOM_RANK_PVP_OPPONENT,
     REQUEST_TOP_RANK_PVP_LIST: RET_REQUEST_TOP_RANK_PVP_LIST,
     REQUEST_TOP_RANK_LIST: RET_TOP_RANK_LIST,

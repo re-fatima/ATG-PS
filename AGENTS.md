@@ -1266,6 +1266,29 @@ quickstart, then read this file for the full protocol/RE notes.
   `tests/test_exp_curve.py`. Test seed note: `tests/test_retrieve.py` reaches
   level 13 with `500_000` exp on the real curve (70_000 only reached 7).
 
+## Latest changes (2026-12-10, PVPLog/guild-log wire shapes)
+
+- **The PVPLog UI was dead: `request_rank_pvp_history` (211) is ONE-WAY.**
+  The v235 client has no response class at 211 (coverage table resp `–`);
+  it waits for the `rank_pvp_history` (546) PUSH (`rank_pvp_history_handler`
+  closes the wait box, feeds `PVPLogUIRootLogic.UpdataLogList(request.logs)`).
+  The old handler echoed a session frame whose field 0 was an OBJECT ARRAY —
+  the client would read it as a string list. Now: `h_request_rank_pvp_history`
+  pushes 546 with `{0: encode_string_array([...])}` of `"<text>^<unix-sec>"`
+  lines. `PVPLogUIRootLogic.GetLogs` splits each entry on `^` and parses the
+  LAST field as `LongToDateTimeLocal` (unix SECONDS). History is stored as
+  plain log lines (`db.append_pvp_history`), suffix appended on read from
+  `created_at`. `RESPONSE_SPECS[211]=None` + `RESPONSE_ALIASES[211]=546`
+  (same one-way convention as `enter_copy_scene`).
+- **Guild log entries were client-invisible for the same reason.**
+  `GuildLogUIRootLogic.GetLogs` reads the timestamp from `array[Length-2]`
+  after splitting on `^` (text from `array[0]`), so an entry must be
+  `"<text>^<sec>^"` (3 parts) — a bare `"Bob founded the guild"` renders
+  NOTHING. `h_guild_log` now emits `"<text>^<sec>^"` per row.
+- rank_pvp.json sim scenario now asserts `rank_pvp_history` push decodes
+  (logs.Count 0 pre-battle, 1 post-battle) via the ORIGINAL Mono client.
+  Full pytest 267 passed; `check_protocol_specs` 0 issues.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

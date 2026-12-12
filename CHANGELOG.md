@@ -6,6 +6,30 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — PVPLog & guild-log wire shapes (one-way 211, 546 push)
+
+- **`request_rank_pvp_history` (211) was replying with an echoed-session
+  frame whose field 0 was an OBJECT ARRAY.** The v235 client has NO response
+  class for 211 (the coverage doc marked resp `–`); it waits for the
+  `rank_pvp_history` (546) PUSH instead (`rank_pvp_history_handler` closes
+  the wait box and feeds `PVPLogUIRootLogic.UpdataLogList(request.logs)`).
+  The handler now PUSHES 546 with `{0: "sa"}` — a string list of
+  `"<text>^<unix-sec>"` lines (PVPLog `GetLogs` splits on `^` and parses the
+  LAST field as `LongToDateTimeLocal` seconds). History is stored as plain
+  log lines (`append_pvp_history` no longer stores wire objects); the
+  `^<sec>` suffix is appended on read from `created_at`. `RESPONSE_SPECS[211]
+  = None` + a `RESPONSE_ALIASES` entry, matching the `enter_copy_scene`
+  one-way convention.
+- **Guild log entries were missing the required `^<sec>^` tail.**
+  `GuildLogUIRootLogic` reads the timestamp from `array[Length-2]` after
+  splitting on `^` (and the text from `array[0]`), so a bare `"Bob founded
+  the guild"` line rendered NOTHING (every entry is dropped by `GetLogs`).
+  `h_guild_log` now emits `"<text>^<sec>^"` per row (still human-readable,
+  still passes the existing substrings in `test_guild_economy.py`).
+- Tests: `test_pvp_dungeons.py` history assertion now waits for the 546 push
+  and checks the `text^stamp` layout; guild-log test pins the 3-part line.
+  `check_protocol_specs` 0 issues; coverage doc regenerated.
+
 ## 2026-12-10 (server) — concurrent-login cap (`login_max_count`/578)
 
 - **`config.MAX_ONLINE` login gate.** The original server pushed

@@ -3997,7 +3997,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None or g is None:
             s.respond(msg, {0: 1})
             return
-        entries = [r["entry"] for r in self.server.db.list_guild_log(g["id"])]
+        # GuildLogUIRootLogic.GetLogs splits each entry on '^' and reads the
+        # unix-seconds timestamp from array[Length-2] and the display text
+        # from array[0], so an entry must be "<text>^<sec>^" (the trailing
+        # caret gives it three parts; a bare "text" line renders nothing).
+        rows = self.server.db.list_guild_log(g["id"])
+        entries = ["%s^%d^" % (r["entry"], r["created_at"]) for r in rows]
         s.respond(msg, {})
         s.push(P.RET_GUILD_LOG, {0: sproto.encode_string_array(entries)})
 

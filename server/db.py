@@ -1761,16 +1761,17 @@ class Database:
         self._conn.commit()
 
     # -- pvp ladder -------------------------------------------------------------
-    def append_pvp_history(self, char_id: int, blob: bytes) -> None:
-        """Record a ladder battle (blob is the pre-encoded wire object)."""
+    def append_pvp_history(self, char_id: int, line: str) -> None:
+        """Record a ladder battle as a ready log line (no `^<sec>` suffix —
+        that is appended on read so the timestamp is the row's created_at)."""
         self._conn.execute(
             "INSERT INTO pvp_history (char_id, blob, created_at)"
-            " VALUES (?, ?, ?)", (char_id, blob, int(time.time())))
+            " VALUES (?, ?, ?)", (char_id, line, int(time.time())))
         self._conn.commit()
 
     def list_pvp_history(self, char_id: int, limit: int = 20):
         return self._conn.execute(
-            "SELECT blob FROM pvp_history WHERE char_id = ?"
+            "SELECT blob, created_at FROM pvp_history WHERE char_id = ?"
             " ORDER BY id DESC LIMIT ?", (char_id, limit)
         ).fetchall()
 

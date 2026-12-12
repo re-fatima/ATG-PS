@@ -134,6 +134,18 @@
    "request": {}
   },
   {
+   "wait_pushes": 3.0,
+   "see": [
+    {
+     "tag": "rank_pvp_history",
+     "expect": {
+      "HasLogs": true,
+      "logs.Count": 0
+     }
+    }
+   ]
+  },
+  {
    "rpc": "request_top_rank_pvp_list",
    "mode": "fb",
    "request": {}
@@ -183,6 +195,23 @@
      "expect": {
       "win": true,
       "items.Count": 2
+     }
+    }
+   ]
+  },
+  {
+   "rpc": "request_rank_pvp_history",
+   "mode": "fb",
+   "request": {}
+  },
+  {
+   "wait_pushes": 3.0,
+   "see": [
+    {
+     "tag": "rank_pvp_history",
+     "expect": {
+      "HasLogs": true,
+      "logs.Count": 1
      }
     }
    ]

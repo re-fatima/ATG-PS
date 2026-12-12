@@ -312,6 +312,11 @@ async def test_guild_member_info_and_logs(server):
     lines = _decode_string_list(log.body[0])
     text = "\n".join(lines)
     assert "founded" in text and "joined" in text and "donated" in text
+    # GuildLogUIRootLogic.GetLogs splits on '^' and reads the unix-seconds
+    # timestamp from array[Length-2] — every line must be "<text>^<sec>^".
+    assert all(
+        len(line.split("^")) == 3 and int(line.split("^")[1]) > 0
+        for line in lines)
 
     await leader.close()
     await member.close()

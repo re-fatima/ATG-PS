@@ -3,6 +3,7 @@ the slot machine, and map/line helpers — using the real decompiled tag flows."
 
 import asyncio
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -52,6 +53,15 @@ def _tip_items(frame):
 def _drain_pushes(c, want_type, want_count=1, timeout=3.0):
     """Legacy helper kept for compatibility: collect pushes via the client."""
     return []
+
+
+def _decode_string_list(blob) -> list:
+    """A `sa` field arrives pre-decoded as a list; a raw blob still needs the
+    u32 total prefix read_string_list expects."""
+    if isinstance(blob, list):
+        return list(blob)
+    raw = sproto.as_bytes(blob)
+    return sproto.Decoder(struct.pack("<I", len(raw)) + raw).read_string_list()
 
 
 async def _collect_push(c, want_type, timeout=3.0):
@@ -640,10 +650,16 @@ async def test_rank_pvp_ladder_flow(server):
     assert syn.body[2] == 1             # rankPos
     assert syn.body[6] == 1             # winCount
 
-    # history has the battle
-    resp = await c.rpc(P.REQUEST_RANK_PVP_HISTORY, {})
-    hist = decode_object_array(resp.body[0])
-    assert len(hist) == 1
+    # history: request_rank_pvp_history is one-way; the server PUSHES
+    # rank_pvp_history (546) with a string list of "<text>^<unix-sec>" lines
+    # (PVPLogUIRootLogic.GetLogs splits on '^' and parses the last field)
+    hist = await c.rpc(P.REQUEST_RANK_PVP_HISTORY, {})
+    assert hist is not None and hist.type == P.RANK_PVP_HISTORY
+    lines = _decode_string_list(hist.body[0])
+    assert len(lines) == 1
+    text, _, stamp = lines[0].rpartition("^")
+    assert "defeated" in text
+    assert int(stamp) > 0
 
     # win-count reward: 1 win -> not yet claimable (needs 5)
     resp = await c.rpc(P.TIANTI_REQ_WIN_COUNT_REWARDS, {})
