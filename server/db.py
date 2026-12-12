@@ -228,6 +228,15 @@ CREATE TABLE IF NOT EXISTS mails (
     created_at  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS feedback (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender      TEXT NOT NULL,
+    email       TEXT NOT NULL DEFAULT '',
+    subject     TEXT NOT NULL DEFAULT '',
+    context     TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS progress (
     char_id     INTEGER NOT NULL REFERENCES characters(id),
     key         TEXT NOT NULL,
@@ -1608,6 +1617,20 @@ class Database:
     def delete_mail(self, char_id: int, mail_id: int) -> None:
         self._conn.execute(
             "DELETE FROM mails WHERE char_id = ? AND id = ?", (char_id, mail_id))
+        self._conn.commit()
+
+    def delete_all_mails(self, char_id: int) -> None:
+        self._conn.execute(
+            "DELETE FROM mails WHERE char_id = ?", (char_id,))
+        self._conn.commit()
+
+    def record_feedback(self, sender: str, email: str, subject: str,
+                        context: str) -> None:
+        self._conn.execute(
+            "INSERT INTO feedback (sender, email, subject, context,"
+            " created_at) VALUES (?, ?, ?, ?, ?)",
+            (sender, email, subject, context, int(time.time())),
+        )
         self._conn.commit()
 
     # -- generic progress key/values (sign-in, daily, skills…) --------------

@@ -441,10 +441,10 @@ async def test_guild_create_join_donate_buy(server):
     assert member_row is not None and member_row["job"] == 3
 
     # guild info: the client requests guild_req_info {characterId}; the server
-    # pushes ret_guild_req_info {guild_info, donate_records, all_contribute,
-    # exist, contribute}
-    resp = await member.rpc(P.GUILD_REQ_INFO, {0: capo_id})
-    info = await member.next_push(P.RET_GUILD_REQ_INFO)
+    # PUSHES ret_guild_req_info {guild_info, donate_records, all_contribute,
+    # exist, contribute} (no response class on 153 — the panel's wait box is
+    # only closed by the 563 push)
+    info = await member.rpc(P.GUILD_REQ_INFO, {0: capo_id})
     assert info is not None and info.body[3] is True
     blob = sproto.decode_typed(info.body[0],
                                {0: "i", 1: "s", 2: "s", 3: "i", 6: "i"})
@@ -540,6 +540,18 @@ async def test_mail_flow(server):
     resp = await a.rpc(P.SEND_MAIL, {0: b_id, 1: "Hey", 2: "Pay up"})
     assert resp.body[0] == 0
 
+    # the online recipient is notified by a mail_update(531) push in the real
+    # request layout (FriendInfo.UpdateMailData): mailId(0) sendertype(1)=USER
+    # title(2) senderTime(3) receiveId(4) readTime(5) context(6) mailState(7)
+    # sortTime(8)
+    upd = await b.next_push(P.MAIL_UPDATE)
+    assert upd is not None
+    mu = sproto.decode_typed(upd.body[0],
+                             {0: "i", 1: "i", 2: "s", 3: "i", 4: "i",
+                              5: "i", 6: "s", 7: "i", 8: "i"})
+    assert mu[4] == b_id and mu[1] == 5 and mu[6] == "Pay up"
+    assert mu[2] == "Hey"
+
     # receiver opens the mailbox
     resp = await b.rpc(P.SEND_MAIL_BOX, {})
     mails = decode_object_array(resp.body[0])
@@ -548,15 +560,54 @@ async def test_mail_flow(server):
                                {0: "i", 1: "s", 2: "s", 3: "s", 4: "i",
                                 5: "i", 6: "i"})
     assert mail[1] == "Mailer" and mail[2] == "Hey" and mail[3] == "Pay up"
+    mail_id = mail[0]
 
-    # collect (op 1) then delete (op 2)
-    resp = await b.rpc(P.MAIL_OPERATION, {0: mail[0], 1: 1})
+    # MailUIRootLogic op codes: 2 = collect attachment, 1 = delete
+    resp = await b.rpc(P.MAIL_OPERATION, {0: mail_id, 1: 2})
     assert resp.body[0] == 0
-    resp = await b.rpc(P.MAIL_OPERATION, {0: mail[0], 1: 2})
+    assert srv.db.get_mail(b_id, mail_id)["collected"] == 1
+    resp = await b.rpc(P.MAIL_OPERATION, {0: mail_id, 1: 1})
     assert resp.body[0] == 0
     assert srv.db.list_mails(b_id) == []
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_request_daily_mission_pushes_send_daily_mission(server):
+    """request_daily_mission(121) has NO response class — the daily missions
+    must arrive as send_daily_mission(530) pushes (ownmission {missionId,
+    missionstate, missionquality, parm}), the only shape MissionManager's
+    AcceptMissionSucess decodes."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "DailyRunner")
+    await c.drain(0.4)
+    await c.send_request(P.REQUEST_DAILY_MISSION, {})
+    expected = set(str(m) for m in economy.DAILY_MISSION_IDS)
+    for _ in range(len(economy.DAILY_MISSION_IDS)):
+        push = await c.next_push(P.SEND_DAILY_MISSION)
+        assert push is not None
+        om = sproto.decode_typed(sproto.as_bytes(push.body[0]),
+                                 {0: "s", 1: "i", 2: "i", 3: "ia"})
+        assert om[0] in expected
+        expected.discard(om[0])
+    assert not expected
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_req_info_no_guild_pushes_exist_false(server):
+    """guild_req_info(153) for a guild-less player must still answer with a
+    ret_guild_req_info(563) push {exist:false} — the client's ret handler
+    closes the panel's wait box on it (with guild_info absent + exist false
+    it resets the guild data and opens the guild list)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "LoneWolf")
+    await c.drain(0.4)
+    info = await c.rpc(P.GUILD_REQ_INFO, {0: char_id})
+    assert info is not None and info.body[3] is False
+    assert 0 not in info.body        # guild_info absent for a guild-less player
+    await c.close()
 
 
 @pytest.mark.asyncio

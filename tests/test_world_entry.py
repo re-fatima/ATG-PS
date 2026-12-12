@@ -607,6 +607,48 @@ async def test_player_vs_player_attack_syncs_hp(server):
 
 
 @pytest.mark.asyncio
+async def test_relife_player_broadcasts_aoi_character(server):
+    """relife_player(132) revives to max HP and broadcasts aoi_relife_player
+    (512) carrying a character blob (id + movement.pos), which is how the
+    client's ObjMainPlayer/ObjOtherPlayer OnRelife is triggered."""
+    srv, gate_port, game_port = server
+    a, a_id = await _login_and_create(game_port, "RelifeA")
+    b, b_id = await _login_and_create(game_port, "RelifeB",
+                                      account=fresh_account(srv))
+    await a.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await b.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await a.drain(0.35)
+    await b.drain(0.35)
+    a.pushes.clear()
+    b.pushes.clear()
+
+    # kill B
+    _, max_hp = srv.db.get_hp(b_id)
+    await a.send_request(P.REQUEST_CHANGE_PK_MODE, {0: 1})
+    await b.drain(0.4)
+    await a.send_request(P.LOCAL_CHARACTER_ATTACK,
+                         {0: b_id, 1: max_hp, 2: "1"})
+    assert await b.next_push(P.NOTICE_RELIFE_PLAYER, timeout=2.0) is not None
+    b.pushes.clear()
+    a.pushes.clear()
+
+    # B revives in place
+    await b.send_request(P.RELIFE_PLAYER, {})
+    upb = await b.next_push(P.AOI_RELIFE_PLAYER, timeout=2.0)
+    upa = await a.next_push(P.AOI_RELIFE_PLAYER, timeout=2.0)
+    for up in (upa, upb):
+        assert up is not None
+        char = sproto.decode_typed(sproto.as_bytes(up.body[0]),
+                                   {0: "i", 7: "o"})
+        assert char[0] == b_id
+        move = sproto.decode_typed(sproto.as_bytes(char[7]), {0: "o"})
+        assert move[0] is not None     # movement.pos present
+    assert srv.db.get_hp(b_id)[0] == max_hp
+    await a.close()
+    await b.close()
+
+
+@pytest.mark.asyncio
 async def test_change_potion_persists_potion_index(server):
     """change_potion(185) stores the selected quick-use potion and the next
     spawn blob carries it as character.potionIndex (tag 12)."""

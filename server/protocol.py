@@ -1291,7 +1291,7 @@ RESPONSE_SPECS = {
     MAIL_UPDATE: {0: "o"},
     SEND_MAIL_BOX: {0: "oa"},
     MAIL_DELETE: {0: "i"},
-    SEND_DAILY_MISSION: {0: "oa"},
+    SEND_DAILY_MISSION: {0: "o"},
     # sign-in pushes are decoded by the client's REQUEST classes:
     # ret_sign_week/ret_sign_30_day/ret_request_*_info (guid 1 = sign state
     # today is a BOOLEAN, and the 30-day body carries replenish/sys fields).
@@ -1419,6 +1419,7 @@ RESPONSE_ALIASES = {
     REQ_GUILD_STAR: RET_GUILD_STAR,
     UPDATE_GUILD_STAR: RET_UPDATE_GUILD_STAR,
     SEARCH_GUILD: RET_SEARCH_GUILD,
+    GUILD_REQ_INFO: RET_GUILD_REQ_INFO,
     ADD_FRIEND: RET_ADD_FRIEND,
     DEL_FRIEND: RET_DEL_FRIEND,
     REQUEST_UPDATE_FRIEND_USEINFO: RET_REQUEST_UPDATE_FRIEND_USEINFO,
@@ -2187,6 +2188,34 @@ def encode_mail(mail_id: int, sender: str, title: str, body: str,
     return _enc.encode_object({
         0: mail_id, 1: sender, 2: title, 3: body,
         4: gold, 5: diamond, 6: collected,
+    })
+
+
+def encode_mail_update(mail_id: int, sender_type: int, title: str,
+                       sender_time: int, receive_id: int, read_time: int,
+                       context: str, mail_state: int, sort_time: int,
+                       gold: int = 0, diamond: int = 0,
+                       expireday: int = 0) -> bytes:
+    """Real SprotoType.mail_update.request layout (FriendInfo.UpdateMailData):
+    mailId(0) sendertype(1) title(2) senderTime(3) receiveId(4) readTime(5)
+    context(6) mailState(7) sortTime(8) items(9) expireday(10)."""
+    return _enc.encode_object({
+        0: mail_id, 1: sender_type, 2: title, 3: sender_time,
+        4: receive_id, 5: read_time, 6: context, 7: mail_state,
+        8: sort_time, 10: expireday,
+    })
+
+
+def encode_ownmission(mission_id: str, state: int = 0, quality: int = 0,
+                      parm: list = None) -> bytes:
+    """SprotoType.ownmission: {missionId(0 STRING), missionstate(1),
+    missionquality(2), parm(3 int-list)} — the element of a
+    send_daily_mission(530) push (MissionManager.AcceptMissionSucess).
+    `parm` carries the mission's 4 progress slots; a present list keeps the
+    client from indexing an empty one."""
+    return _enc.encode_object({
+        0: mission_id, 1: int(state), 2: int(quality),
+        3: _enc.encode_integer_array([int(x) for x in (parm or [])]),
     })
 
 

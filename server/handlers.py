@@ -3209,7 +3209,6 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             wp.map_id, P.ACCEPT_DAMGE,
             {0: sproto.encode_object_array(msg.body.get(0) or [])},
             exclude=None)
-        s.respond(msg, {})
 
     @staticmethod
     def _pk_can_attack(attacker_row, attacker_guild, target_guild) -> bool:
@@ -3290,16 +3289,20 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp = s.world_player
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         max_hp = db.get_hp(row["id"])[1]
         db.set_hp(row["id"], max_hp)
-        if wp is not None:
-            wp.dead = False
-        s.respond(msg, {0: 0})
-        if wp is not None:
-            self.server.world.broadcast(
-                wp.map_id, P.AOI_RELIFE_PLAYER, {0: wp.char_id})
+        if wp is None:
+            return
+        wp.dead = False
+        # aoi_relife_player.request {character(0)}: the handler reads
+        # character.id + character.movement.pos, so ship a minimal character
+        # blob (id(0) + movement(7)) — the reviving client's ObjMainPlayer
+        # and every observer's ObjOtherPlayer OnRelife to their max HP.
+        char_blob = sproto.encode_object(
+            {0: wp.char_id, 7: wp.movement_blob()})
+        self.server.world.broadcast(
+            wp.map_id, P.AOI_RELIFE_PLAYER, {0: char_blob})
 
     async def h_skill_level_up(self, s: Session, msg) -> None:
         db = self.server.db
@@ -3593,16 +3596,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     async def h_guild_req_info(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         if g is None:
-            s.respond(msg, {0: 0})
+            # Not in a guild. ret_guild_req_info(563) closes the client's wait
+            # box: with guild_info absent and exist=false the ret handler
+            # resets the player's guild and opens the guild list. Without it
+            # the panel's wait box would stay up forever.
+            s.push(P.RET_GUILD_REQ_INFO, {3: False})
             return
         db = self.server.db
         me = db.get_guild_member(g["id"], row["id"])
         job = me["job"] if me else self._G_JOB_MEMBER
         self._push_guild_info(s, g, job, row)
-        s.respond(msg, {})
 
     async def h_guild_approve(self, s: Session, msg) -> None:
         db = self.server.db
@@ -4250,42 +4255,69 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if target is None:
             s.respond(msg, {0: 2})
             return
-        db.send_mail(target["id"], row["name"], title, body)
+        mail_id = db.send_mail(target["id"], row["name"], title, body)
         s.respond(msg, {0: 0})
+        # Deliver to an online recipient with the REAL mail_update.request
+        # layout (FriendInfo.UpdateMailData), not the send_mail_box element.
         other = self.server.world.get_player_anywhere(target["id"])
         if other is not None:
-            other.conn.push(P.MAIL_UPDATE,
-                            {0: P.encode_mail(0, row["name"], title, body)})
+            created = db.get_mail(target["id"], mail_id)["created_at"]
+            other.conn.push(P.MAIL_UPDATE, {
+                0: P.encode_mail_update(
+                    mail_id, 5, title, created, target["id"], 0, body,
+                    0, created)})
 
     async def h_mail_operation(self, s: Session, msg) -> None:
+        # MailUIRootLogic op codes: 0 read, 1 delete, 2 collect (get item),
+        # 3 collect all, 4 delete all. The client applies the operation to
+        # its LOCAL list immediately (fire-and-forget), so the server must
+        # persist the same effect for when the box reloads from the offline
+        # push. (The `{0:0}` reply is dropped by the v235 client which has
+        # no response class for 123, but keeping it avoids a harness hang.)
         db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        mail_id = msg.body.get(0)
         op = msg.body.get(1, 0)
-        mail = db.get_mail(row["id"], mail_id)
-        if mail is None:
-            s.respond(msg, {0: 2})
-            return
-        if op == 1 and not mail["collected"]:   # collect attachment
-            if mail["gold"]:
-                db.add_currency(row["id"], economy.CURRENCY_GOLD, mail["gold"])
-            if mail["diamond"]:
-                db.add_currency(row["id"], economy.CURRENCY_DIAMOND,
-                                mail["diamond"])
-            db.set_mail_collected(mail_id)
-        elif op == 2:                            # delete
-            db.delete_mail(row["id"], mail_id)
+        if op == 2 or op == 3:
+            if op == 2:
+                mail = db.get_mail(row["id"], msg.body.get(0))
+                if mail is None:
+                    s.respond(msg, {0: 2})
+                    return
+                mails = [mail]
+            else:
+                mails = [m for m in db.list_mails(row["id"])
+                         if not m["collected"]]
+            for m in mails:
+                if m["gold"]:
+                    db.add_currency(row["id"], economy.CURRENCY_GOLD,
+                                    m["gold"])
+                if m["diamond"]:
+                    db.add_currency(row["id"], economy.CURRENCY_DIAMOND,
+                                    m["diamond"])
+                db.set_mail_collected(m["id"])
+        elif op == 1:
+            db.delete_mail(row["id"], msg.body.get(0))
+        elif op == 4:
+            db.delete_all_mails(row["id"])
+        # op 0 (read) needs no server-side grant/persistence.
         s.respond(msg, {0: 0})
 
     async def h_send_mail_box(self, s: Session, msg) -> None:
+        # send_mail_box(284) is the GM feedback form (ReportRootUILogic:
+        # email/subject/context); the client closes the panel and shows a
+        # notice immediately after sending (fire-and-forget). Persist the
+        # report. The response echoes the player's mail list, a harness
+        # convenience the real client never decodes.
         db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
+        db.record_feedback(row["name"], msg.body.get(0, ""),
+                           msg.body.get(1, ""), msg.body.get(2, ""))
         mails = [P.encode_mail(m["id"], m["sender"], m["title"], m["body"],
                                m["gold"], m["diamond"], m["collected"])
                  for m in db.list_mails(row["id"])]
@@ -4295,13 +4327,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # daily missions / sign-in
     # ------------------------------------------------------------------
     async def h_request_daily_mission(self, s: Session, msg) -> None:
+        # request_daily_mission(121) is fired in GameManager.SendServerRefreshInfo
+        # with an EMPTY body and has NO client response class. MissionManager
+        # only learns a daily mission from a send_daily_mission(530) PUSH
+        # (AcceptMissionSucess reads request.mission), so echo an ownmission
+        # push per daily mission or the panel stays empty.
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
-        blobs = [P.encode_mission_state(mid, 0, 0)
-                 for mid in economy.DAILY_MISSION_IDS]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        db = self.server.db
+        for mid in economy.DAILY_MISSION_IDS:
+            state = db.get_progress(row["id"], "daily_mission_%d_state" % mid)
+            prog = db.get_progress(row["id"], "daily_mission_%d_progress" % mid)
+            s.push(P.SEND_DAILY_MISSION, {
+                0: P.encode_ownmission(str(mid), state, 0,
+                                       [prog, 0, 0, 0])})
 
     def _day_index(self) -> int:
         return int(time.time()) // 86400
