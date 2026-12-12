@@ -283,19 +283,30 @@ run proves the server's bytes are what the shipped client can decode.
    `DivideByZero` on a click. Real 235-resource data may hydrate that column
    (`ConsignSellLogic` derives `singelPrice = ConsignPrice * pricePerfent`);
    the buy/ask/cancel flows need no client data and work regardless.
-2. **Inlay (`equip_inlay`) / `use_dance_sound_box` / `real_pvp_register` /
-   `request_guild_reward` / `enter_single_exp_scene`** — registered in the
-   v235 protocol table but the decompiled client has no call site; the server
-   ack is empty (see the coverage section). `weapon_inhert(305)` has a real
-   server model (`tests/test_inhert_attrs.py`); `open_multi_tower_reward(283)`
-   now claims the real `MultiTowerData` per-floor drop boxes
-   (`test_multi_tower_reward_claims`).
-3. **Facebook** — ack-only social integration.
-4. **~29 slow-to-wire tables** (SignIn, Ladder, MonthlyCard, …) are parsed
+2. **Inlay (`equip_inlay`) / `use_dance_sound_box` / `request_guild_reward` /
+   `enter_single_exp_scene`** — registered in the v235 protocol table but the
+   decompiled client has no call site; the server ack is empty (see the
+   coverage section). `real_pvp_register(138)` was in this list but is now a
+   real FIFO queue+pair implementation (see the team/PVP matching sweep).
+   `weapon_inhert(305)` has a real server model (`tests/test_inhert_attrs.py`);
+   `open_multi_tower_reward(283)` now claims the real `MultiTowerData`
+   per-floor drop boxes (`test_multi_tower_reward_claims`).
+2b. **Investigated and closed (not gaps)** — `ask_confirm(601)`'s client
+   handler body is EMPTY and the server never needs to emit it; the
+   `play_social_dance`(275)→`aoi_social_dance`(657) relay was verified: both
+   request classes are flat `{id(long), danceId(string)}`, so the server's
+   flat-tag relay is the correct wire (no object-wrap class).
+3. **Damage-board popup verified end-to-end** — the 511 object-array wire is
+   now exercised by the ORIGINAL client (`tools/sim_client/scenarios/
+   damage_board.json` + `test_damage_board_scenario`): NPC server ids are
+   9001+, and the client attacks by that id (field 0), so `damge` must carry
+   the npc_create server id, not the NpcData row id.
+4. **Facebook** — ack-only social integration.
+5. **~29 slow-to-wire tables** (SignIn, Ladder, MonthlyCard, …) are parsed
    but not yet driving active server flows (`LevelReward`/`LevelPackage`/
    `RetriveData`/`AdaptData` now power the welfare flows in
    `h_request_level_reward`/`h_receive_level_reward`/`h_request_level_pack`/
    `h_request_retrieve_info`/`h_request_retrieve`).
-5. **Live device flow** requires a public tunnel + Frida redirect + device
+6. **Live device flow** requires a public tunnel + Frida redirect + device
    hosts-file bind (see `AGENTS.md` · "On-device redirect"); not re-verified
    in this milestone.
