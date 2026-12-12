@@ -207,3 +207,76 @@ async def _create_char_with_profession(game_port, name, profession):
     await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
     await c.drain(0.4)
     return c
+
+
+@pytest.mark.asyncio
+async def test_guild_battle_round_resolution(server):
+    """A guild-battle round whose window has ended is resolved once:
+    correct bets pay GuildBattleData.GuessSucess, wrong bets are written off,
+    the top-3 guilds' members get the rank medals, and every online member of
+    a ranked guild receives the guild_battle_finish_info(668) push with the
+    score board."""
+    import server.handlers_guild_battle as hgb
+    srv, gate_port, game_port = server
+    now = int(time.time()) + 9 * 86400   # safely past the most recent round
+    day0 = now // 86400
+    start = 0
+    for delta in range(8):
+        day = day0 - delta
+        if hgb._client_wday(day * 86400) == hgb.GB["rounds"][0]["weekday"]:
+            start = day * 86400 + hgb.GB["rounds"][0]["start"]
+            break
+    assert start
+    week = hgb._week_index(start)
+
+    a, a_id = await login_and_pick(game_port, "GBLeader")
+    b_acc = fresh_account(srv)
+    b, b_id = await login_and_pick(game_port, "GBMember", account=b_acc)
+    try:
+        await a.send_request(P.GUILD_CREATE, {0: "TeamA"})
+        await a.next_push(P.RET_GUILD_CREATE)
+        await b.send_request(P.GUILD_CREATE, {0: "TeamB"})
+        await b.next_push(P.RET_GUILD_CREATE)
+        ga = srv.db.get_guild_by_member(a_id)
+        gb = srv.db.get_guild_by_member(b_id)
+        # round scores: TeamA wins, TeamB loses
+        srv.db.add_guild_battle_score(ga["id"], week, 500)
+        srv.db.add_guild_battle_score(gb["id"], week, 300)
+        # a bets on TeamB (wrong), b bets on TeamA (right)
+        srv.db.set_guild_battle_guess(a_id, week, "TeamB", 200)
+        srv.db.set_guild_battle_guess(b_id, week, "TeamA", 200)
+        ingot_before_a = srv.db.get_currency(a_id, economy.CURRENCY_INGOT)
+        ingot_before_b = srv.db.get_currency(b_id, economy.CURRENCY_INGOT)
+
+        srv.handlers.settle_guild_battle_if_due(now)
+
+        assert srv.db.get_sys_flag("gb_settled_%d_0" % week) == 1
+        # correct bet pays guess_win gold bars; wrong bet pays nothing
+        assert srv.db.get_currency(b_id, economy.CURRENCY_INGOT) == \
+            ingot_before_b + int(hgb.GB["guess_win"])
+        assert srv.db.get_currency(a_id, economy.CURRENCY_INGOT) == \
+            ingot_before_a
+        assert srv.db.get_guild_battle_guess(a_id, week)["settled"] == 1
+        assert srv.db.get_guild_battle_guess(b_id, week)["settled"] == 1
+        # winner's guild earned the FirstDropID medal for each member (one
+        # grant per resolved round of the week — all three are in the past)
+        medal = hgb.GB["rewards"][1]
+        assert srv.db.get_item_count(a_id, medal) >= 1
+        # both online players saw the finish-info push with the score board
+        for c in (a, b):
+            frame = await c.next_push(P.GUILD_BATTLE_FINISH_INFO, 3.0)
+            assert frame is not None
+            gbsi = sproto.decode_typed(frame.body[0],
+                                       {0: "oa", 1: "i", 5: "s", 7: "i"})
+            assert gbsi[1] == 500            # top score
+            # item_info rows sorted by score: TeamA first
+            rows = decode_object_array(gbsi[0])
+            top = sproto.decode_typed(rows[0], {3: "s", 6: "i"})
+            assert top[3] == "TeamA" and top[6] == 500
+        # a second sweep does not re-settle or re-pay
+        srv.handlers.settle_guild_battle_if_due(now)
+        assert srv.db.get_currency(b_id, economy.CURRENCY_INGOT) == \
+            ingot_before_b + int(hgb.GB["guess_win"])
+    finally:
+        await a.close()
+        await b.close()

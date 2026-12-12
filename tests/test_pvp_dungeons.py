@@ -194,6 +194,34 @@ async def test_real_daily_copy_enter_and_reward(server):
 
 
 @pytest.mark.asyncio
+async def test_money_copy_pushes_reward(server):
+    """Entering a cash copy (sub_type 11) carries notice_money_copy_reward.
+
+    The client's notice_money_copy_reward handler sets SceneManager
+    CurSceneReward from items[0].itemCount, the gold total every cash-copy
+    mob then drops (scaled by damage dealt), so it must ride the copy start.
+    """
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "CashCopy")
+    try:
+        cash_copies = [cid for cid, d in economy.COPY_SCENES.items()
+                       if int(d.get("sub_type", 0)) == 11]
+        assert cash_copies
+        cdef = economy.COPY_SCENES[cash_copies[0]]
+        resp = await c.rpc(P.ENTER_COPY_SCENE, {0: str(cash_copies[0])})
+        assert resp.body[0] == 0
+
+        notice = await c.next_push(P.NOTICE_MONEY_COPY_REWARD)
+        assert notice is not None, "cash copy start must push the reward total"
+        elems = notice.body.get(0) or []
+        assert elems, "notice_money_copy_reward items must be non-empty"
+        item = sproto.decode_typed(elems[0], _REWARD_ITEM_SPEC)
+        assert item.get(1) == (cdef["reward"] or {}).get("gold", 0)
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_copy_scene_unknown_id_rejected(server):
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "LostDiver")

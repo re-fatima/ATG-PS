@@ -411,6 +411,23 @@ RET_RE_NAME = 680           # ret_re_name (see RESPONSE_SPECS)
 RET_WATCH_VIDEO_INFO = 693  # ret_watch_video_info
 SYNC_WATCH_VIDEO_INFO = 692 # push: rewarded-ad counters {cur,max,every}
 
+# Team/confirm/copy push tags registered by the client (ServerID/Protocol.cs)
+# but not previously named. All are server-initiated pushes.
+REAL_PVP_START = 549         # real-time pvp: server starts the 1v1 (empty)
+APPLY_JOIN_STATE = 576       # team application verdict: {teamid, isAgree}
+UPDATE_QUEUE_RANK = 577      # team auto-match queue position {rank, remain_time}
+ASK_CONFIRM = 601            # confirm prompt {type, id, parm1, param2}
+NOTIFY_CONFIRM_STATE = 603   # {characterId, state} confirm result
+RANDOM_SELECT_OK = 610       # random-select matched {id, type1}
+SAMPLE_COPY_RESULT = 613     # sample-copy end {win b, type}
+NOTICE_MONEY_COPY_REWARD = 615 # money-copy reward list {items oa}
+GRANT_ACTIVITY_REWARD = 620  # escort/robbery result {type,state,win,items,
+                             #   battle_info,ID,items2}
+SEND_ESCORT_INFO = 621       # escort state {npcid, lineIndex, mapInfoId s}
+SEND_DIALOG_NOTIFY = 653     # dialog prompt {type, key s}
+SAMPLE_ACTIVITY_RESULT = 685 # sample-activity end {win b, type, id s}
+SHOW_PLAYER_DAMAGE_BOARD = 687 # damage board {id, hp}
+
 LOGIN_MAX_COUNT = 578
 RETRIEVE_ACCOUNT = 660
 
@@ -661,6 +678,19 @@ TAG_NAMES = {
     CAR_CHASE_RESULT: "car_chase_result",
     WATCH_VIDEO_INFO: "watch_video_info",
     SYNC_WATCH_VIDEO_INFO: "sync_watch_video_info",
+    REAL_PVP_START: "real_pvp_start",
+    APPLY_JOIN_STATE: "apply_join_state",
+    UPDATE_QUEUE_RANK: "update_queue_rank",
+    ASK_CONFIRM: "ask_confirm",
+    NOTIFY_CONFIRM_STATE: "notify_confirm_state",
+    RANDOM_SELECT_OK: "random_select_ok",
+    SAMPLE_COPY_RESULT: "sample_copy_result",
+    NOTICE_MONEY_COPY_REWARD: "notice_money_copy_reward",
+    GRANT_ACTIVITY_REWARD: "grant_activity_reward",
+    SEND_ESCORT_INFO: "send_escort_info",
+    SEND_DIALOG_NOTIFY: "send_dialog_notify",
+    SAMPLE_ACTIVITY_RESULT: "sample_activity_result",
+    SHOW_PLAYER_DAMAGE_BOARD: "show_player_damage_board",
     BUY_BIG_PACK: "buy_big_pack",
     REQUEST_BIG_PACK: "request_big_pack",
     REQUEST_SPECIAL_BIG_PACK: "request_special_big_pack",
@@ -1241,6 +1271,7 @@ REQUEST_SPECS = {
     REQUEST_TOWER_COPY_INFO: {},
     ENTER_TOWER_COPY_INFO: {0: "i"},
     CONTINUE_TOWER_COPY: {},
+    STOP_LEAVE_COPY: {},                  # empty C2S (tower retry / next floor)
     GRANT_TOWER_REWARD: {0: "i", 1: "i"},
     TOWER_RESET: {},
     TOWER_WIPE_OUT: {0: "i"},
@@ -1351,6 +1382,32 @@ RESPONSE_SPECS = {
     # notice_handler shows the "#{200063}" too-many-players string
     LOGIN_MAX_COUNT: {},
     AOI_UPDATE_ATTRIBUTE: {0: "o"},  # character_aoi_attribute blob
+    # world-room / AOI pushes (the client decodes each push with the *request*
+    # class of the same name; the wire kinds below come from the decompiled
+    # SprotoType classes).
+    AOI_UPDATE_MOVE: {0: "o"},                 # movement blob
+    AOI_STOP_MOVE: {0: "o"},                   # movement blob
+    AOI_REMOVE: {0: "i"},                      # characterId
+    AOI_RELIFE_PLAYER: {0: "o"},               # character_aoi blob
+    HIT_ACTION: {0: "i", 1: "i", 2: "s"},      # characterId, hurtId, hit anim
+    NOTICE_RELIFE_PLAYER: {0: "i", 1: "i", 2: "s", 3: "i", 4: "s"},
+    # team pushes
+    APPLY_JOIN_TEAM: {0: "o"},                 # teammember blob
+    ASK_CONFIRM_MULTI_COPY_SCENE: {0: "s", 1: "i", 2: "i"},
+    CANCEL_APPLY_JOIN_TEAM: {0: "i"},
+    INVITE_JOIN_TEAM: {0: "i", 1: "o", 2: "s"},
+    RET_GET_TEAM_LIST: {0: "oa"},              # team object array
+    SYNC_RANDOM_TEAM_STATE: {0: "i", 1: "s", 2: "i"},
+    UPDATE_TEAM: {0: "o"},                     # team blob
+    UPDATE_TEAM_MEMBER: {0: "i", 1: "o"},
+    NOTICE_URGE_TEAM_LEADER: {0: "s", 1: "i"},
+    NOTICE_COPY_SCENE_INFO: {0: "s", 1: "i", 2: "i", 3: "i", 4: "i", 5: "i"},
+    MAIN_PLAYER_CREATE: {0: "o", 1: "o"},      # character blob + movement blob
+    # real-time pvp / rank-pvp pushes
+    REAL_PVP_STATE: {},
+    RANK_PVP_CREATE_ZOMBIE_USER: {0: "o"},
+    RANK_PVP_HISTORY: {0: "sa"},
+    NOTICE_GUILD_BATTLE_RANK: {0: "i"},
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>
     SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i"},
@@ -1453,6 +1510,20 @@ RESPONSE_SPECS = {
     CAR_CHASE_RESULT: {0: "i"},
     WATCH_VIDEO_INFO: {0: "i"},
     SYNC_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i"},  # cur, max, every (world-entry ad counter sync)
+    REAL_PVP_START: {},
+    APPLY_JOIN_STATE: {0: "i", 1: "i"},       # teamid, isAgree
+    UPDATE_QUEUE_RANK: {0: "i", 1: "i"},      # rank, remain_time
+    ASK_CONFIRM: {0: "i", 1: "s", 2: "i", 3: "i"},  # type, id, parm1, param2
+    NOTIFY_CONFIRM_STATE: {0: "i", 1: "i"},   # characterId, state
+    RANDOM_SELECT_OK: {0: "s", 1: "i"},       # id, type1
+    SAMPLE_COPY_RESULT: {0: "b", 1: "i"},     # win, type
+    NOTICE_MONEY_COPY_REWARD: {0: "oa"},      # items
+    GRANT_ACTIVITY_REWARD: {0: "i", 1: "i", 2: "b", 3: "oa", 4: "o",
+                            5: "s", 6: "oa"}, # type,state,win,items,battle_info,ID,items2
+    SEND_ESCORT_INFO: {0: "i", 1: "i", 2: "s"},  # npcid, lineIndex, mapInfoId
+    SEND_DIALOG_NOTIFY: {0: "i", 1: "s"},     # type, key
+    SAMPLE_ACTIVITY_RESULT: {0: "b", 1: "i", 2: "s"},  # win, type, id
+    SHOW_PLAYER_DAMAGE_BOARD: {0: "i", 1: "i"},  # id, hp
     RET_RE_NAME: {0: "s", 1: "i"},       # newName s, state
     RET_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # cur, max, every, state
     BUY_BIG_PACK: {0: "i"},

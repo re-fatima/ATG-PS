@@ -132,6 +132,17 @@ class GameServer:
                 sess.push(P.BAR_FIGHT_NOTIFY, {0: aid})
                 log.info("char %s bar fight %s opened — notified", char_id, aid)
 
+    async def _guild_battle_sweep_loop(self) -> None:
+        """Wake every 30 s and resolve any guild-battle round whose window has
+        ended (settles bets, awards rank medals, pushes guild_battle_finish_info
+        668 to the participating guilds' online members)."""
+        while True:
+            await asyncio.sleep(30)
+            try:
+                self.handlers.settle_guild_battle_if_due()
+            except Exception:
+                log.exception("guild battle sweep failed")
+
     async def _handle_conn(self, reader: asyncio.StreamReader,
                            writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
@@ -146,6 +157,8 @@ class GameServer:
 
     async def start(self) -> None:
         self._notify_task = asyncio.create_task(self._bar_fight_notify_loop())
+        self._guild_battle_task = asyncio.create_task(
+            self._guild_battle_sweep_loop())
         if config.SINGLE_PORT:
             listener = await asyncio.start_server(
                 self._handle_conn, config.BIND_HOST, config.SINGLE_PORT_NUM)

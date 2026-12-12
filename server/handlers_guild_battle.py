@@ -651,3 +651,89 @@ class GuildBattleHandlersMixin:
         self.server.world.npcs.setdefault(npc.map_id, {})[npc.npc_id] = npc
         s.push(P.NPC_CREATE, {0: npc.blob()})
         return npc
+
+    # ------------------------------------------------------------------
+    # round resolution (the missing guild_battle_finish_info(668) push)
+    # ------------------------------------------------------------------
+    def settle_guild_battle_if_due(self, now: int = None) -> None:
+        """Sweep the guild-battle schedule and resolve every round whose
+        window has ended but has not been settled yet (per week + round):
+        pays the guess_win prize to correct bets, awards the top-3 rank
+        medals to those guilds' members, and pushes guild_battle_finish_info
+        (668) to online members of every guild that took part. Called on a
+        timer from the server main loop."""
+        if now is None:
+            now = int(time.time())
+        day0 = now // 86400
+        for r in range(len(GB["rounds"])):
+            # the round's most recent window (start/end) in the past 8 days
+            for delta in range(8):
+                day = day0 - delta
+                wday = _client_wday(day * 86400)
+                if wday == GB["rounds"][r]["weekday"]:
+                    start = day * 86400 + GB["rounds"][r]["start"]
+                    end = start + GB["duration"]
+                    break
+            else:
+                continue
+            if now < end:
+                continue
+            week = _week_index(start)
+            key = "gb_settled_%d_%d" % (week, r)
+            if self.server.db.get_sys_flag(key):
+                continue
+            self._settle_guild_battle_round(week, r, start, end)
+            self.server.db.set_sys_flag(key)
+
+    def _settle_guild_battle_round(self, week: int, r: int,
+                                   start: int, end: int) -> None:
+        db = self.server.db
+        ranked = db.top_guild_battle_scores(week)
+        winner = ranked[0] if ranked else None
+        # 1) pay the correct bets (gold bars, GuildBattleData.GuessSucess)
+        payout = int(GB.get("guess_win") or 0)
+        pay_item = int(GB.get("guess_item") or 1002)
+        currency = {1001: economy.CURRENCY_CASH, 1002: economy.CURRENCY_INGOT,
+                    1003: economy.CURRENCY_DIAMOND,
+                    1004: economy.CURRENCY_CONTRIBUTE}.get(
+                        pay_item, economy.CURRENCY_CASH)
+        paid = 0
+        for bet in db.list_unsettled_guild_battle_guesses(week):
+            won = bool(winner and bet["guild"] == winner["name"])
+            if won and payout > 0:
+                db.add_currency(bet["char_id"], currency, payout)
+                paid += 1
+            db.settle_guild_battle_guess(bet["char_id"], week)
+        # 2) top-3 rank medals (GuildBattleData FirstDropID/Second/Third)
+        rewards = GB.get("rewards") or {}
+        for idx, g in enumerate(ranked[:3]):
+            medal = rewards.get(idx + 1)
+            if not medal:
+                continue
+            for m in db.list_guild_members(g["guild_id"]):
+                self._grant_reward_items(m["char_id"], [(int(medal), 1)])
+        # 3) finish-info push to online members of every guild on the board
+        items = [P.encode_guild_battle_item_info(
+            g["guild_id"], g["name"], g["guild_id"], g["name"],
+            score=g["score"]) for g in ranked]
+        icons = {}
+        for g in ranked[:2]:
+            rec = db.get_guild(g["guild_id"])
+            icons[g["guild_id"]] = rec["icon"] if rec else 0
+        body = P.encode_guild_battle_score_info(
+            items, score1=ranked[0]["score"] if ranked else 0,
+            score2=ranked[1]["score"] if len(ranked) > 1 else 0,
+            guild_name1=ranked[0]["name"] if ranked else "",
+            guild_name2=ranked[1]["name"] if len(ranked) > 1 else "",
+            win=1, icon1=icons.get(ranked[0]["guild_id"], 0) if ranked else 0,
+            icon2=icons.get(ranked[1]["guild_id"], 0)
+            if len(ranked) > 1 else 0)
+        for g in ranked:
+            for m in db.list_guild_members(g["guild_id"]):
+                other = self.server.world.get_player_anywhere(m["char_id"])
+                if other is not None:
+                    other.conn.push(P.GUILD_BATTLE_FINISH_INFO, {0: body})
+        log.info("guild battle round %s of week %s resolved: winner=%s "
+                 "bets paid=%d guilds on board=%d",
+                 r, week, winner["name"] if winner else "-", paid,
+                 len(ranked))

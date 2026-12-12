@@ -527,6 +527,7 @@ class TeamHandlersMixin:
                 }
                 await self._push_copy_wave(conn)
                 conn.push(P.COUNT_DOWN, {0: cdef["countdown"]})
+                self._push_money_copy_reward(conn, cdef)
             else:
                 conn.push(P.NOTIFY_COPY_START_INFO, {0: 0, 1: now + 30})
             log.info("team copy start for char %s goal %s",

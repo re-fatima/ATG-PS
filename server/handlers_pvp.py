@@ -85,6 +85,7 @@ class PvpHandlersMixin:
         s.respond(msg, {0: 0})
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: cdef["countdown"]})
+        self._push_money_copy_reward(s, cdef)
         log.info("char %s entered copy scene %s", row["name"], copy_id)
 
     async def _push_copy_wave(self, s: Session) -> None:
@@ -101,6 +102,21 @@ class PvpHandlersMixin:
             self.server.world.npcs.setdefault(npc.map_id, {})[npc.npc_id] = npc
             s.push(P.NPC_CREATE, {0: npc.blob()})
         state["wave"] += 1
+
+    def _push_money_copy_reward(self, s: Session, cdef: dict) -> None:
+        """notice_money_copy_reward(615) for the gold "cash" copies
+        (sub_type 11 — CashCopyScene). The client's handler sets
+        SceneManager.CurSceneReward from items[0].itemCount, which every
+        mob in the scene then drops as gold scaled by damage dealt
+        (ObjNPC), so it must ride the copy start.
+        """
+        if int(cdef.get("sub_type", 0)) != 11:
+            return
+        reward = cdef.get("reward") or {}
+        gold = reward.get("gold", 0)
+        s.push(P.NOTICE_MONEY_COPY_REWARD,
+               {0: sproto.encode_object_array(
+                   [P.encode_reward_item(1001, gold)])})
 
     def _scuffle_def(self):
         """(ScuffleData row, CopySceneData row) for the violent-street PVP copy."""

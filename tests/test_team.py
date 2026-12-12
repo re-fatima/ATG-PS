@@ -251,8 +251,10 @@ async def test_team_search_and_view_other(server):
         # search for teams of this goal
         await b.rpc(P.GET_TEAM_LIST, {0: GOAL})
         listing = await b.next_push(P.RET_GET_TEAM_LIST)
-        hits = [sproto.decode_typed(x, TEAM_SPEC)
-                for x in as_elements(listing.body[0])]
+        elements = listing.body[0] if isinstance(listing.body[0], list) \
+            else as_elements(listing.body[0])
+        hits = [sproto.decode_typed(sproto.as_bytes(x), TEAM_SPEC)
+                for x in elements]
         assert any(t[0] == team_id for t in hits)
 
         # B inspects A's team via req_other_team -> update_team push

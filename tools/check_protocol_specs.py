@@ -132,6 +132,10 @@ SERVER_INITIATED_REPLY = frozenset({"sync_skill_info"})
 NAME_ALIASES = {
     "enter_survive_batttle": "enter_survive_battle",
     "enter_scuffle_batttle": "enter_scuffle_battle",
+    # tag 293's wire type is the shared guild_star base (req_guild_star is
+    # only a Protocol.cs empty tag holder for it; the star fields ID/state
+    # live on guild_star).
+    "guild_star": "req_guild_star",
 }
 # reverse: constant spelling -> decompiled stem (for the NO-CLIENT-TYPE lookup)
 ALT_NAMES = {v: k for k, v in NAME_ALIASES.items()}
@@ -245,6 +249,11 @@ def main():
     uncovered = 0
     for name, entry in sorted(client.items()):
         if name in known or NAME_ALIASES.get(name) in known:
+            continue
+        # Structural types (shared gameitem/team/attribute/... sub-objects)
+        # carry no request/response wire classes of their own — they ride
+        # inside other messages and are not top-level protocol tags.
+        if not entry:
             continue
         req_fields = ",".join("%d:%s" % (f, entry["request"][f])
                               for f in sorted(entry.get("request", {})))

@@ -244,6 +244,13 @@ CREATE TABLE IF NOT EXISTS progress (
     UNIQUE(char_id, key)
 );
 
+-- server-wide flags (round-resolution markers, one-shot events) not owned by
+-- any single character.
+CREATE TABLE IF NOT EXISTS sys_flags (
+    key     TEXT PRIMARY KEY,
+    value   INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS skills (
     char_id     INTEGER NOT NULL REFERENCES characters(id),
     skill_id    INTEGER NOT NULL,
@@ -1846,11 +1853,36 @@ class Database:
             "SELECT guild, amount, settled FROM guild_battle_guess"
             " WHERE char_id = ? AND week = ?", (char_id, week)).fetchone()
 
+    def list_unsettled_guild_battle_guesses(self, week: int):
+        """All bets for a week that a round resolution has not paid out."""
+        return self._conn.execute(
+            "SELECT char_id, guild, amount FROM guild_battle_guess"
+            " WHERE week = ? AND settled = 0",
+            (week,)).fetchall()
+
+    def settle_guild_battle_guess(self, char_id: int, week: int) -> None:
+        self._conn.execute(
+            "UPDATE guild_battle_guess SET settled = 1"
+            " WHERE char_id = ? AND week = ?", (char_id, week))
+        self._conn.commit()
+
     def get_flag(self, char_id: int, key: str) -> int:
         return self.get_progress(char_id, key)
 
     def set_flag(self, char_id: int, key: str, value: int) -> None:
         self.set_progress(char_id, key, value)
+
+    def get_sys_flag(self, key: str) -> int:
+        row = self._conn.execute(
+            "SELECT value FROM sys_flags WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else 0
+
+    def set_sys_flag(self, key: str, value: int = 1) -> None:
+        self._conn.execute(
+            "INSERT INTO sys_flags (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = ?",
+            (key, value, value))
+        self._conn.commit()
 
     def top_survive_scores(self, limit: int = 10):
         """Best survive waves joined with character names."""
