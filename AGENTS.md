@@ -1140,10 +1140,18 @@ Notes:
   `_close_after(s, 1.5)` after the world-entry pushes. Leaving the gate open =
   loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
   lands on the game connection, which logs in and `map_ready`s in ~1 s.
+- **CRITICAL operational rule: the device-facing (published) server MUST use
+  its own DB** — `ATG_DB_PATH=/tmp/atg_live.db nohup python3 -m server.main`.
+  Any `ATG_FRESH_DB=1` (e.g. every `run_sim_client.py` spawn) unlinks
+  `atg_server.db` out from under a live server sharing that path; sqlite then
+  goes **read-only** ("attempt to write a readonly database" on the `last_login`
+  UPDATE) and verfiy times out → the phone hangs at the login/boot screen — a
+  SECOND device-boot failure mode distinct from the dead-ingress hang.
 - **Public endpoint (current, 2026-12-10 device-boot-fix session)**: pinggy
   tunnel **104.128.228.141:34027** → 127.0.0.1:13103 (server running in this
-  sandbox via `nohup python3 -m server.main`; PID in `/tmp/atg_server.pid`;
-  log `/tmp/atg_server_run.log`). `tools/frida/atg_redirect.js` points at it.
+  sandbox via `nohup python3 -m server.main` with
+  `ATG_DB_PATH=/tmp/atg_live.db`; PID in `/tmp/atg_server.pid`; log
+  `/tmp/atg_server_run.log`). `tools/frida/atg_redirect.js` points at it.
   Caveat: `free.pinggy.io` DNS is unstable — the resolver sometimes returns an
   unreachable IP (e.g. 172.235.48.89 times out and DROPS SYN), which HANGS the
   client on the boot/update screen. `tools/publish_server.sh` now probes

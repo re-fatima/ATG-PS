@@ -6,6 +6,22 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (2nd, device) — second boot-stuck failure mode: live-server DB clobbering
+
+- **A second "stuck at boot/login" failure mode found and fixed.** The
+  published (device-facing) server was started WITHOUT `ATG_DB_PATH`, so it
+  shared the repo-root `atg_server.db` with every test/sim run. Each
+  `run_sim_client.py` spawn sets `ATG_FRESH_DB=1`, which `unlink()`s that DB
+  out from under the live server's open sqlite handle → the handle goes
+  **read-only** (`sqlite3.OperationalError: attempt to write a readonly
+  database` inside `verify_account`'s `last_login` UPDATE) → the phone's
+  `verfiy` never gets a reply → stuck at login. The live server now runs with
+  an isolated DB (`ATG_DB_PATH=/tmp/atg_live.db`) and the full
+  visitor→verfiy→login cycle was verified BOTH locally and through the public
+  tunnel (`FULL LOGIN OK`, `state=0`, `dataVersionCode=235`).
+- Documented in AGENTS.md as a CRITICAL operational rule for any published
+  server.
+
 ## 2026-12-10 (device) — boot-stuck fix + slot machine scenario
 
 - **Device boot-stuck fixed (root cause: dead pinggy ingress).** Free pinggy
