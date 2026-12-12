@@ -60,6 +60,18 @@ async def test_wild_boss_info_and_enter(server):
     # the boss exists in the world registry for map 1
     map_bosses = srv.world.bosses.get("11")
     assert map_bosses is not None
+
+    # the boss scene polls request_battle_info(231); the server pushes
+    # ret_battle_info(627) {battle_info, type} with the participant seeded
+    frame = await c.rpc(P.REQUEST_BATTLE_INFO, {})
+    assert frame is not None and frame.type == P.RET_BATTLE_INFO
+    assert frame.body[1] == 0, "non-bar-fight battle uses the generic type"
+    info = sproto.decode_typed(sproto.as_bytes(frame.body[0]),
+                               {0: "oa", 1: "i", 2: "i", 5: "i"})
+    rows = [sproto.decode_typed(r, {0: "s", 1: "i", 2: "i"})
+            for r in info[0]]
+    assert len(rows) == 1 and rows[0][2] == char_id
+    assert rows[0][1] == 0 and info[1] == 1
     await c.close()
 
 

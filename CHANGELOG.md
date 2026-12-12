@@ -6,6 +6,27 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — battle-info damage board (231/220/627)
+
+- **`request_battle_info(231)` / `start_battle(220)` / `ret_battle_info(627)`
+  registered + implemented.** BarFight/GuildBoss/WildBoss scene managers poll
+  231 every ~2 s while the fight UI is up and render `ret_battle_info(627)`
+  {`battle_info`{`damage_list`, `my_rank`, `my_damage`, `all_damage`,
+  `lastKill`, `end_time`}, `type`} in MultiRankSmallRootLogic (type 4 = bar
+  fight, where the client sorts/truncates the list and derives the own rank;
+  other types read my_rank/my_damage directly). Both requests are empty; 231
+  is answered by the 627 push and 220 is a one-way marker with **no** client
+  response class (echoing would desync — same rule as 283/slot machine).
+- **Server-side battle board** (`server/battle_board.py`, `GameServer.battle`):
+  a per-activity in-memory damage ledger. Bar-fight kills confirmed via
+  `single_copy_scene_npc_die` credit the killer with the killed NPC's real
+  `NpcData` HP; wild/guild boss scenes seed participants on `enter_*`. The
+  board then serves `my_rank/my_damage/all_damage/lastKill/end_time`.
+  Scored-kill data is real; participant seeding for bosses (the client never
+  reports PvE damage on the wire) is documented as a reconstruction.
+- Tests: `test_bar_fight_battle_info_board` (bar fight) +
+  `test_wild_boss_info_and_enter` extended (wild boss board).
+
 ## 2026-12-10 (server) — multi-tower floor reward claim (283)
 
 - **`open_multi_tower_reward(283)` upgraded from an empty ack to a real

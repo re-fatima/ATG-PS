@@ -13,6 +13,7 @@ import os
 
 from . import config
 from . import protocol as P
+from .battle_board import BattleBoard
 from .db import Database
 from .handlers import Handlers
 from .session import Session
@@ -35,6 +36,7 @@ class GameServer:
             _reset_db_file(config.DB_PATH)
         self.db = Database(config.DB_PATH)
         self.world = World()
+        self.battle = BattleBoard()
         # M14 team runtime registries (ephemeral; the DB tables carry the
         # durable team/member/apply/copy-session state).
         self.team_invites: dict = {}     # target_char_id -> (team_id, inviter_id)

@@ -241,6 +241,19 @@ class PvpHandlersMixin:
             return
         state["npc_ids"].remove(npc_id)
         db = self.server.db
+        # bar-fight (copy_id -2): credit the killer on the fight's damage
+        # board with the killed NPC's real HP (the board is polled every 2 s
+        # by request_battle_info -> ret_battle_info)
+        if state.get("copy_id") == -2:
+            for npc_map in self.server.world.npcs.values():
+                npc = npc_map.get(npc_id)
+                if npc is not None:
+                    self.server.battle.add_damage(
+                        "bar", state.get("bar_aid", ""), char_id,
+                        row["name"], npc.max_hp or 0)
+                    self.server.battle.set_last_kill(
+                        "bar", state.get("bar_aid", ""), row["name"])
+                    break
         kind_def = economy.NPC_KINDS.get(1, {})
         db.add_currency(char_id, economy.CURRENCY_GOLD,
                         kind_def.get("gold", 80) // 2)
@@ -1529,6 +1542,55 @@ class PvpHandlersMixin:
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(items))
         log.info("char %s opened multi-tower floor %d box %d (%s)",
                  row["name"], floor, index, show_id)
+
+    # -- battle-info poll (bar fight / wild boss / guild boss scenes) ------
+    # BarFight/GuildBoss/WildBoss scene managers send request_battle_info(231)
+    # every ~2 s while the fight UI is up and render ret_battle_info(627)
+    # {battle_info, type} in MultiRankSmallRootLogic (type 4 = bar fight,
+    # where the client sorts/truncates the list and derives the own rank).
+    def _active_battle(self, s: Session):
+        """(kind, key, type) for the player's live battle, or None."""
+        state = self._copy_state(s)
+        if state and state.get("copy_id") == -2:      # bar-fight copy scene
+            return ("bar", str(state.get("bar_aid") or ""), 4)
+        wp = s.world_player
+        if wp is not None:
+            for bdef in (GD.game_tables().get("WildBossData") or []):
+                if str(bdef.get("MapID") or "") == str(wp.map_id):
+                    return ("wild", str(bdef.get("ID") or ""), 0)
+            if getattr(s, "battle_key", None):
+                return (s.battle_key[0], s.battle_key[1], 0)
+        return None
+
+    async def h_request_battle_info(self, s: Session, msg) -> None:
+        """Serve the active battle's damage board (or an empty board)."""
+        now = int(time.time())
+        active = self._active_battle(s)
+        info, btype = None, 0
+        if active:
+            kind, key, btype = active
+            row = self._require_char(s)
+            if row is not None:
+                snap = self.server.battle.snapshot(kind, key, row["id"],
+                                                   now=now)
+                if snap is not None:
+                    info = P.encode_battle_info(
+                        snap["damage_rows"], snap["my_rank"],
+                        snap["my_damage"], snap["all_damage"],
+                        snap["last_kill"], snap["end_time"])
+        if info is None:
+            info = P.encode_battle_info([], 0, 0, 0, "", 0)
+        s.push(P.RET_BATTLE_INFO, {0: info, 1: btype})
+
+    async def h_start_battle(self, s: Session, msg) -> None:
+        """start_battle(220): EXPSceneManager / CarChase / CashSneaking scene
+        managers signal the battle has begun after the move-in animation. The
+        fresh countdown/end_time already landed with enter_*; never a session
+        reply (the tag has no client response class — an echo would desync)."""
+        row = self._require_char(s)
+        if row is not None:
+            log.info("char %s started battle scene",
+                     row["name"])
 
     # ------------------------------------------------------------------
     # slot machine

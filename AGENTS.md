@@ -3,6 +3,36 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (battle-info damage board — bar fight / wild boss / guild boss)
+
+- **`request_battle_info(231)` / `start_battle(220)` / `ret_battle_info(627)`
+  registered + implemented.** BarFight/GuildBoss/WildBoss **scene managers
+  poll 231 every ~2 s** while the fight UI is up; the server pushes
+  `ret_battle_info(627)` {`battle_info`{`damage_list(0) List<damage_list
+  {name,dmg,id}>`, `my_rank(1)`, `my_damage(2)`, `all_damage(3)`,
+  `lastKill(4) STRING`, `end_time(5)`}, `type(1)`}. Both requests are `{}`;
+  231 is answered by the 627 push, and **220 is a one-way marker with NO
+  client response class** (echoing desyncs — same rule as 283/slot). Wire
+  shapes confirmed from `analysis/SprotoType/ret_battle_info.cs` +
+  `battle_info.cs` + `damage_list.cs`.
+- **Client render (MultiRankSmallRootLogic):** for `type==4` (BAR_FIGHT) the
+  client sorts the list by damage desc, truncates to top 6 and computes the
+  player's rank by `id == MainPlayerServerId`; other types use the server's
+  `my_rank`/`my_damage` directly and show the full list. So 627's damage_list
+  can be unsorted for bar fights but must be rank-ordered otherwise.
+- **`server/battle_board.py` (`GameServer.battle`):** per-activity in-memory
+  damage ledger. Bar-fight kills confirmed via `single_copy_scene_npc_die`
+  (copy_id -2) credit the killer with the killed NPC's real `NpcData` HP;
+  wild/guild boss scenes seed participants on `enter_wild_boss` /
+  `enter_guild_boss_scene` (which set `s.battle_key = ("wild"/"guildboss",
+  id)`). The client never reports PvE damage against NPCs on the wire
+  (only `local_character_attack` vs players), so boss damage = participant
+  seeding is a documented reconstruction — the transport itself is faithful.
+- Tests: `tests/test_welfare.py::test_bar_fight_battle_info_board` +
+  `tests/test_wild_survive.py::test_wild_boss_info_and_enter` (extended).
+  `check_protocol_specs.py` 0 issues; 220/231/627 present in
+  `docs/PROTOCOL_COVERAGE.md`.
+
 ## Latest changes (online missions — scuffle pane Class-7 kill missions)
 
 - **Online missions implemented end-to-end** (the scuffle/dayly pane in

@@ -336,6 +336,9 @@ REQUEST_SURVIVE_TOP = 245
 RET_REQUEST_SURVIVE_TOP = 636
 ENTER_SURVIVE_BATTLE = 246
 SURVIVE_BATTLE_FINISH = 637
+START_BATTLE = 220          # exp/car-chase/boss managers: begin a battle scene
+REQUEST_BATTLE_INFO = 231   # poll the active battle's damage board
+RET_BATTLE_INFO = 627       # push {battle_info, type}
 ENTER_SCUFFLE_BATTLE = 273         # violent-street PVP copy {ID, floor}
 ASK_PICKUP_ITEM = 119              # ground-drop pickup {serverId}
 
@@ -830,6 +833,9 @@ TAG_NAMES = {
     ENTER_GUILD_BOSS_SCENE: "enter_guild_boss_scene",
     OPEN_GUILD_BOSS: "open_guild_boss",
     RET_OPEN_GUILD_BOSS: "ret_open_guild_boss",
+    START_BATTLE: "start_battle",
+    REQUEST_BATTLE_INFO: "request_battle_info",
+    RET_BATTLE_INFO: "ret_battle_info",
     UPDATE_GUILD_DANCE_TIME: "update_guild_dance_time",
     ENTER_GUILD_CITY_SCENE: "enter_guild_city_scene",
 }
@@ -1139,6 +1145,8 @@ REQUEST_SPECS = {
     SIGN_BAR_FIGHT: {0: "s"},              # activity ID
     ENTER_BAR_FIGHT: {0: "s"},             # activity ID
     REQUEST_BAR_FIGHT: {},
+    START_BATTLE: {},                      # empty request (scene managers)
+    REQUEST_BATTLE_INFO: {},               # empty request (2s poll)
     ENTER_NEW_MAP: {0: "s"},                    # map id
     CHANGE_SCENE_LINE: {0: "i"},
     REQUEST_LINE_STATE: {0: "s"},
@@ -1368,6 +1376,7 @@ RESPONSE_SPECS = {
     RET_REQUEST_WILD_BOSS_INFO: {0: "oa"},       # activity_info map keyed by ID
     RET_REQUEST_SURVIVE_TOP: {0: "oa", 1: "i", 2: "i", 3: "i"},  # score_infos, my_rank, my_score, end_time
     SURVIVE_BATTLE_FINISH: {0: "i", 1: "i", 2: "i"},
+    RET_BATTLE_INFO: {0: "o", 1: "i"},       # {battle_info, type(4=bar fight)}
     # title promote reply: {title_level(0), title_exp(1)} — decoded by the
     # client's SprotoType.ret_title_req_level_up.request class
     RET_TITLE_REQ_LEVEL_UP: {0: "i", 1: "i"},
@@ -1468,6 +1477,7 @@ RESPONSE_ALIASES = {
     ASK_COPYSCENES_INFO: SYNC_COPYSCENES_INFO,
     REQUEST_WILD_BOSS_INFO: RET_REQUEST_WILD_BOSS_INFO,
     REQUEST_SURVIVE_TOP: RET_REQUEST_SURVIVE_TOP,
+    REQUEST_BATTLE_INFO: RET_BATTLE_INFO,
     TITLE_REQ_LEVEL_UP: RET_TITLE_REQ_LEVEL_UP,
     ENTER_NEW_MAP: ENTER_NEW_MAP,
     LEAVE_COPY_SCENE: LEAVE_COPY_SCENE,
@@ -1830,6 +1840,23 @@ def encode_win_item(item_id, count: int, quality: int = 0) -> bytes:
 def encode_score_info(id_, name, value: int) -> bytes:
     """SprotoType.score_info {id(0), name(1) STRING, value(2)}."""
     return _enc.encode_object({0: int(id_), 1: str(name), 2: int(value)})
+
+
+def encode_damage_list(name, damage: int, id_) -> bytes:
+    """SprotoType.damage_list {name(0) STRING, damage(1), id(2)}."""
+    return _enc.encode_object({0: str(name), 1: int(damage), 2: int(id_)})
+
+
+def encode_battle_info(damage_rows, my_rank: int, my_damage: int,
+                       all_damage: int, last_kill: str,
+                       end_time: int) -> bytes:
+    """SprotoType.battle_info {damage_list(0) List<damage_list>, my_rank(1),
+    my_damage(2), all_damage(3), lastKill(4) STRING, end_time(5)}."""
+    return _enc.encode_object({
+        0: _enc.encode_object_array([encode_damage_list(n, d, i)
+                                     for n, d, i in damage_rows]),
+        1: int(my_rank), 2: int(my_damage), 3: int(all_damage),
+        4: str(last_kill), 5: int(end_time)})
 
 
 def encode_activity_info(ID, cur_num: int, typ: int, state: int,

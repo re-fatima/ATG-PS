@@ -24,7 +24,23 @@
 | 16 — Mission dialogs / surveys | ✔ done | `update_misison_parm(178)`/`update_misison_complete(182)`: dialog OK advances one sub-step until the `MissionData` count is met (state flips to complete), complete pays the reward + auto-accepts the chain mission; string mission ids; `test_mission_dialog.py` |
 | — — Team protocol audit | ✔ done | `gather_team(177)` registered but **never sent** by the client (metadata only, no call site) — closed as dead protocol with an empty request spec so a stray frame decodes and is logged |
 
-## Latest (tower wipe-out + copy-scene reward frames, 2026-12-10)
+## Latest (battle-info damage board, 2026-12-10)
+
+- **`request_battle_info(231)` / `start_battle(220)` / `ret_battle_info(627)`
+  implemented** for the polled fight scenes. BarFight/GuildBoss/WildBoss
+  `SceneManager`s send 231 (empty) every ~2 s while the fight UI is up and
+  render 627 `{battle_info{battle_info{damage_list, my_rank, my_damage,
+  all_damage, lastKill, end_time}}, type}` in `MultiRankSmallRootLogic`.
+  The server keeps a per-activity in-memory damage board
+  (`server/battle_board.py`, `GameServer.battle`): bar-fight kills confirmed
+  via `single_copy_scene_npc_die` credit the killer with the killed NPC's
+  real HP, and wild/guild-boss `enter_*` seed participants. `start_battle`
+  is a one-way marker with no client response class (echoing desyncs).
+  Both new requests were previously UNREGISTERED — a real client polling 231
+  in those scenes would have crashed the session loop. Wire shapes from
+  `analysis/SprotoType/{ret_battle_info,battle_info,damage_list}.cs`.
+
+## Earlier (tower wipe-out + copy-scene reward frames, 2026-12-10)
 
 - **Tower (终极挑战) implemented end-to-end** on the real `TowerData` table
   (`server/economy.py` `_load_tower`): 80 floors, every-5th special floor,

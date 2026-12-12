@@ -575,6 +575,12 @@ class GuildBattleHandlersMixin:
         kind = int(npcdata)
         level = int(GD.npc_row(npcdata).get("Lv") or 30)
         self._spawn_guard_npc(s, kind, level)
+        # seed the boss's damage board (polled via
+        # request_battle_info/ret_battle_info every 2 s while in the scene)
+        s.battle_key = ("guildboss", bid)
+        self.server.battle.enter(
+            "guildboss", bid, row["id"], row["name"],
+            end_time=int(time.time()) + int(bdef.get("WaitTime") or 10))
         s.push(P.COUNT_DOWN, {0: int(bdef.get("WaitTime") or 10)})
         log.info("char %s opened guild boss %s", row["name"], bid)
         s.respond(msg, {})

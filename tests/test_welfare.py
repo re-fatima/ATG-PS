@@ -222,6 +222,83 @@ async def test_sign_and_enter_bar_fight(server):
 
 
 @pytest.mark.asyncio
+async def test_bar_fight_battle_info_board(server):
+    """request_battle_info(231) serves the bar fight's damage board.
+
+    BarFightSceneManager polls 231 every ~2 s; the server pushes
+    ret_battle_info(627) {battle_info{damage_list, my_rank, my_damage,
+    all_damage, lastKill, end_time}, type=4} (MultiRankSmallRootLogic sorts
+    the list itself for BAR_FIGHT). Kills confirmed via
+    single_copy_scene_npc_die credit the killer with the killed NPC's real
+    HP. start_battle(220) is a one-way marker with no client response class.
+    """
+    import server.handlers_welfare as welfare
+    orig_next_open = welfare.WelfareHandlersMixin._activity_next_open
+    welfare.WelfareHandlersMixin._activity_next_open = (
+        lambda self, hhmm: 0)            # force the bar-fight window open
+
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "BarBrawler")
+
+        resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 0
+        resp = await c.rpc(P.ENTER_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 0 and resp is not None
+
+        npc = await c.next_push(P.NPC_CREATE)
+        assert npc is not None, "bar-fight wave spawned"
+        npc_blob = sproto.as_bytes(npc.body[0])
+        npc_id = sproto.decode_typed(npc_blob, {0: "i", 1: "s"})[0]
+        cd = await c.next_push(P.COUNT_DOWN)
+        assert cd is not None and cd.body[0] == economy.BAR_FIGHT["countdown"]
+
+        # start_battle(220) is one-way: it must not kill the session
+        await c.send_request(P.START_BATTLE, {})
+
+        # first poll: player seeded at 0 damage, rank 1, type 4 (bar fight)
+        frame = await c.rpc(P.REQUEST_BATTLE_INFO, {})
+        assert frame is not None and frame.type == P.RET_BATTLE_INFO
+        assert frame.body[1] == 4, "type 4 = BAR_FIGHT"
+        info = sproto.decode_typed(
+            sproto.as_bytes(frame.body[0]),
+            {0: "oa", 1: "i", 5: "i"})
+        rows = [sproto.decode_typed(r, {0: "s", 1: "i", 2: "i"})
+                for r in info[0]]
+        assert len(rows) == 1 and rows[0][2] == char_id
+        assert rows[0][1] == 0 and info[1] == 1
+
+        # kill ONE spawned npc (not the whole wave, so the fight stays open)
+        # -> damage credited with the killed NPC's real HP
+        killed_hp = 0
+        for mp in srv.world.npcs.values():
+            entry = mp.get(npc_id)
+            if entry is not None:
+                killed_hp = entry.max_hp
+                break
+        resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
+                           {0: char_id, 1: str(npc_id)})
+        assert resp.body[0] == 0
+
+        frame = await c.rpc(P.REQUEST_BATTLE_INFO, {})
+        info = sproto.decode_typed(
+            sproto.as_bytes(frame.body[0]),
+            {0: "oa", 1: "i", 2: "i", 3: "i", 4: "s", 5: "i"})
+        rows = [sproto.decode_typed(r, {0: "s", 1: "i", 2: "i"})
+                for r in info[0]]
+        assert rows[0][1] == killed_hp, "damage = killed NPC HP"
+        assert info[1] == 1, "player stays rank 1"
+        assert info[2] == killed_hp, "my_damage mirrors the row"
+        assert info[3] == killed_hp, "all_damage sums the board"
+        assert info[4] == "BarBrawler", "lastKill = last killer's name"
+    finally:
+        welfare.WelfareHandlersMixin._activity_next_open = orig_next_open
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_sex_mini_score_and_rank(server):
     """update_sex_mini_score(277) keeps the day's best score, which feeds
     the SEX leaderboard (request_top_rank_list sortType 8); the activity

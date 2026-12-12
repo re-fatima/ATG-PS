@@ -21,6 +21,7 @@ of this server (documented as provisional in research/server/README.md).
 """
 
 import logging
+import time
 
 from . import economy
 from . import protocol as P
@@ -101,6 +102,13 @@ class WildHandlersMixin:
         map_id = s.world_player.map_id
         boss = self._boss_npc(map_id)
         kind_def = economy.NPC_KINDS[economy.WILD_BOSS["kind"]]
+        # seed the boss's damage board (polled via
+        # request_battle_info/ret_battle_info every 2 s while in the map)
+        boss_id = str(msg.body.get(0) or "")
+        s.battle_key = ("wild", boss_id)      # the boss fight stays on the map
+        self.server.battle.enter("wild", boss_id, row["id"], row["name"],
+                                 end_time=int(time.time())
+                                 + economy.WILD_BOSS["countdown"])
         s.respond(msg, {0: 0})
         s.push(P.NPC_CREATE, {0: boss.blob()})
         s.push(P.COUNT_DOWN, {0: economy.WILD_BOSS["countdown"]})

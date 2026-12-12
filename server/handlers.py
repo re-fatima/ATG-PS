@@ -223,6 +223,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REAL_PVP_REGISTER: self.h_noop,
             P.OPEN_MULTI_TOWER_REWARD: self.h_open_multi_tower_reward,
             P.REQUEST_GUILD_REWARD: self.h_noop,
+            P.START_BATTLE: self.h_start_battle,
+            P.REQUEST_BATTLE_INFO: self.h_request_battle_info,
             # tower
             P.REQUEST_TOWER_COPY_INFO: self.h_request_tower_info,
             P.ENTER_TOWER_COPY_INFO: self.h_request_tower_info,

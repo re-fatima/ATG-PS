@@ -410,12 +410,18 @@ class WelfareHandlersMixin:
             return
         s.copy_scene = {
             "copy_id": -2,                  # -2 marks a bar-fight run
+            "bar_aid": aid,
             "survive_wave": 0,
             "wave": 0,
             "waves": [[1, 1, 1]],
             "reward": economy.BAR_FIGHT["reward"],
             "npc_ids": [],
         }
+        # seed the fight's damage board + countdown (the bar fight polls it
+        # via request_battle_info/ret_battle_info every 2 s)
+        self.server.battle.enter("bar", aid, row["id"], row["name"],
+                                 end_time=int(time.time())
+                                 + economy.BAR_FIGHT["countdown"])
         s.respond(msg, {0: 0})
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: economy.BAR_FIGHT["countdown"]})
