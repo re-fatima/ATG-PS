@@ -3,6 +3,48 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-12, respond-vs-push audit batch)
+
+- **One-way RPC answers fixed (commit c72b1db, full suite 231 passed).**
+  Cross-checked every wait-box request tag (client `OpenWaitBox` call sites in
+  `analysis/*.cs`) and every `s.respond` on a tag whose client registration
+  has NO `SetResponse` class. The v235 client DROPS an echoed session frame
+  on a one-way tag, so the state/UI the handler meant to deliver never
+  arrived. Fixes:
+  - `guild_req_info(153)`: now PUSHES `ret_guild_req_info(563)` on every path
+    (success via `_push_guild_info`, guild-less via `{3: False}` — closes the
+    panel wait box and opens the guild list). Added
+    `GUILD_REQ_INFO: RET_GUILD_REQ_INFO` to `RESPONSE_ALIASES`.
+  - `mail_operation(123)`: **op codes were swapped vs the client**.
+    MailUIRootLogic: 0=read, 1=delete, 2=collect, 3=collect-all, 4=delete-all
+    (server previously treated 1=collect, 2=delete). Now persists the
+    client-faithful effect.
+  - `send_mail(122)`: online recipient now gets `mail_update(531)` in the
+    REAL `request` layout (FriendInfo.UpdateMailData: mailId0 sendertype1
+    title2 senderTime3 receiveId4 readTime5 context6 mailState7 sortTime8,
+    expireday10; senderType 5=USER; tag 9 items map MUST be omitted or the
+    client misdecodes an int as a map) via new `encode_mail_update`.
+  - `request_daily_mission(121)`: now PUSHES `send_daily_mission(530)`
+    ownmission objects (MissionManager.AcceptMissionSucess) per
+    `economy.DAILY_MISSION_IDS`; `RESPONSE_SPECS` `{0:"oa"}`->`{0:"o"}`
+    (single object). state/progress read from progress keys
+    `daily_mission_<id>_state/_progress`.
+  - `relife_player(132)`: `aoi_relife_player(512)` now carries a CHARACTER
+    blob (id0 + movement7 = `sproto.encode_object({0: char_id, 7:
+    wp.movement_blob()})`), which is how the client's ObjMainPlayer
+    /ObjOtherPlayer OnRelife revives. Death push `notice_relife_player(618)`
+    (type1 cost2 itemId3 characterid4 name) was already correct.
+  - `accept_damge(111)`: dropped the dead echo (fire-and-forget broadcast).
+  - `send_mail_box(284)`: GM feedback form now persisted to new `feedback`
+    table; keeps echoing the mail list only as a harness convenience.
+  - Audit method: grep client `OpenWaitBox(\d+)` + `Protocol.SetResponse`
+    (`analysis/Protocol.cs`) vs handler `s.push*/s.respond`; every wait-box
+    tag is answered by a push (direct, `_push_*` helper inside the handler, or
+    the aliased deferred-respond flush). All remaining `respond` on one-way
+    tags are harmless drops (e.g. equip_item/change_item_state/refresh).
+- **Live server relaunched on the new code** (same `ATG_DB_PATH=/tmp/atg_live.db`,
+  tunnel still `194.213.18.204:35325`); visitor->verfiy smoke passes.
+
 ## Latest changes (2026-12-12, slot machine faithful + live-server relaunch)
 
 - **Slot machine is now v235-faithful.** Spins cost DIAMONDS (`SlotAutoData`
