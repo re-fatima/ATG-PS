@@ -1338,7 +1338,13 @@ class PvpHandlersMixin:
         })
 
     async def h_request_slot_sum_reward(self, s: Session, msg) -> None:
-        """Claim the accumulated slot pool (ret_slot_sum_reward {pool(0)})."""
+        """Claim the accumulated slot pool (ret_slot_sum_reward {pool(0)}).
+
+        The real client opens a 10s WaitResponseUIRootLogic box tagged 244 and
+        only closes it when the ret_slot_sum_reward(635) push arrives, so this
+        handler MUST always push 635 (the request has no client response class
+        — a {state} reply would be undecodable and the claim UI would hang).
+        """
         db = self.server.db
         row = self._require_char(s)
         if row is None:
@@ -1346,11 +1352,9 @@ class PvpHandlersMixin:
             return
         char_id = row["id"]
         pool = db.get_progress(char_id, "slot_pool")
-        if pool <= 0:
-            s.respond(msg, {0: 2})
-            return
-        db.add_currency(char_id, economy.CURRENCY_GOLD, pool)
-        db.set_progress(char_id, "slot_pool", 0)
+        if pool > 0:
+            db.add_currency(char_id, economy.CURRENCY_GOLD, pool)
+            db.set_progress(char_id, "slot_pool", 0)
         # ret_slot_sum_reward(635) {items list<item>, sumNum}; the payout is
         # credited server-side, the push carries the previewed sum
         s.push(P.RET_SLOT_SUM_REWARD,
@@ -1359,16 +1363,13 @@ class PvpHandlersMixin:
     async def h_request_slot_reward(self, s: Session, msg) -> None:
         """Ack a per-win slot reward claim.
 
-        request {uuid(0 STRING)}. The actual win payout is granted at spin
-        time (h_spin_slot credits gold directly), so there is no pending
-        per-uuid item queue to drain here — acknowledge the claim so the
-        client's wait box closes instead of timing out.
+        request {uuid(0 STRING)}, sent fire-and-forget after each winning reel
+        is shown. The client has NO response/ret class for 249 (NetReceiver
+        registers only 633/634/635), so this handler must NOT reply — a frame
+        would hit the client with no decoder and error out. The win payout is
+        already granted at spin time (h_spin_slot credits gold directly), so
+        there is no per-uuid item queue to drain here: just accept silently.
         """
-        row = self._require_char(s)
-        if row is None:
-            s.respond(msg, {0: 1})
-            return
-        s.respond(msg, {0: 0})
 
     # ------------------------------------------------------------------
     # misc client progress

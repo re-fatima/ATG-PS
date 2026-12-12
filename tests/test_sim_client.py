@@ -371,6 +371,28 @@ def test_rank_pvp_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_slot_scenario():
+    """City slot machine (242/243/244 -> 633/634/635) decoded by the ORIGINAL
+    client: the machine state object, the SlotData map (keyed by row ID) and
+    the sum-reward items list all parse."""
+    r = _run(os.path.join(SCENARIOS, "slot.json"))
+    out = r.stdout
+    if "FAILURES=0" not in re_summary(out):
+        with open("/tmp/slot_last_out.log", "w") as f:
+            f.write(out + "\n--- STDERR ---\n" + r.stderr)
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc request_slot_info [242] sent (fire-and-forget)" in out, out
+    assert "push ret_slot_info [633] decoded=request" in out, out
+    assert "expect slot_datas.1.ID == 1" in out, out
+    assert "expect slot_datas.9999.ID == 9999" in out, out
+    assert "rpc spin_slot [243] sent (fire-and-forget)" in out, out
+    assert "push ret_spin_slot [634] decoded=request" in out, out
+    assert "rpc request_slot_sum_reward [244] sent (fire-and-forget)" in out, out
+    assert "push ret_slot_sum_reward [635] decoded=request" in out, out
+    assert "expect HasItems == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def _seed_consign_listing(tmp_db):
     """Bring up a throwaway server on a temp DB, have the Python harness
     place one consign listing, then shut it down leaving the seeded DB file

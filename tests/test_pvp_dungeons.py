@@ -615,12 +615,22 @@ async def test_slot_machine_spin_and_pool(server):
 
 @pytest.mark.asyncio
 async def test_slot_reward_claim_acks(server):
-    """request_slot_reward {uuid(0 STRING)} must decode and ack (0)."""
+    """request_slot_reward {uuid(0 STRING)} is fire-and-forget.
+
+    The real client has NO response/ret class for 249 (NetReceiver registers
+    only ret_slot_info 633 / ret_spin_slot 634 / ret_slot_sum_reward 635), so
+    the server must accept the claim WITHOUT emitting a frame — a reply would
+    hit the client with no decoder and error out."""
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "SlotWinner")
 
-    resp = await c.rpc(P.REQUEST_SLOT_REWARD, {0: "u6af0c1e"})
-    assert resp.body[0] == 0
+    await c.drain(quiet=0.2, timeout=1.0)
+    await c.send_request(P.REQUEST_SLOT_REWARD, {0: "u6af0c1e"})
+    try:
+        data = await asyncio.wait_for(c.reader.read(8192), 0.8)
+    except asyncio.TimeoutError:
+        data = None
+    assert data is None or len(data) == 0, "server must not reply to 249"
     await c.close()
 
 

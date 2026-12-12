@@ -31,11 +31,12 @@
 
 // public pinggy TCP endpoint that forwards to 13103 in this sandbox.
 // Re-run tools/publish_server.sh if the tunnel is re-created (endpoint changes).
-var TARGET_IP = '45.33.62.68';   // pinggy ingress -> this sandbox:13103
-var TARGET_PORT = 35535;
+var TARGET_IP = '104.128.228.141';   // pinggy ingress -> this sandbox:13103
+var TARGET_PORT = 34027;
 var LOGIN_PORT = 9777;     // hardcoded gate port in the client
 var LEGACY_GAME_PORT = 9555; // fallback game hop the old client would use
 var EXTRA_GAME_PORTS = [15589, 21059]; // ports the repack/dev client uses (Railway proxy)
+var CONNECT_TIMEOUT_MS = 15000; // fail rewritten connects fast instead of hanging the boot screen
 var ENABLED = true;
 var VERBOSE = false;   // log every DNS lookup + AF_INET connect (diagnostics)
 
@@ -183,14 +184,80 @@ function install_getaddrinfo() {
 // connect rewrite (authoritative: fixes dest ip AND port regardless of how the
 // client resolved the host)
 // ---------------------------------------------------------------------------
+// Replace connect() with a non-blocking connect + select() wait so a rewritten
+// connect to a dead ingress (SYN silently dropped) fails with ETIMEDOUT after
+// CONNECT_TIMEOUT_MS instead of hanging the client on the boot/update screen
+// forever. Only sockets the app left in BLOCKING mode are intercepted; a
+// timeout returns -1/ETIMEDOUT so the app's ConnectLost path shows the
+// offline dialog and lets the user retry.
+var EINPROGRESS = 115, EWOULDBLOCK = 11, ETIMEDOUT = 110;
+var F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 2048;
+
 function install_connect() {
     var connect_ptr = libc_export('connect');
     if (connect_ptr === null) {
         log('no connect export — cannot redirect');
         return;
     }
+    var orig_connect = new NativeFunction(connect_ptr, 'int', ['int', 'pointer', 'uint']);
     var errno_fn = null;
     try { errno_fn = new NativeFunction(libc_export('__errno'), 'pointer', []); } catch (e) {}
+    var realFcntl = libc_export('fcntl') ?
+        new NativeFunction(libc_export('fcntl'), 'int', ['int', 'int', 'int']) : null;
+    var realSelect = libc_export('select') ?
+        new NativeFunction(libc_export('select'),
+                           'int', ['int', 'pointer', 'pointer', 'pointer', 'pointer']) : null;
+    var realGetsockopt = libc_export('getsockopt') ?
+        new NativeFunction(libc_export('getsockopt'),
+                           'int', ['int', 'int', 'int', 'pointer', 'pointer']) : null;
+    var SOL_SOCKET = 1, SO_ERROR = 4;
+    var fdsetOut = function (fd) {
+        var set = Memory.alloc(128);
+        Memory.memset(set, 0, 128);
+        var b = set.add(fd >> 3);
+        b.writeU8(b.readU8() | (1 << (fd & 7)));
+        return set;
+    };
+    function doConnect(fd, sa, len) {
+        if (!realFcntl || !realSelect || sa.isNull()) return orig_connect(fd, sa, len);
+        var flags = realFcntl(fd, F_GETFL, 0);
+        if ((flags & O_NONBLOCK) || flags === -1) return orig_connect(fd, sa, len);
+        realFcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        var r = orig_connect(fd, sa, len);
+        if (r === 0) { realFcntl(fd, F_SETFL, flags); return 0; }
+        var err = 0;
+        if (errno_fn) err = errno_fn().readInt();
+        if (err !== EINPROGRESS && err !== EWOULDBLOCK) {
+            realFcntl(fd, F_SETFL, flags);
+            return -1;
+        }
+        // wait for writability (connect completion) with a bounded timeout
+        var tv = Memory.alloc(8);                       // 32-bit timeval
+        tv.writeU32(Math.floor(CONNECT_TIMEOUT_MS / 1000));
+        tv.add(4).writeU32((CONNECT_TIMEOUT_MS % 1000) * 1000);
+        var sret = realSelect(fd + 1, NULL, fdsetOut(fd), NULL, tv);
+        if (sret > 0) {
+            // the async connect completed — surface any deferred SO_ERROR so a
+            // refused/reset connection fails like a blocking connect() would
+            if (realGetsockopt) {
+                var errp = Memory.alloc(4);
+                var lenp = Memory.alloc(4);
+                lenp.writeU32(4);
+                if (realGetsockopt(fd, SOL_SOCKET, SO_ERROR, errp, lenp) === 0 &&
+                    errp.readInt() !== 0) {
+                    realFcntl(fd, F_SETFL, flags);
+                    return -1;
+                }
+            }
+            realFcntl(fd, F_SETFL, flags);
+            return 0;
+        }
+        if (errno_fn) errno_fn().writeInt(ETIMEDOUT);
+        realFcntl(fd, F_SETFL, flags);
+        if (sret === 0) log('connect timed out after ' + CONNECT_TIMEOUT_MS + 'ms -> ' +
+                            TARGET_IP + ':' + TARGET_PORT);
+        return -1;
+    }
     try {
     Interceptor.attach(connect_ptr, {
         onEnter: function (args) {
@@ -251,6 +318,13 @@ function install_connect() {
     });
     log('connect hook installed (rewrite :' + LOGIN_PORT + '/:' + LEGACY_GAME_PORT + ' -> ' +
         TARGET_IP + ':' + TARGET_PORT + ')');
+    if (realFcntl && realSelect) {
+        Interceptor.replace(connect_ptr, new NativeCallback(doConnect,
+            'int', ['int', 'pointer', 'uint']));
+        log('connect timeout bound to ' + CONNECT_TIMEOUT_MS + 'ms');
+    } else {
+        log('no fcntl/select — connect timeout disabled');
+    }
     } catch (e) {
         log('connect hook FAILED: ' + e);
     }

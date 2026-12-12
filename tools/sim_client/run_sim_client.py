@@ -61,17 +61,42 @@ def main():
     if not args.no_fresh:
         env["ATG_FRESH_DB"] = "1"
 
-    srv = subprocess.Popen(
-        [sys.executable, "-m", "server.main"],
-        cwd=ROOT, env=env,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # free_port() closes its probe socket before the server binds, so a port
+    # can be stolen in between (rare under parallelism/leftover listeners).
+    # If the server died before wait_server() returned, it likely lost the
+    # bind race — pick a fresh port and retry instead of talking to a stranger.
+    attempts = 0
+    srv = None
+    while True:
+        port = args.port if attempts == 0 else free_port()
+        srv = subprocess.Popen(
+            [sys.executable, "-m", "server.main"],
+            cwd=ROOT, env=dict(env, ATG_PORT=str(port)),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            if not wait_server(port):
+                out = srv.stdout.read().decode("utf-8", "replace")[-4000:]
+                raise SystemExit("server failed to start:\n" + out)
+            if srv.poll() is not None:
+                out = srv.stdout.read().decode("utf-8", "replace")[-2000:]
+                attempts += 1
+                if attempts >= 3:
+                    raise SystemExit("server bound %d then died:\n%s" % (port, out))
+                print("[runner] server on %d died early (bind race?), retrying ..." % port)
+                continue
+            port_final = port
+            break
+        except subprocess.TimeoutExpired:
+            attempts += 1
+            if attempts >= 3:
+                raise
+            print("[runner] server on %d slow to start, retrying ..." % port)
+            continue
     try:
-        if not wait_server(args.port):
-            out = srv.stdout.read().decode("utf-8", "replace")[-4000:]
-            raise SystemExit("server failed to start:\n" + out)
-        cmd = ["mono", "SimClient.exe", "127.0.0.1", str(args.port),
+        cmd = ["mono", "SimClient.exe", "127.0.0.1", str(port_final),
                str(args.timeout), args.scenario]
-        r = subprocess.run(cmd, cwd=BIN, capture_output=True, text=True, timeout=120)
+        r = subprocess.run(cmd, cwd=BIN, capture_output=True, text=True,
+                           timeout=120)
         text = r.stdout + r.stderr
         # drop mono's harmless BCL-version warnings
         clean = "\n".join(l for l in text.splitlines()
@@ -89,8 +114,10 @@ def main():
         return 0
     finally:
         srv.terminate()
-        try: srv.wait(timeout=10)
-        except subprocess.TimeoutExpired: srv.kill()
+        try:
+            srv.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            srv.kill()
         # allow the server's sqlite file to be removed by next fresh run
 
 if __name__ == "__main__":

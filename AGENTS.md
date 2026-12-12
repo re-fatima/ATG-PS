@@ -1140,19 +1140,25 @@ Notes:
   `_close_after(s, 1.5)` after the world-entry pushes. Leaving the gate open =
   loading screen forever; the auto-reconnect (≈15 s) or the user's reconnect click
   lands on the game connection, which logs in and `map_ready`s in ~1 s.
-- **Public endpoint (current, 2026-12-10 skill-bar session)**: pinggy tunnel
-  **104.128.228.141:33501** → 127.0.0.1:13103 (fresh server running with the
-  dev-canonical skill bar; `tools/frida/atg_redirect.js` points at it).
+- **Public endpoint (current, 2026-12-10 device-boot-fix session)**: pinggy
+  tunnel **104.128.228.141:34027** → 127.0.0.1:13103 (server running in this
+  sandbox via `nohup python3 -m server.main`; PID in `/tmp/atg_server.pid`;
+  log `/tmp/atg_server_run.log`). `tools/frida/atg_redirect.js` points at it.
   Caveat: `free.pinggy.io` DNS is unstable — the resolver sometimes returns an
-  unreachable IP (e.g. 172.235.48.89 times out). Connect ssh to a REACHABLE
-  ingress IP directly (`ssh ... tcp@<ip>`) and read the `tcp://…` line from
-  `/tmp/pinggy_server.log`. Verify the new port from the PHONE (`python3
-  socket.getaddrinfo` + connect) — the sandbox's own egress can refuse the
-  ingest IP while the phone's does not.
-  `atg_redirect.js` is set to that target and pushed to the phone.
-  Free pinggy expires ~60 min — re-run `tools/publish_server.sh` and update
-  `atg_redirect.js` TARGET_IP/TARGET_PORT, then push to phone. Sandbox SSH pubkey
-  `atg-sandbox`: `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7UECH0746w1SeTnuxs7w8EiJOCBmWJ4WiWKMOid2Co`.
+  unreachable IP (e.g. 172.235.48.89 times out and DROPS SYN), which HANGS the
+  client on the boot/update screen. `tools/publish_server.sh` now probes
+  reachable ingress IPs (resolved + known-good fallbacks: 104.128.228.141,
+  91.236.230.6, 45.33.62.68), creates the tunnel on the first that grants one,
+  and AUTO-PATCHES `atg_redirect.js` TARGET_IP/TARGET_PORT. Verify the new port
+  from the PHONE (`python3 socket.getaddrinfo` + connect) — the sandbox's own
+  egress can refuse the ingest IP while the phone's does not. Requires
+  `openssh-client` (`sudo apt-get install -y openssh-client` if missing).
+  Free pinggy expires ~60 min — re-run `tools/publish_server.sh`, re-push
+  `atg_redirect.js` to the phone. `atg_redirect.js` `connect()` now fails fast
+  (non-blocking connect + select, `CONNECT_TIMEOUT_MS`=15 s → ETIMEDOUT) so a
+  dead ingress shows the offline dialog instead of an infinite boot freeze.
+  Sandbox SSH pubkey `atg-sandbox`:
+  `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC7UECH0746w1SeTnuxs7w8EiJOCBmWJ4WiWKMOid2Co`.
 - Phone control: pinggy SSH keeps expiring; **use the work-1 relay instead**
   (`tools/relay/relay_server.py`, KEY in `tools/relay/.key`, BASE
   `https://work-1-…all-hands.dev`): `POST /queue?k=KEY` (form `cmd=…&timeout_s=…`)

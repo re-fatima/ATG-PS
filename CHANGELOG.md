@@ -6,6 +6,39 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (device) — boot-stuck fix + slot machine scenario
+
+- **Device boot-stuck fixed (root cause: dead pinggy ingress).** Free pinggy
+  round-robins ingress IPs; the DNS answer (`free.pinggy.io`) often resolves
+  to a blackholed IP (e.g. `172.235.48.89` drops SYN), so the client's first
+  `ConnectToServer` hangs forever on the boot/update screen. `tools/
+  publish_server.sh` now probes reachable ingress IPs (resolved + known-good
+  fallbacks), creates the tunnel on the first working one, and AUTO-PATCHES
+  `tools/frida/atg_redirect.js` `TARGET_IP/TARGET_PORT` to the live endpoint
+  so a re-push always points at the current tunnel. `openssh-client` is now a
+  hard requirement of the publish step.
+- **atg_redirect.js now fails rewritten connects fast.** `connect()` is
+  replaced with a non-blocking connect + `select()` wait bounded by
+  `CONNECT_TIMEOUT_MS` (15 s): a dead ingress returns ETIMEDOUT instead of an
+  infinite hang, so the client shows the offline dialog and lets the user
+  retry instead of freezing on the first screen. TARGET updated to the current
+  live endpoint `104.128.228.141:34027`.
+- **Slot machine scenario + test** (`tools/sim_client/scenarios/slot.json`,
+  `test_slot_scenario`): request_slot_info(242)→633, spin_slot(243)→634,
+  request_slot_sum_reward(244)→635 decoded by the ORIGINAL client — the
+  machine-state `slot_info`, the 31-row `slot_datas` map (keyed by row ID,
+  last row "9999"), the reel map and the sum-reward items list.
+- **Slot handler fix (was the "flake"):** `h_request_slot_sum_reward` returned
+  `{state:2}` WITHOUT pushing ret_slot_sum_reward(635) when the pool was 0 —
+  but the real client opens a 10 s wait box tagged 244 that ONLY closes on the
+  635 push (NetReceiver registers 633/634/635; there is NO response class for
+  242/243/244/249). A random pair/triple win left the pool at 0 (`max(0,
+  cost-payout)//10`), so the claim UI would hang and the original-client sim
+  failed ~10% of runs. The handler now ALWAYS pushes 635. `h_request_slot_reward`
+  (249) is fire-and-forget with no client decoder, so it no longer replies at
+  all. The slot scenario is deterministic now (15/15 runs pass; full suite
+  227 passed, 0 skipped).
+
 ## 2026-12-10 (night) — original-client sim harness fully wired; rank-PvP wire bug fixed
 
 - **Mono harness now runs in this environment** (`mono` installed, pre-built
