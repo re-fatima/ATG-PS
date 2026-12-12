@@ -844,6 +844,36 @@ TAG_NAMES = {
     RET_BATTLE_INFO: "ret_battle_info",
     UPDATE_GUILD_DANCE_TIME: "update_guild_dance_time",
     ENTER_GUILD_CITY_SCENE: "enter_guild_city_scene",
+    # names for tags that also carry their own protocol class (kept out of the
+    # main block so tag_name() prints the real wire tag in logs)
+    ENTER_WILD_BOSS: "enter_wild_boss",
+    REQUEST_WILD_BOSS_INFO: "request_wild_boss_info",
+    RET_REQUEST_WILD_BOSS_INFO: "ret_request_wild_boss_info",
+    ENTER_SURVIVE_BATTLE: "enter_survive_battle",
+    REQUEST_SURVIVE_TOP: "request_survive_top",
+    RET_REQUEST_SURVIVE_TOP: "ret_request_survive_top",
+    SURVIVE_BATTLE_FINISH: "survive_battle_finish",
+    ENTER_SCUFFLE_BATTLE: "enter_scuffle_battle",
+    RET_SKILL_USE: "ret_skill_use",
+    RET_CHAT: "ret_chat",
+    RET_OFFLINE_CHAT: "ret_offline_chat",
+    AOI_UPDATE_ATTRIBUTE: "aoi_update_attribute",
+    AOI_RELIFE_PLAYER: "aoi_relife_player",
+    EQUIP_ENHANCE: "equip_enhance",
+    TITLE_REQ_LEVEL_UP: "title_req_level_up",
+    RET_TITLE_REQ_LEVEL_UP: "ret_title_req_level_up",
+    GATHER_TEAM: "gather_team",
+    RET_RE_NAME: "ret_re_name",
+    REQ_GUILD_BATTLE_GUESS: "req_guild_battle_guess",
+    REQ_GUILD_SKILL: "req_guild_skill",
+    RET_REQ_GUILD_SKILL: "ret_req_guild_skill",
+    GUILD_SKILL_LEVEL: "guild_skill_level",
+    RET_GUILD_SKILL_LEVEL: "ret_guild_skill_level",
+    REQ_GUILD_STAR: "req_guild_star",
+    RET_GUILD_STAR: "ret_guild_star",
+    UPDATE_GUILD_STAR: "update_guild_star",
+    RET_UPDATE_GUILD_STAR: "ret_update_guild_star",
+    RET_WATCH_VIDEO_INFO: "ret_watch_video_info",
 }
 
 
@@ -956,7 +986,7 @@ REQUEST_SPECS = {
     UPDATE_GUILD_DANCE_TIME: {0: "i"},
     REQUEST_GUILD_BOSS: {},
     REQUEST_DOMIN_INFO: {},
-    REQUEST_DANCE_STATE_INFO: {},
+    REQUEST_DANCE_STATE_INFO: {0: "i"},  # {detail} (MissionTeamTipLogic sends it empty)
     PLAY_SOCIAL_DANCE: {0: "i", 1: "s"},       # {ServerId, danceId}
     UPDATE_SEX_MINI_SCORE: {0: "s", 1: "i"},   # {activityId, score}
     # --- registered-but-unused in the v235 client (spec kept for wire sanity):
@@ -1407,6 +1437,12 @@ RESPONSE_SPECS = {
     RET_SLOT_SUM_REWARD: {0: "oa", 1: "i"},  # items, sumNum
     UPDATE_LINE_STATE: {0: "ia"},
     SYNC_COPYSCENES_INFO: {0: "oa"},
+    # world / npc push shapes (nested objects ride the request classes)
+    AOI_ADD: {0: "o"},              # character_aoi
+    NPC_CREATE: {0: "o"},           # npc_attribute
+    START_ENTER_GAME: {0: "i"},     # state
+    UPDATE_COPYSCENE_INFO: {0: "o"},  # copyscene_info
+    NOTIFY_COPY_START_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # end_time,type,wave_time,curWave
     COPY_SWIPE_OUT: {0: "i"},
     USE_SKILL_BUFF: {0: "i"},
     CAR_CHASE_RESULT: {0: "i"},
