@@ -221,7 +221,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_RANK_PVP_HISTORY: self.h_request_rank_pvp_history,
             P.TIANTI_REQ_WIN_COUNT_REWARDS: self.h_tianti_rewards,
             P.REAL_PVP_REGISTER: self.h_noop,
-            P.OPEN_MULTI_TOWER_REWARD: self.h_noop,
+            P.OPEN_MULTI_TOWER_REWARD: self.h_open_multi_tower_reward,
             P.REQUEST_GUILD_REWARD: self.h_noop,
             # tower
             P.REQUEST_TOWER_COPY_INFO: self.h_request_tower_info,

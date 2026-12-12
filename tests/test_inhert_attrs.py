@@ -165,9 +165,11 @@ async def test_unused_endpoints_ack_without_error(server):
     try:
         # These are registered-but-unused client endpoints: they must ack so
         # an errant send never kills the session, with no state changes.
+        # (open_multi_tower_reward is now a real reward handler — no session
+        # reply, it pushes SHOW_REWARD_ITEMS_TIPS; see
+        # test_multi_tower_reward_claims in test_pvp_dungeons.py)
         for tag, body in [
             (P.REAL_PVP_REGISTER, {0: 0}),
-            (P.OPEN_MULTI_TOWER_REWARD, {0: 0, 1: 1}),
             (P.REQUEST_GUILD_REWARD, {0: "1"}),
             (P.EQUIP_INLAY, {0: 0, 1: 1, 2: 1, 3: 2}),
             (P.ENTER_SINGLE_EXP_SCENE, {0: "1"}),

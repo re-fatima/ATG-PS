@@ -638,6 +638,53 @@ async def test_tower_climb_and_rewards(server):
 
 
 @pytest.mark.asyncio
+async def test_multi_tower_reward_claims(server):
+    import server.game_data as GD
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "MTower")
+    try:
+        # open_multi_tower_reward(283) {index, floor}: index 0 picks
+        # MultiTowerData floor 0's DropIDBox1 (34001); the grant rides
+        # SHOW_REWARD_ITEMS_TIPS(638) — never a session reply (283 has no
+        # client response class).
+        row0 = next(r for r in GD.game_tables()["MultiTowerData"]
+                    if r["FloorID"] == "0")
+        exp = dict((int(i), int(n)) for i, _q, n in
+                   GD.show_reward(row0["DropIDBox1"]))
+        assert exp[1001] > 0
+        gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+        await c.send_request(P.OPEN_MULTI_TOWER_REWARD, {0: 0, 1: 0})
+        tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+        assert tips is not None, "multi-tower box reward tip"
+        assert _tip_items(tips).get("1001") == exp[1001]
+        assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
+            gold_before + exp[1001]
+
+        # second open of the same box grants nothing (claim persisted)
+        await c.send_request(P.OPEN_MULTI_TOWER_REWARD, {0: 0, 1: 0})
+        dup = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS, timeout=0.5)
+        assert dup is None, "box cannot be claimed twice"
+
+        # index 1 opens Box2 — same drop table, independent claim state
+        await c.send_request(P.OPEN_MULTI_TOWER_REWARD, {0: 1, 1: 0})
+        tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
+        assert tips is not None
+        assert _tip_items(tips).get("1001") == exp[1001]
+
+        # index 3 selects SpecialDropId, which is empty on every real row
+        await c.send_request(P.OPEN_MULTI_TOWER_REWARD, {0: 3, 1: 0})
+        assert await c.next_push(P.SHOW_REWARD_ITEMS_TIPS,
+                                 timeout=0.5) is None
+
+        # unknown floor -> nothing granted
+        await c.send_request(P.OPEN_MULTI_TOWER_REWARD, {0: 0, 1: 9999})
+        assert await c.next_push(P.SHOW_REWARD_ITEMS_TIPS,
+                                 timeout=0.5) is None
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_slot_machine_spin_and_pool(server):
     """Faithful slot flow (v235 client semantics): spins cost DIAMONDS per the
     SlotAutoData table, one tier-1 spin = one SlotData outcome whose real

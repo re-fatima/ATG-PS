@@ -976,6 +976,12 @@ quickstart, then read this file for the full protocol/RE notes.
   (MissionPassShow). Spec fixed to the client REQUEST class {id string, win
   bool, items List<item>}. `_push_copy_result`/`_copy_reward_item_blobs`
   helpers in handlers_pvp.py.
+- **`open_multi_tower_reward(283)` real handler** (was empty ack): claims one
+  multi-tower floor's box from the client's `MultiTowerData` (index 0/1/2 =
+  DropIDBox1/2/3, 3 = SpecialDropId), grants ShowRewardData once per
+  floor+box (`mtower_box_<floor>_<index>` progress), pushes
+  SHOW_REWARD_ITEMS_TIPS(638) — never a session reply (no response class).
+  `test_multi_tower_reward_claims`.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 

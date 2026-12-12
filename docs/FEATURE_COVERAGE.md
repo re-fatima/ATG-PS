@@ -124,6 +124,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 |--------|--------|-------|
 | Bar fight | ✔ server | `activity_info` gains the TimerActivityData "Battle Event" row (type 4); `sign_bar_fight(282)` enrolls (state 1→2, persisted per day), `enter_bar_fight(207)` starts the bar brawl reusing the survive wave machinery (NPC_CREATE + COUNT_DOWN); no bar_fight_finish tag exists — the run ends via leave_copy_scene |
 | Tower (终极挑战) | ✔ server | `request_tower_copy_info(202)`/`enter_tower_copy_info(204)` → push `ret_request_tower_copy_info(606)` {tower_info, specials}; `continue_tower_copy(205)` deploys the next floor's NPC (TowerSceneManager.GoNextLevel/Retry); `tower_wipe_out(208)` wipes a 5-floor block free (state 2) or for diamonds with a countdown (state 1, charge = Σ ExistTime/60 like the client's curNeedDiamond); `grant_tower_reward(203)` pays the real per-floor `ShowRewardData` (type 0 block aggregate `[paid_floor..floor)`, type 1 special-floor reward) via `ret_grant_tower_reward(625)`; `tower_reset(230)` spends diamonds once/day and rewinds. Real TowerData drives everything: 80 floors, special floors every 5th, `wipe_out_state` rides tower_info field 4 |
+| Multi-tower reward | ✔ server | `open_multi_tower_reward(283)` claims one floor's box from the real `MultiTowerData` table (index 0/1/2 = DropIDBox1/2/3, 3 = SpecialDropId): grants the box's ShowRewardData once (per-floor+box claim state), pushes `SHOW_REWARD_ITEMS_TIPS(638)`; no session reply (no client response class). No decompiled call site, so it is a defensive real handler rather than a guess |
 
 ## Explicitly unsupported registry
 
@@ -142,13 +143,14 @@ client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
   the v235 protocol table is now served: either a real handler, or (for the
   registered-but-never-sent endpoints `real_pvp_register` (138),
   `request_guild_reward` (196), `enter_single_exp_scene` (276),
-  `open_multi_tower_reward` (283), `equip_inlay` (304),
-  `use_dance_sound_box` (314)) a documented empty ack + request spec so a
-  stray frame decodes and never drops the connection. The ack-only list keeps
-  shrinking: `copy_swipe_out`, `use_skill_buff`, `car_chase_result`,
-  `watch_video_info`, `buy_big_pack`, `sign_bar_fight`/`enter_bar_fight`,
-  `local_character_attack`, `gather_other_player`, the mission-dialog tags and
-  the two inherit tags all moved OUT to real handlers in earlier sessions.
+  `equip_inlay` (304), `use_dance_sound_box` (314)) a documented empty ack +
+  request spec so a stray frame decodes and never drops the connection. The
+  ack-only list keeps shrinking: `copy_swipe_out`, `use_skill_buff`,
+  `car_chase_result`, `watch_video_info`, `buy_big_pack`,
+  `sign_bar_fight`/`enter_bar_fight`, `local_character_attack`,
+  `gather_other_player`, the mission-dialog tags, the two inherit tags and
+  `open_multi_tower_reward` all moved OUT to real handlers in earlier
+  sessions.
 - **`equip_inlay`** — the gem-inlay flow would need a gem/inlay model that
   neither the server nor the captured frames define; with no v235 call site it
   is acked empty rather than guessed. (`weapon_inhert` and `attribute_inhert`

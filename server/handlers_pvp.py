@@ -1479,6 +1479,57 @@ class PvpHandlersMixin:
         tinfo = self._tower_info_blob(char_id, now=int(time.time()))
         s.push(P.RET_TOWER_WIPE_OUT, {0: tinfo})
 
+    def _multi_tower_floor_row(self, floor: int):
+        """MultiTowerData row for a floor index (client keys by FloorID int)."""
+        for r in (GD.game_tables().get("MultiTowerData") or []):
+            try:
+                if int(r.get("FloorID") or -1) == floor:
+                    return r
+            except (TypeError, ValueError):
+                continue
+        return {}
+
+    async def h_open_multi_tower_reward(self, s: Session, msg) -> None:
+        """open_multi_tower_reward {index, floor} (283).
+
+        Claim one multi-tower floor's reward box. The client's MultiTowerData
+        table gives every floor three drop boxes (DropIDBox1/2/3) plus an
+        optional SpecialDropId; `index` picks which (0/1/2 = Box1/2/3,
+        3 = SpecialDropId) of `floor`, and the ShowRewardData of that box is
+        granted exactly once (claim state persisted per floor+box). No
+        session reply is ever sent — the tag has no client response class, so
+        only the SHOW_REWARD_ITEMS_TIPS push is emitted (same reward-toast
+        path as grant_tower_reward). Invalid floor/index grant nothing.
+        """
+        db = self.server.db
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        index = self._int(msg.body.get(0), 0)
+        floor = self._int(msg.body.get(1), 0)
+        mtrow = self._multi_tower_floor_row(floor)
+        box_ids = {
+            0: mtrow.get("DropIDBox1"),
+            1: mtrow.get("DropIDBox2"),
+            2: mtrow.get("DropIDBox3"),
+            3: mtrow.get("SpecialDropId"),
+        }
+        show_id = box_ids.get(index) or ""
+        if not show_id:
+            return                        # unknown floor / empty box
+        claim_key = "mtower_box_%d_%d" % (floor, index)
+        if db.get_progress(char_id, claim_key):
+            return                        # already opened
+        items = [(int(i), int(c)) for i, _q, c in GD.show_reward(show_id)]
+        if not items:
+            return
+        self._grant_reward_items(char_id, items)
+        db.set_progress(char_id, claim_key, 1)
+        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(items))
+        log.info("char %s opened multi-tower floor %d box %d (%s)",
+                 row["name"], floor, index, show_id)
+
     # ------------------------------------------------------------------
     # slot machine
     # ------------------------------------------------------------------

@@ -6,6 +6,18 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — multi-tower floor reward claim (283)
+
+- **`open_multi_tower_reward(283)` upgraded from an empty ack to a real
+  handler.** It claims one multi-tower floor's reward box straight from the
+  client's own `MultiTowerData` table: `index` 0/1/2 select `DropIDBox1/2/3`
+  and index 3 the `SpecialDropId` of the `floor` row; the box's ShowRewardData
+  is granted exactly once (claim persisted as `mtower_box_<floor>_<index>`)
+  and pushed via `SHOW_REWARD_ITEMS_TIPS(638)`. No session reply is ever sent
+  (283 has no client response class — any echo would desync the client, same
+  rule as the slot machine). Invalid floors/empty boxes grant nothing.
+  `test_multi_tower_reward_claims`.
+
 ## 2026-12-10 (server) — tower wipe-out + copy-scene reward frames
 
 - **Tower (终极挑战) end-to-end** from the real `TowerData` table (80 floors,
