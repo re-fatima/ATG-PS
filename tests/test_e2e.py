@@ -165,6 +165,11 @@ async def server():
     # (every visitor -> a distinct fresh account), so pin it off for them.
     old_stable = config.STABLE_VISITOR
     config.STABLE_VISITOR = False
+    # The v235 gate->game handoff (close the gate connection after pick so the
+    # client reconnects) must NOT be armed for the single-connection pytest
+    # harness; the two dedicated handoff tests toggle it back on explicitly.
+    old_handoff = config.GATE_HANDOFF_CLOSE
+    config.GATE_HANDOFF_CLOSE = False
 
     srv = GameServer(advertise_ip="127.0.0.1")
     gate = await asyncio.start_server(srv._handle_conn, "127.0.0.1", 0)
@@ -193,6 +198,7 @@ async def server():
     srv.db.close()
     config.DB_PATH = old_db
     config.STABLE_VISITOR = old_stable
+    config.GATE_HANDOFF_CLOSE = old_handoff
 
 
 async def _connect(port):

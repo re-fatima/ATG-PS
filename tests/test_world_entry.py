@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+from server import config
 from server import protocol as P
 from server import sproto
 from server.world import WorldPlayer, encode_character_blob, \
@@ -431,6 +432,60 @@ async def test_map_ready_without_pick_is_ignored(server):
     await c.send_request(P.MAP_READY, {})
     await asyncio.sleep(0.1)
     assert srv.world.maps == {}
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_gate_handoff_closes_connection_when_world_not_entered(server):
+    """v235 gate -> game handoff (boot-stuck guard).
+
+    With GATE_HANDOFF_CLOSE armed, the picked gate connection is closed ~1.5 s
+    after pick when the client never proves it is in-world (the real client
+    reloads the scene on a fresh connection and map_readys there; the server
+    re-kicks world entry in h_map_ready).
+    """
+    srv, gate_port, game_port = server
+    old = config.GATE_HANDOFF_CLOSE
+    config.GATE_HANDOFF_CLOSE = True
+    try:
+        import time
+        c, _ = await _login_and_create(game_port, "HandoffA")
+        await c.next_push(P.ENTER_MAP)
+        # never send map_ready -> the gate must be closed by the server.
+        # drain the world-entry burst, then expect EOF (the 1.5 s close).
+        eof = False
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                data = await asyncio.wait_for(
+                    c.reader.read(4096), deadline - time.monotonic())
+            except asyncio.TimeoutError:
+                break
+            if not data:
+                eof = True
+                break
+        assert eof, "gate connection must be closed for the handoff"
+    finally:
+        config.GATE_HANDOFF_CLOSE = old
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_gate_handoff_keeps_world_entered_connection(server):
+    """A connection that enters the world survives the handoff window."""
+    srv, gate_port, game_port = server
+    old = config.GATE_HANDOFF_CLOSE
+    config.GATE_HANDOFF_CLOSE = True
+    try:
+        c, _ = await _login_and_create(game_port, "HandoffB")
+        await c.next_push(P.ENTER_MAP)
+        await c.next_push(P.MAIN_PLAYER_CREATE)
+        await c.send_request(P.MAP_READY, {})   # enter the world on this conn
+        await asyncio.sleep(2.0)                 # past the 1.5 s handoff window
+        resp = await c.rpc(P.REFRESH_ONLINE_STATE, {})
+        assert resp is not None, "in-world connection must stay alive"
+    finally:
+        config.GATE_HANDOFF_CLOSE = old
     await c.close()
 
 

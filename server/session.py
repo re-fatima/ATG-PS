@@ -30,6 +30,7 @@ class Session:
         self.verified = False
         self.logged_in = False
         self.world_player = None      # set once the character enters the map
+        self.world_entered = False    # client proved it is in-world this session
         self.closed = False
         # ret_* tags pushed while handling the current inbound message
         self._cycle_pushed = set()

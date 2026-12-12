@@ -58,6 +58,9 @@ def main():
     env["ATG_PORT"] = str(args.port)
     env["ATG_BIND_HOST"] = "127.0.0.1"
     env["ATG_ADVERTISE_IP"] = "127.0.0.1"
+    # The harness keeps its single connection alive without entering the world,
+    # so the v235 gate->game handoff close must stay off here.
+    env["ATG_GATE_HANDOFF"] = "0"
     if not args.no_fresh:
         env["ATG_FRESH_DB"] = "1"
 

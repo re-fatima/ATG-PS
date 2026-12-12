@@ -27,6 +27,14 @@ ADVERTISE_PORT = int(os.environ.get(
 
 DB_PATH = os.environ.get("ATG_DB_PATH", "atg_server.db")
 
+# v235 gate -> game handoff. After character_pick the client does NOT finish
+# the scene load on the gate connection; it opens a fresh game connection only
+# after the gate closes. The server arms a short close on the gate so the
+# client reconnects and map_readys there (world entry re-kicked by h_map_ready).
+# Disabled for the pytest/sim harness, which keeps a single connection alive
+# without ever entering the world.
+GATE_HANDOFF_CLOSE = os.environ.get("ATG_GATE_HANDOFF", "1") != "0"
+
 GAME_VERSION = "1.012.017"
 DATA_VERSION = os.environ.get("ATG_DATA_VERSION", "235")
 UNITY_VERSION = "Unity4.7"

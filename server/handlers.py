@@ -959,10 +959,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                    [P.encode_item_stack(r["item_id"], r["count"])
                     for r in rows_storage])})
         # Gate-side world entry: the client loads the map scene on THIS
-        # connection and syncs in-world state (unlock_function_complete 268)
-        # right after pick. Do NOT close the connection — closing it strands
-        # the loading screen (the client does not reconnect in this path).
+        # connection (enter_map buffers main_player_create; the real client
+        # answers map_ready here or on a fresh game connection).
         self._begin_world_entry(s, row)
+        # Gate -> game handoff. The v235 client does NOT finish the scene load
+        # on the gate connection — it opens a fresh game connection only after
+        # the gate closes, then re-logs-in and sends map_ready (h_map_ready
+        # re-kicks the world entry there). Without the close the loading bar
+        # parks at 90-98% forever (boot-stuck). If the client DID enter the
+        # world on this connection (map_ready/h_enter_map) the close is
+        # skipped so an in-world session is never torn down.
+        if config.GATE_HANDOFF_CLOSE:
+            asyncio.create_task(self._close_after(s, 1.5))
 
     def _ensure_weapon_skill_learned(self, char_id: int, weapon_item_id: int) -> None:
         """Learn the equipped weapon's signature skill if it is missing.
@@ -1043,9 +1051,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.push(P.START_ENTER_GAME, {0: 1})
 
     async def _close_after(self, s: Session, delay: float) -> None:
-        """Close the gate connection to trigger the client's game handoff."""
+        """Close the gate connection to trigger the client's game handoff.
+
+        Skipped once the client proved it entered the world on this connection
+        (map_ready / enter_map) — an in-world session must stay alive.
+        """
         await asyncio.sleep(delay)
-        if not s.closed:
+        if not s.closed and not s.world_entered:
             await s.close()
 
     async def h_map_ready(self, s: Session, msg) -> None:
@@ -1082,6 +1094,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         s.pending_world_player = None
         s.world_player = wp
+        s.world_entered = True
         if from_db:
             s.push(P.ENTER_MAP, {0: wp.map_id, 1: wp.line_index, 2: 1})
             self._push_main_player_create(s, wp)
@@ -1200,6 +1213,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                     exclude=row["id"])
         self.server.world.join(wp)
         s.world_player = wp
+        s.world_entered = True
         self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s entered map %s (line %s)", row["name"], map_id, line_index)
 

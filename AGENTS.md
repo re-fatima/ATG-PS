@@ -37,6 +37,29 @@ revival backend + on-device runtime redirect.
   `tests/test_pvp_dungeons.py::_tip_items` handle both raw-byte and
   list-decoded bodies.
 
+## Latest changes (2026-12-12, gate→game handoff restored w/ boot-stuck guard)
+
+- **Gate→game handoff is BACK (config-gated).** The v235 client does NOT
+  finish the scene load on the gate connection — it opens a fresh game
+  connection only after the gate closes. The code had dropped the
+  `_close_after(s, 1.5)` close from `h_character_pick`, so a device boot stuck
+  on the first screen (loading bar parked ~90-98%). `h_character_pick` now
+  arms `asyncio.create_task(_close_after(s, 1.5))` behind
+  `config.GATE_HANDOFF_CLOSE` (env `ATG_GATE_HANDOFF`, default ON). The close
+  is SKIPPED when the client already entered the world on that connection
+  (`Session.world_entered` set by `h_map_ready`/`h_enter_map`) so an in-world
+  session is never torn down. On the fresh game connection the client
+  re-logins and sends `map_ready` unconditionally; `h_map_ready`'s `from_db`
+  path re-kicks the world entry (enter_map + main_player_create + skill sync)
+  there — this is the boot-stuck fix surface the prior session flagged.
+- The pytest `server` fixture and `tools/sim_client/run_sim_client.py` set
+  `ATG_GATE_HANDOFF=0` (single-connection harnesses never enter the world, so
+  an armed close would kill their sessions mid-scenario). Tests:
+  `test_gate_handoff_closes_connection_when_world_not_entered` and
+  `test_gate_handoff_keeps_world_entered_connection` toggle it back on and
+  prove both sides of the guard. Full suite 217 passed (sim tests skip when
+  mono missing — Debian 13 ships no mono package).
+
 ## Latest changes (2026-12-12, respond-vs-push audit batch)
 
 - **One-way RPC answers fixed (commit c72b1db, full suite 231 passed).**
