@@ -311,6 +311,23 @@ def test_damage_board_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_chat_scenario():
+    """Chat relay (120 -> 528) + offline queue (168 -> 579) decoded by the
+    ORIGINAL client: the world chat broadcast must come back as a ret_chat
+    object-list (chat_item decode includes intdata/stringdata/combValue
+    fields) and req_offline_chat must re-deliver the persisted history."""
+    r = _run(os.path.join(SCENARIOS, "chat.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc chat [120] sent (fire-and-forget)" in out, out
+    assert "push ret_chat [528] decoded=request" in out, out
+    assert "expect chat_list.Count == 1" in out, out
+    assert "rpc req_offline_chat [168] sent (fire-and-forget)" in out, out
+    assert "push ret_offline_chat [579] decoded=request" in out, out
+    assert "rpc character_list [103] decoded=response" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_scenario():
     """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
     driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,
