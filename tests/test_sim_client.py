@@ -367,6 +367,66 @@ def test_inventory_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_mission_flow_scenario():
+    """Accept/complete a mission cycle (112/113 -> 520/521) decoded by the
+    ORIGINAL client: the server's mission push after accept (ret_accept_mission
+    with the accepted mission object) and the complete_mission reward ack."""
+    r = _run(os.path.join(SCENARIOS, "mission_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc accept_mission [112] sent (fire-and-forget)" in out, out
+    assert "push ret_accept_mission [520] decoded=request" in out, out
+    assert "rpc complete_mission [113] sent (fire-and-forget)" in out, out
+    assert "push ret_complete_mission [521] decoded=request" in out, out
+    assert "push ret_chat [528] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_copy_flow_scenario():
+    """enter_copy_scene (107) decoded by the ORIGINAL client: the server's
+    copy-scene burst (npc_create + count_down) must decode as the client's
+    request classes after the forced handoff."""
+    r = _run(os.path.join(SCENARIOS, "copy_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc enter_copy_scene [107] sent (fire-and-forget)" in out, out
+    assert "push npc_create [509] decoded=request" in out, out
+    assert "push count_down [553] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_item_flow_scenario():
+    """Item-state flows decoded by the ORIGINAL client: unequip_item (117)
+    pushes update_item(525) + sync_backpack_item(592), change_item_state (240)
+    persists, use_item (115) acks via ret_use_item(526)."""
+    r = _run(os.path.join(SCENARIOS, "item_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc unequip_item [117] sent (fire-and-forget)" in out, out
+    assert "push update_item [525] decoded=request" in out, out
+    assert "push sync_backpack_item [592] decoded=request" in out, out
+    assert "rpc change_item_state [240] sent (fire-and-forget)" in out, out
+    assert "rpc use_item [115] sent (fire-and-forget)" in out, out
+    assert "push ret_use_item [526] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_welfare_flow_scenario():
+    """Level rewards + sign-in (296/253/255/254 -> 674/641/643/642) decoded
+    by the ORIGINAL client: the welfare pushes' map/object payloads must parse
+    through the client's read_map/read_obj paths."""
+    r = _run(os.path.join(SCENARIOS, "welfare_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc req_level_reward [296] sent (fire-and-forget)" in out, out
+    assert "push ret_level_reward [674] decoded=request" in out, out
+    assert "rpc sign_week [255] sent (fire-and-forget)" in out, out
+    assert "push ret_sign_week [643] decoded=request" in out, out
+    assert "rpc sign_30_day [254] sent (fire-and-forget)" in out, out
+    assert "push ret_sign_30_day [642] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_scenario():
     """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
     driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,
