@@ -298,6 +298,65 @@ async def test_car_chase_result_persists_best(server):
     await c.close()
 
 
+_COPYSCENE_INFO_SPEC = {0: "s", 1: "i", 2: "i", 4: "s", 5: "b", 6: "i"}
+
+
+@pytest.mark.asyncio
+async def test_car_chase_reward_push(server):
+    """A winning car chase in a real SubType-7 copy pays the reward and
+    pushes car_copy_result(608) so the client opens the CarRewardPage."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Racer2")
+    car_copy = next(cid for cid, d in economy.COPY_SCENES.items()
+                    if d.get("sub_type") == 7)
+    cdef = economy.COPY_SCENES[car_copy]
+
+    # enter the chase (spawns the wave + countdown like any copy)
+    resp = await c.rpc(P.ENTER_COPY_SCENE, {0: str(car_copy)})
+    assert resp.body[0] == 0
+    for _ in range(len(cdef["waves"])):
+        await c.next_push(P.NPC_CREATE)
+    await c.next_push(P.COUNT_DOWN)
+
+    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+    resp = await c.rpc(P.CAR_CHASE_RESULT,
+                       {0: True, 1: 3000, 2: "12#13#14"})
+    assert resp.body[0] == 0
+    res = await c.next_push(P.CAR_COPY_RESULT)
+    assert res is not None, "car_copy_result push after a chase win"
+    dec = res.body
+    assert dec[0] is True
+    assert dec[2] == -1 and dec[3] == -1       # unranked branch
+    assert dec[4] == 3000                      # parm = run time
+    assert dec[5] == 1                         # new record
+    assert dec[6] == str(car_copy)
+    assert _decode_item_list(dec[1]).get("1001") == cdef["reward"]["gold"]
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
+        gold_before + cdef["reward"]["gold"]
+    assert srv.db.get_progress(char_id, "car_best_%s" % car_copy) == 3000
+    assert (srv.db.get_progress(char_id, "car_path_%s" % car_copy)
+            == "12#13#14")
+
+    # a slower rerun is not a new record; a faster one is
+    resp = await c.rpc(P.CAR_CHASE_RESULT, {0: True, 1: 3200, 2: "x"})
+    assert (await c.next_push(P.CAR_COPY_RESULT)).body[5] == 0
+    resp = await c.rpc(P.CAR_CHASE_RESULT, {0: True, 1: 2500, 2: "y"})
+    assert (await c.next_push(P.CAR_COPY_RESULT)).body[5] == 1
+    assert srv.db.get_progress(char_id, "car_best_%s" % car_copy) == 2500
+
+    # copyscene_info carries the run TIME in BestGrade (field 2) for car
+    # copies, not the stars the wipe button needs elsewhere
+    resp = await c.rpc(P.ASK_COPYSCENES_INFO, {})
+    row = next((sproto.decode_typed(b, _COPYSCENE_INFO_SPEC)
+                for b in resp.body[0]
+                if sproto.decode_typed(b, _COPYSCENE_INFO_SPEC)[0]
+                == str(car_copy)), None)
+    assert row is not None
+    assert row[2] == 2500
+    assert row[4] == "y"
+    await c.close()
+
+
 @pytest.mark.asyncio
 async def test_watch_video_info_reward(server):
     """watch_video_info credits diamonds per ad, capped daily."""

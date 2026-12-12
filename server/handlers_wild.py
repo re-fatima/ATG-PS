@@ -20,6 +20,7 @@ decompiled dump, so the bodies follow the same conventions used by the rest
 of this server (documented as provisional in research/server/README.md).
 """
 
+import asyncio
 import logging
 import time
 
@@ -138,56 +139,80 @@ class WildHandlersMixin:
         })
 
     async def h_enter_survive_battle(self, s: Session, msg) -> None:
-        """enter_survive_batttle {wave(0)} -> spawn the wave + countdown.
+        """enter_survive_batttle {id(0), floor(1), type(2)} -> spawn the wave.
 
-        Survive reuses the copy-scene wave machinery: endless escalating
-        waves of NPCs; the client reports kills with
-        single_copy_scene_npc_die; survive_battle_finish ends the run.
+        SurvivalBattleSceneManager uses the decompiled request class
+        (id is the copy/activity STRING, floor is the floor being entered,
+        type marks the SurvivalBattle2 sub-mode). The server respawns the
+        escalating wave for that floor and pushes the run countdown; the run
+        is finalized by _survive_end when the time elapses (the client never
+        sends survive_battle_finish back — it renders that push's info text
+        and leaves via leave_copy_scene on OK).
         """
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        wave = msg.body.get(0, 0)
-        # wave kinds escalate: wave 0 -> thugs, deeper waves add enforcers
-        kinds = [1 + min(1, wave // 2) for _ in range(2 + wave)]
+        survive_id = str(msg.body.get(0) or "")
+        floor = int(msg.body.get(1, 0) or 0)
+        # floor 0 -> thugs, deeper floors add enforcers/bruisers
+        kinds = [1 + min(2, floor // 2) for _ in range(2 + floor)]
         s.copy_scene = {
             "copy_id": -1,                      # -1 marks a survive run
-            "survive_wave": wave,
+            "survive_id": survive_id,
+            "survive_floor": floor,
             "wave": 0,
             "waves": [kinds],                   # single live wave
             "reward": economy.SURVIVE["reward"],
             "npc_ids": [],
         }
+        if s.survive_end_task is not None:
+            s.survive_end_task.cancel()         # a fresh entry replaces the run
         s.respond(msg, {0: 0})
         await self._push_copy_wave(s)
-        s.push(P.COUNT_DOWN, {0: economy.SURVIVE["countdown"]})
-        log.info("char %s entered survive battle wave %d",
-                 row["name"], wave)
+        s.push(P.COUNT_DOWN, {0: int(economy.SURVIVE["countdown"])})
+        s.survive_end_task = asyncio.create_task(
+            self._survive_end(s, row["name"], row["id"], floor))
+        log.info("char %s entered survive battle floor %d id=%s type=%s",
+                 row["name"], floor, survive_id,
+                 msg.body.get(2, 0))
 
-    async def h_survive_battle_finish(self, s: Session, msg) -> None:
-        """survive_battle_finish {wave(0), result(1)} -> pay + record best."""
-        db = self.server.db
-        row = self._require_char(s)
-        if row is None:
-            s.respond(msg, {0: 1})
+    async def _survive_end(self, s: Session, name: str,
+                           char_id: int, floor: int) -> None:
+        """Wait out the survive countdown, then finalize the run.
+
+        The client never acknowledges the end: when the time elapses the
+        server pays the scaled reward, records the best floor and pushes
+        survive_battle_finish {info} so the result box can render. A session
+        that left the scene or disconnected is skipped silently.
+        """
+        try:
+            await asyncio.sleep(economy.SURVIVE["countdown"])
+        except asyncio.CancelledError:
             return
-        char_id = row["id"]
-        wave = msg.body.get(0, 0)
+        if s.closed or s.copy_scene is None or \
+                s.copy_scene.get("copy_id") != -1:
+            return
+        db = self.server.db
+        floor = s.copy_scene.get("survive_floor") or floor
         s.copy_scene = None
-        best = db.get_progress(char_id, "survive_best")
-        if wave > best:
-            db.set_progress(char_id, "survive_best", wave)
-            best = wave
+        prev = db.get_progress(char_id, "survive_best") or 0
+        # a run that ends on floor 0 still counts as having played, so the
+        # row is written even when the best does not change
+        best = floor if floor > prev else prev
+        db.set_progress(char_id, "survive_best", best)
         reward = {
-            "gold": economy.SURVIVE["reward"]["gold"] * max(1, wave),
-            "exp": economy.SURVIVE["reward"]["exp"] * max(1, wave),
+            "gold": economy.SURVIVE["reward"]["gold"] * max(1, floor),
+            "exp": economy.SURVIVE["reward"]["exp"] * max(1, floor),
         }
         db.add_currency(char_id, economy.CURRENCY_GOLD, reward["gold"])
         db.add_exp(char_id, reward["exp"])
-        s.respond(msg, {0: 0, 1: best, 2: reward["gold"]})
+        # survive_battle_finish.request carries ONLY info (string); the client
+        # renders it with GetServerDictionaryString, so a plain readable
+        # string (no leading '#') is shown verbatim.
+        s.push(P.SURVIVE_BATTLE_FINISH, {0: "survive finish floor %d" % floor})
         s.push(P.SHOW_REWARD_ITEMS_TIPS,
                P.encode_reward_tips([(1001, reward["gold"])]))
         self._bump_daily_active(char_id, 18)     # DAILY_ACTIVE_TYPE.SURVIVE
-        log.info("char %s survive finish wave %d (best %d)",
-                 row["name"], wave, best)
+        log.info("char %s survive finished floor %d (best %d)",
+                 name, floor, best)

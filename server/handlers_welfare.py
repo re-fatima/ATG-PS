@@ -348,6 +348,16 @@ class WelfareHandlersMixin:
             open_dt += timedelta(days=1)
         return int(open_dt.timestamp())
 
+    def bar_fight_activities(self) -> dict:
+        """{bar-fight activity id: today's open timestamp} for type-4 rows.
+
+        The server's notify sweep uses this to decide when to push
+        bar_fight_notify(659) to players enrolled for the day.
+        """
+        return {aid: self._activity_next_open(hhmm)
+                for aid, atype, hhmm in self.ACTIVITY_ROWS
+                if hhmm is not None and atype == 4}
+
     def _activity_blobs(self, char_id: int) -> list:
         now = int(time.time())
         blobs = []

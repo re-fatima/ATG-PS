@@ -124,6 +124,18 @@ def name_map():
 # the client answers with its response class, e.g. sync_skill_info tag 540).
 SERVER_INITIATED_REPLY = frozenset({"sync_skill_info"})
 
+# decompiled SprotoType stems whose spelling differs from the Protocol.cs
+# constant (original-client typos). A client type is covered when a spec
+# exists under the constant name; these aliases bridge the spelling gap so
+# already-specified messages are not miscounted as uncovered (e.g. tag 246
+# ENTER_SURVIVE_BATTLE has {0:s,1:i,2:i} but the class is enter_survive_batttle).
+NAME_ALIASES = {
+    "enter_survive_batttle": "enter_survive_battle",
+    "enter_scuffle_batttle": "enter_scuffle_battle",
+}
+# reverse: constant spelling -> decompiled stem (for the NO-CLIENT-TYPE lookup)
+ALT_NAMES = {v: k for k, v in NAME_ALIASES.items()}
+
 # messages whose protocol class carries no typed body in the dumped sources
 # (Protocol.cs defines them but no SprotoType/*.cs was recovered); empty
 # request/response specs are expected and decode fine (no fields to desync).
@@ -142,6 +154,7 @@ def main():
         for tag, spec in sorted(specs.items()):
             name = rev.get(tag)
             cname = name.lower() if name else str(tag)
+            cname = ALT_NAMES.get(cname, cname)
             ct = client.get(cname)
             if ct is None:
                 if cname not in EMPTY_BODY or spec:
@@ -231,7 +244,7 @@ def main():
     print("CLIENT SprotoType classes with NO spec entry:")
     uncovered = 0
     for name, entry in sorted(client.items()):
-        if name in known:
+        if name in known or NAME_ALIASES.get(name) in known:
             continue
         req_fields = ",".join("%d:%s" % (f, entry["request"][f])
                               for f in sorted(entry.get("request", {})))

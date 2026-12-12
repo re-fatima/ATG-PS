@@ -357,6 +357,7 @@ CREATE TABLE IF NOT EXISTS team_copy_acks (
 class Database:
     def __init__(self, path: str = "atg_server.db") -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        self._closed = False
         self._conn = sqlite3.connect(path)
         self._conn.row_factory = sqlite3.Row
         self._conn.executescript(SCHEMA)
@@ -1919,3 +1920,4 @@ class Database:
 
     def close(self) -> None:
         self._conn.close()
+        self._closed = True

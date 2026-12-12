@@ -123,13 +123,18 @@ async def test_guild_battle_full_flow(server):
     resp = await a.rpc(P.REQ_GUILD_BATTLE_STATE, {})
     gbi = sproto.decode_typed(resp.body[0], {0: "i", 5: "s"})
     assert gbi[0] == expected
-    # betting gold bars on RedGang
-    srv.db.add_currency(a_id, economy.CURRENCY_GOLD, 500)
-    resp = await a.rpc(P.GUILD_BATTLE_GUESS, {0: "RedGang", 1: 200})
-    assert resp.body[0] == 0   # ret_guild_battle_guess {guildId}
+    # betting gold bars on RedGang: the client sends the guild id (and NOTHING
+    # else — no amount rides the wire); the stake is the config guess_amount
+    redgang_id = srv.db.get_guild_by_member(a_id)["id"]
+    ingot_before = srv.db.get_currency(a_id, economy.CURRENCY_INGOT)
+    srv.db.add_currency(a_id, economy.CURRENCY_INGOT, 500)
+    resp = await a.rpc(P.GUILD_BATTLE_GUESS, {0: redgang_id})
+    assert resp.body[0] == redgang_id   # ret_guild_battle_guess {guildId}
+    assert srv.db.get_currency(a_id, economy.CURRENCY_INGOT) == \
+        ingot_before + 500 - game_data.GUILD_BATTLE["guess_amount"]
     resp = await a.rpc(P.REQ_GUILD_BATTLE_GUESS, {})
     assert sproto.as_str(resp.body[0]) == "RedGang"
-    assert resp.body[1] == 200
+    assert resp.body[1] == game_data.GUILD_BATTLE["guess_amount"]
     # ranks: both guilds at 0 before entering
     resp = await a.rpc(P.REQ_GUILD_BATTLE_RANK, {})
     assert resp.body[0] == [] or resp.body[0] is None or \

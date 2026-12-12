@@ -222,6 +222,40 @@ async def test_sign_and_enter_bar_fight(server):
 
 
 @pytest.mark.asyncio
+async def test_bar_fight_notify_push(server):
+    """Once the bar-fight window opens the sweep pushes bar_fight_notify(659)
+    to an enrolled online player exactly once per activity day. The client's
+    bar_fight_notify_handler pops a tip whose Yes button sends enter_bar_fight
+    (PopTipsRoot.OnClickYes), so without this push the player is never told
+    the fight started."""
+    from tests.test_economy import login_and_pick  # noqa: PLC0415
+
+    import server.handlers_welfare as welfare
+    orig_next_open = welfare.WelfareHandlersMixin._activity_next_open
+    welfare.WelfareHandlersMixin._activity_next_open = (
+        lambda self, hhmm: 0)            # force the window open
+
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "BarNotify")
+    try:
+        resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
+        assert resp.body[0] == 0
+
+        day = economy.day_key()
+        srv._sweep_bar_fight_notify(day, now=1)
+        frame = await c.next_push(P.BAR_FIGHT_NOTIFY)
+        assert frame is not None, "bar_fight_notify push when the window opens"
+        assert frame.body[0] == "1"
+
+        # a later sweep must not re-notify the same activity day
+        srv._sweep_bar_fight_notify(day, now=2)
+        assert await c.next_push(P.BAR_FIGHT_NOTIFY, timeout=0.5) is None
+    finally:
+        welfare.WelfareHandlersMixin._activity_next_open = orig_next_open
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_bar_fight_battle_info_board(server):
     """request_battle_info(231) serves the bar fight's damage board.
 

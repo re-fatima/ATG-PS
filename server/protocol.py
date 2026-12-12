@@ -135,6 +135,7 @@ SHOW_DAMAGE_BOARD = 511
 AOI_RELIFE_PLAYER = 512
 DROP_ITEM_INFO = 527
 NOTICE = 529                    # push: server announcement (notice, repeate)
+CAR_COPY_RESULT = 608            # push: car-chase reward page (car_copy_result)
 LOGIN_MAX_COUNT = 578            # push: server at login capacity (empty body)
 NOTICE_RELIFE_PLAYER = 618
 SYNC_SKILL_INFO = 540
@@ -554,6 +555,7 @@ TAG_NAMES = {
     SHOW_DAMAGE_BOARD: "show_damage_board",
     DROP_ITEM_INFO: "drop_item_info",
     NOTICE: "notice",
+    CAR_COPY_RESULT: "car_copy_result",
     LOGIN_MAX_COUNT: "login_max_count",
     NOTICE_RELIFE_PLAYER: "notice_relife_player",
     SYNC_SKILL_INFO: "sync_skill_info",
@@ -969,6 +971,43 @@ REQUEST_SPECS = {
     ENTER_EMPTY_SCENE: {0: "s"},
     USE_DANCE_SOUND_BOX: {0: "i", 1: "i", 2: "i"},  # {index, x, z}
     ENTER_SCUFFLE_BATTLE: {0: "s", 1: "i"},    # {scuffle ID, floor}
+    ENTER_SURVIVE_BATTLE: {0: "s", 1: "i", 2: "i"},  # {id, floor, type}
+    # wild boss / survive / activity / vip / account requests —
+    # field shapes read from the decompiled SprotoType.request classes
+    # (server previously decoded these heuristically with an empty spec)
+    ENTER_WILD_BOSS: {0: "s"},                 # boss copy id (string)
+    REQUEST_WILD_BOSS_INFO: {},
+    REQUEST_SURVIVE_TOP: {},
+    REQUEST_ACTIVITY_INFO: {0: "i"},
+    REQUEST_DANCE_INFO: {0: "i"},
+    REQUEST_DAILY_ACTIVE: {},
+    REQUEST_DAILY_BUY: {},
+    REQUEST_INVEST_PACK: {},
+    REQUEST_RETRIEVE_INFO: {},
+    REQUEST_SIGN_30_DAY_INFO: {},
+    REQUEST_SIGN_WEEK_INFO: {},
+    REQUEST_UPDATE_STORAGEPACK: {},
+    REQ_OPEN_GUILD_SHOP: {},
+    REQ_BUY_GUILD_GOODS: {0: "s", 1: "i"},     # {goods id, count}
+    REQ_GUILD_BATTLE_INFO: {},
+    REQ_GUILD_BATTLE_RANK: {},
+    REQ_GUILD_BATTLE_MEMBER: {},
+    REQ_GUILD_SCORE_INFO: {},
+    REQ_GUILD_BATTLE_GUESS: {},
+    REQ_GUILD_BATTLE_STATE: {},
+    GUILD_BATTLE_GUESS: {0: "i"},
+    ENTER_GUILD_BATTLE: {},
+    GUILD_LOG: {},
+    REQ_INVITE_TEAM_RESULT: {0: "i", 1: "i"},  # {result, memberId}
+    REQUIRE_VIP_INFO: {},
+    REQUIRE_VIP_REWARD: {},
+    GAME_CHECK: {0: "i"},
+    UPDATE_CLIENT_STATE: {0: "i", 1: "i"},
+    REFRESH_ONLINE_STATE: {0: "i", 1: "i", 2: "s"},
+    RETRIEVE_ACCOUNT: {0: "i"},
+    LEAVE_GAME: {},
+    PAUSE_PARTICIPATE_DANCE: {},
+    SKILL_LEVEL_UP: {0: "s", 1: "i", 2: "i"},  # {skillId string, type, isGold}
     # violent-street PVP drop pickup: {serverId(0)} (registered client
     # request; no decompiled call site in this build)
     ASK_PICKUP_ITEM: {0: "i"},
@@ -1269,6 +1308,11 @@ RESPONSE_SPECS = {
     # notice (529) push: the client's notice_handler adds a scrolling
     # announcement (NoticeLogic.AddNotifyData(notice, repeate))
     NOTICE: {0: "s", 1: "b"},
+    # car_copy_result (608): server opens the CarRewardPageRootLogic
+    # (SprotoType.car_copy_result.request): win(b), items([item]), rankPos1,
+    # rankPos2, parm (= run time), new_record, id (= copy id string)
+    CAR_COPY_RESULT: {0: "b", 1: "oa", 2: "i", 3: "i", 4: "i", 5: "i",
+                      6: "s"},
     # login_max_count (578): EMPTY push (client's request has no fields); the
     # notice_handler shows the "#{200063}" too-many-players string
     LOGIN_MAX_COUNT: {},
@@ -1385,7 +1429,7 @@ RESPONSE_SPECS = {
     UPDATE_PLAYER_MAP_INFO: {0: "i", 1: "s", 2: "o"},  # state, mapid, pos
     RET_REQUEST_WILD_BOSS_INFO: {0: "oa"},       # activity_info map keyed by ID
     RET_REQUEST_SURVIVE_TOP: {0: "oa", 1: "i", 2: "i", 3: "i"},  # score_infos, my_rank, my_score, end_time
-    SURVIVE_BATTLE_FINISH: {0: "i", 1: "i", 2: "i"},
+    SURVIVE_BATTLE_FINISH: {0: "s"},   # push: {info} rendered via GetServerDictionaryString
     RET_BATTLE_INFO: {0: "o", 1: "i"},       # {battle_info, type(4=bar fight)}
     # title promote reply: {title_level(0), title_exp(1)} — decoded by the
     # client's SprotoType.ret_title_req_level_up.request class
@@ -1397,7 +1441,7 @@ RESPONSE_SPECS = {
     RET_SET_GUILD_BATTLE_MEMBER: {0: "i"},
     RET_GUILD_BATTLE_GUESS: {0: "i"},      # guildId
     RET_GUILD_SCORE_INFO: {0: "o"},     # guild_battle_score_info object
-    GUILD_BATTLE_START: {0: "i"},
+    GUILD_BATTLE_START: {},
     RET_GUILD_BATTLE_STATE: {0: "o"},   # guild_battle_info object
     # login-time info burst — list/object payloads matching the client's
     # SprotoType decode switch order (see handlers.h_info_burst)

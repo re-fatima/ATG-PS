@@ -154,22 +154,37 @@ class GuildBattleHandlersMixin:
     # betting (gold bars on which guild wins the round)
     # ------------------------------------------------------------------
     async def h_guild_battle_guess(self, s: Session, msg) -> None:
+        """guild_battle_guess {guildId(int)} — the client sends ONLY the
+        guild it votes for (GuildBattleGambleRoot.OnClickConfirmBtn); the bet
+        amount is the fixed GuildBattleData GuessCost and no amount rides the
+        wire. Replies with ret_guild_battle_guess {guildId}."""
         db = self.server.db
         row, g = self._require_guild(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
-        guild_name = msg.body.get(0, "")
-        amount = msg.body.get(1, 0)
-        if amount <= 0 or amount > db.get_currency(row["id"],
-                                                   economy.CURRENCY_GOLD):
-            s.respond(msg, {0: 2})   # invalid stake
+        guild_id = self._int(msg.body.get(0))
+        guild = db.get_guild(guild_id) if guild_id else None
+        if guild is None:
+            s.respond(msg, {0: 2})   # unknown guild
+            return
+        amount = game_data.GUILD_BATTLE["guess_amount"]
+        # GuessID/PGuessCost money item -> currency (1001 cash, 1002 gold
+        # bar, 1003 diamond, 1004 contribute); 1002 is the configured stake
+        cost_item = game_data.GUILD_BATTLE.get("guess_item", 1002)
+        currency = {1001: economy.CURRENCY_CASH,
+                    1002: economy.CURRENCY_INGOT,
+                    1003: economy.CURRENCY_DIAMOND,
+                    1004: economy.CURRENCY_CONTRIBUTE}.get(cost_item,
+                                                           economy.CURRENCY_CASH)
+        if amount <= 0 or amount > db.get_currency(row["id"], currency):
+            s.respond(msg, {0: 3})   # insufficient stake
             return
         week = _week_index(int(time.time()))
-        db.set_guild_battle_guess(row["id"], week, str(guild_name), amount)
-        db.add_currency(row["id"], economy.CURRENCY_GOLD, -amount)
+        db.set_guild_battle_guess(row["id"], week, guild["name"], amount)
+        db.add_currency(row["id"], currency, -amount)
         # ret_guild_battle_guess(669) {guildId}
-        s.push(P.RET_GUILD_BATTLE_GUESS, {0: 0})
+        s.push(P.RET_GUILD_BATTLE_GUESS, {0: guild_id})
 
     async def h_req_guild_battle_guess(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -256,11 +271,13 @@ class GuildBattleHandlersMixin:
             db.add_guild_battle_score(g["id"], week, 100)
         # ret_enter_guild_battle(677) {state}; closes the client wait box
         s.push(P.RET_ENTER_GUILD_BATTLE, {0: 0})
-        # broadcast the battle-open push to the guild
+        # broadcast the battle-open push to the guild. The client's
+        # guild_battle_start.request carries NO fields; the handler just calls
+        # GuildBattleSceneManager.OpenControl(), so the push stays empty.
         for m in db.list_guild_members(g["id"]):
             other = self.server.world.get_player_anywhere(m["char_id"])
             if other is not None:
-                other.conn.push(P.GUILD_BATTLE_START, {0: rnd})
+                other.conn.push(P.GUILD_BATTLE_START, {})
         log.info("char %s entered guild battle round %d (guild %s)",
                  row["name"], rnd, g["name"])
 

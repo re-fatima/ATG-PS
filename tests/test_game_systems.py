@@ -705,11 +705,12 @@ async def test_sign_in_rewards(server):
 async def test_skill_level_up(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Skiller")
-    resp = await c.rpc(P.SKILL_LEVEL_UP, {0: 1})
+    # skillId is a STRING on the wire (skill_level_up.request)
+    resp = await c.rpc(P.SKILL_LEVEL_UP, {0: "1"})
     assert resp.body[0] == 0
     row = srv.db.get_skill(char_id, 1)
     assert row["level"] == 1
-    # unknown skill fails
+    # unknown skill fails (numeric id, works too — _int coerces)
     resp = await c.rpc(P.SKILL_LEVEL_UP, {0: 999})
     assert resp.body[0] == 2
     await c.close()

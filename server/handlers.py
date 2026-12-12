@@ -232,6 +232,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.GRANT_TOWER_REWARD: self.h_grant_tower_reward,
             P.TOWER_RESET: self.h_tower_reset,
             P.TOWER_WIPE_OUT: self.h_tower_wipe_out,
+            P.STOP_LEAVE_COPY: self.h_stop_leave_copy,
             # slot machine
             P.REQUEST_SLOT_INFO: self.h_request_slot_info,
             P.SPIN_SLOT: self.h_spin_slot,
@@ -250,7 +251,6 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ENTER_WILD_BOSS: self.h_enter_wild_boss,
             P.REQUEST_SURVIVE_TOP: self.h_request_survive_top,
             P.ENTER_SURVIVE_BATTLE: self.h_enter_survive_battle,
-            P.SURVIVE_BATTLE_FINISH: self.h_survive_battle_finish,
             P.ENTER_SCUFFLE_BATTLE: self.h_enter_scuffle_batttle,
             P.ASK_PICKUP_ITEM: self.h_ask_pickup_item,
             P.TITLE_REQ_LEVEL_UP: self.h_title_req_level_up,
@@ -3403,7 +3403,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        skill_id = msg.body.get(0)
+        # skillId travels as a STRING on the wire (skill_level_up.request)
+        skill_id = self._int(msg.body.get(0))
         if skill_id not in economy.SKILLS:
             s.respond(msg, {0: 2})
             return

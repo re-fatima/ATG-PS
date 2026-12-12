@@ -10,6 +10,7 @@ repeated tests that must start from a clean state).
 import asyncio
 import logging
 import os
+import time
 
 from . import config
 from . import protocol as P
@@ -85,7 +86,9 @@ class GameServer:
 
     async def on_disconnect(self, session: Session) -> None:
         wp = session.world_player
-        if wp is not None:
+        # the DB may already be closed during test teardown; saving position
+        # then is meaningless and sqlite raises on the dead handle
+        if wp is not None and not self.db._closed:
             row = self.db.get_character(wp.char_id)
             if row is not None:
                 self.db.save_position(
@@ -97,6 +100,37 @@ class GameServer:
 
     def online_count(self) -> int:
         return self._conn_count
+
+    # -- bar-fight notify sweep -------------------------------------------------
+    async def _bar_fight_notify_loop(self) -> None:
+        """Wake every 30 s and push bar_fight_notify(659) once per activity day
+        to online players enrolled for a type-4 bar-fight time activity whose
+        window just opened (the client popup's Yes button sends enter_bar_fight).
+        """
+        from . import economy
+        while True:
+            await asyncio.sleep(30)
+            try:
+                self._sweep_bar_fight_notify(economy.day_key())
+            except Exception:
+                log.exception("bar fight notify sweep failed")
+
+    def _sweep_bar_fight_notify(self, day: str, now: int = None) -> None:
+        if now is None:
+            now = int(time.time())
+        acts = self.handlers.bar_fight_activities()
+        for char_id, sess in list(self.sessions.items()):
+            for aid, open_ts in acts.items():
+                if now < open_ts:
+                    continue
+                if self.db.get_progress(char_id, "bf_sign_%s" % aid) != day:
+                    continue
+                key = "bf_notified_%s" % aid
+                if self.db.get_progress(char_id, key) == day:
+                    continue
+                self.db.set_progress(char_id, key, day)
+                sess.push(P.BAR_FIGHT_NOTIFY, {0: aid})
+                log.info("char %s bar fight %s opened — notified", char_id, aid)
 
     async def _handle_conn(self, reader: asyncio.StreamReader,
                            writer: asyncio.StreamWriter) -> None:
@@ -111,6 +145,7 @@ class GameServer:
         log.info("connection closed %s", peer)
 
     async def start(self) -> None:
+        self._notify_task = asyncio.create_task(self._bar_fight_notify_loop())
         if config.SINGLE_PORT:
             listener = await asyncio.start_server(
                 self._handle_conn, config.BIND_HOST, config.SINGLE_PORT_NUM)

@@ -264,12 +264,16 @@ class PvpHandlersMixin:
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             char_id, hp, exp_left, level, max_hp))
         self._sync_backpack(s, char_id)
-        # wave cleared -> push the next one (or finish)
+        # wave cleared -> push the next one (or finish). Survive runs
+        # (copy_id -1) never auto-complete: the client reports its own floor
+        # progression via enter_survive_batttle and the run's finish is
+        # concluded by its countdown timer (survive_end_task).
+        is_survive = state.get("copy_id") == -1
         if not state["npc_ids"]:
             if state["wave"] < len(state["waves"]):
                 s.push(P.NEXT_WAVE, {0: state["wave"] + 1})
                 await self._push_copy_wave(s)
-            else:
+            elif not is_survive:
                 best = db.get_progress(char_id,
                                        "copy_best_%d" % state["copy_id"])
                 if best < len(state["waves"]):
@@ -295,6 +299,9 @@ class PvpHandlersMixin:
             s.respond(msg, {0: 1})
             return
         s.copy_scene = None
+        if s.survive_end_task is not None:
+            s.survive_end_task.cancel()      # early quit: no finish payout
+            s.survive_end_task = None
         s.respond(msg, {0: 0})
 
     async def h_ask_copyscenes_info(self, s: Session, msg) -> None:
@@ -325,14 +332,30 @@ class PvpHandlersMixin:
         level gate hides copies the player can't enter yet.
         """
         db = self.server.db
-        best = db.get_progress(char_id, "copy_best_%d" % copy_id)
         used = db.get_progress(char_id, "copy_used_%d_%s"
                                % (copy_id, economy.day_key()))
         remain = max(0, (cdef.get("max_players") or 3) - used)
-        cleared = best >= len(cdef["waves"])
         lvl = db.get_level(char_id)
         in_level = ((not cdef.get("min_level") or lvl >= cdef["min_level"])
                     and (not cdef.get("max_level") or lvl <= cdef["max_level"]))
+        # car copies (CopySceneData SubType 7) reuse BestGrade as a
+        # centisecond run time (CarChaseSceneManager reads
+        # copyscene_info.BestGrade into mBestTime and splits str into the
+        # per-path-point best times); all other copies carry stars.
+        if cdef.get("sub_type") == 7:
+            best = db.get_progress(char_id, "car_best_%s" % copy_id) or 0
+            blob = {
+                0: str(copy_id),
+                1: remain,
+                2: int(best),
+                3: 1,
+                4: db.get_progress(char_id, "car_path_%s" % copy_id) or "",
+                5: 1 if in_level else 0,
+                6: 1 if best else 0,
+            }
+            return sproto.encode_object(blob)
+        best = db.get_progress(char_id, "copy_best_%d" % copy_id)
+        cleared = best >= len(cdef["waves"])
         blob = {
             0: str(copy_id),
             1: remain,
@@ -416,9 +439,13 @@ class PvpHandlersMixin:
                      len(applied), applied[:5])
 
     async def h_car_chase_result(self, s: Session, msg) -> None:
-        """car_chase_result {state(b), param1(time), param2(text)} — the
-        client reports its car-chase minigame result; persist the best time
-        per copy (a parked copyscene_info.BestGrade sync rides this).
+        """car_chase_result {state(b), param1(time), param2(path#times)} —
+        the client's CarChaseSceneManager reports the race result. On a win:
+        pay the copy's real reward and push car_copy_result(608) — the frame
+        that opens the CarRewardPageRootLogic and calls CompleteMission
+        (without it the win animation just sits on the screen). The panel's
+        rank slots are -1 (unranked): the client renders the "not ranked"
+        branch for them.
         """
         row = self._require_char(s)
         if row is None:
@@ -428,10 +455,37 @@ class PvpHandlersMixin:
         db = self.server.db
         success = bool(msg.body.get(0))
         run_time = self._int(msg.body.get(1, 0))
-        if success:
-            best = db.get_progress(char_id, "car_chase_best")
-            if run_time and (not best or run_time < best):
+        path = msg.body.get(2) or ""
+        if success and run_time:
+            # global best (archival; the copy-aware board below is the
+            # authoritative per-copy record)
+            best_all = db.get_progress(char_id, "car_chase_best") or 0
+            if not best_all or run_time < best_all:
                 db.set_progress(char_id, "car_chase_best", run_time)
+            state = s.copy_scene
+            copy_id = (state or {}).get("copy_id")
+            cdef = economy.COPY_SCENES.get(copy_id) if copy_id else None
+            if cdef is not None:
+                # car copies treat BestGrade as a centisecond run time
+                best = db.get_progress(char_id, "car_best_%s" % copy_id) or 0
+                new_record = int(not best or run_time < best)
+                if new_record:
+                    db.set_progress(char_id, "car_best_%s" % copy_id,
+                                    run_time)
+                    db.set_progress(char_id, "car_path_%s" % copy_id, path)
+                items = self._copy_reward_item_blobs(cdef["reward"])
+                await self._grant_copy_reward(s, cdef["reward"])
+                s.push(P.CAR_COPY_RESULT, {
+                    0: True,
+                    1: sproto.encode_object_array(items),
+                    2: -1,                       # rankPos1 (unranked)
+                    3: -1,                       # rankPos2 (unranked)
+                    4: run_time,                 # parm = centis time
+                    5: new_record,
+                    6: str(copy_id),
+                })
+                s.push(P.UPDATE_COPYSCENE_INFO, {0: self._copyscenes_info_blob(
+                    s, char_id, copy_id, cdef)})
         s.respond(msg, {0: 0})
         log.info("char %s car chase %s time=%s", row["name"],
                  "win" if success else "lose", run_time)
@@ -1364,6 +1418,16 @@ class PvpHandlersMixin:
         self._bump_daily_active(char_id, 5)    # DAILY_ACTIVE_TYPE.TOWER_COPY
         s.push(P.NPC_CREATE, {0: npc.blob()})
         log.info("char %s entered tower floor %d", row["name"], floor + 1)
+
+    async def h_stop_leave_copy(self, s: Session, msg) -> None:
+        """stop_leave_copy — TowerSceneManager.Retry/GoNextLevel sends this
+        (empty request, no response class) right before continue_tower_copy to
+        cancel the scene's leave countdown. Nothing server-side is winding
+        down, so the handler only keeps the copy session live; replying would
+        drop (one-way tag), so stay silent.
+        """
+        log.info("char %s stop_leave_copy (copy continues)", s.world_player.name
+                 if s.world_player else "?")
 
     def _tower_floor_items(self, floor_lo: int, floor_hi: int) -> list:
         """Aggregate ShowRewardData of cleared TowerData floors over the

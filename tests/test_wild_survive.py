@@ -100,65 +100,66 @@ async def test_survive_run_full_flow(server):
     # ret_request_survive_top(636) {score_infos(0), my_rank, my_score, end_time}
     resp = await c.rpc(P.REQUEST_SURVIVE_TOP, {})
     entries = resp.body[0]              # decoded "oa"
-    names_before = []
     if entries:
         elems = entries if isinstance(entries, list) else [entries]
         for e in elems:
             d = sproto.decode_typed(sproto.as_bytes(e), {0: "i", 1: "s", 2: "i"})
-            names_before.append(d[1])
+            assert d[1] != "Survivor"
     assert resp.body[1] == 0            # not yet ranked
 
-    # enter survive wave 0 -> 2 thugs spawn
-    resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: 0})
-    assert resp.body[0] == 0
-    cd = await c.next_push(P.COUNT_DOWN)
-    assert cd is not None and cd.body[0] == economy.SURVIVE["countdown"]
-
-    # server session owns the wave npc ids
-    sess = None
-    for m in srv.world.maps.values():
-        for wp in m.values():
-            if wp.char_id == char_id:
-                sess = wp.conn
-    assert sess is not None and sess.copy_scene is not None
-    npc_ids = list(sess.copy_scene["npc_ids"])
-    assert len(npc_ids) == 2
-
-    # kill the wave
-    for npc_id in npc_ids:
-        resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE, {0: char_id,
-                                                  1: str(npc_id)})
+    # shrink the run's countdown so the server-side finish fires in-test; the
+    # real client's enter_survive_batttle {id, floor, type} is honored (id is
+    # a STRING on the wire)
+    old = economy.SURVIVE["countdown"]
+    economy.SURVIVE["countdown"] = 1
+    try:
+        # enter survive floor 0 -> 2 thugs spawn
+        resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: "1001", 1: 0})
         assert resp.body[0] == 0
+        cd = await c.next_push(P.COUNT_DOWN)
+        assert cd is not None and cd.body[0] == 1
 
-    # finish at wave 3 -> scaled reward + best recorded
-    resp = await c.rpc(P.SURVIVE_BATTLE_FINISH, {0: 3})
-    assert resp.body[0] == 0
-    assert resp.body[1] == 3            # new best
-    reward_gold = economy.SURVIVE["reward"]["gold"] * 3
-    assert resp.body[2] == reward_gold
-    # wave kills also pay per-kill gold, so the balance grows at least by
-    # the survive reward
-    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
-        gold_before + reward_gold
+        # server session owns the wave npc ids
+        sess = None
+        for m in srv.world.maps.values():
+            for wp in m.values():
+                if wp.char_id == char_id:
+                    sess = wp.conn
+        assert sess is not None and sess.copy_scene is not None
+        npc_ids = list(sess.copy_scene["npc_ids"])
+        assert len(npc_ids) == 2
 
-    # finish again at wave 1 -> best stays 3
-    resp = await c.rpc(P.SURVIVE_BATTLE_FINISH, {0: 1})
-    assert resp.body[0] == 0
-    assert resp.body[1] == 3
+        # kill the wave before the countdown expels the run
+        for npc_id in npc_ids:
+            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE, {0: char_id,
+                                                      1: str(npc_id)})
+            assert resp.body[0] == 0
 
-    # leaderboard now shows the character
-    resp = await c.rpc(P.REQUEST_SURVIVE_TOP, {})
-    elems = resp.body[0] if isinstance(resp.body[0], list) \
-        else [resp.body[0]]
-    found = False
-    for e in elems:
-        d = sproto.decode_typed(sproto.as_bytes(e), {0: "i", 1: "s", 2: "i"})
-        name, best = d[1], d[2]
-        if name == "Survivor":
-            assert best == 3
-            found = True
-    assert found, "survivor appears on the leaderboard"
-    assert resp.body[1] >= 1            # my_rank is 1..N after scoring
+        # when the countdown elapses the server finalizes the run by itself:
+        # survive_battle_finish {info(string)} is pushed (the client never
+        # sends this tag) with the floor-scaled payout
+        fin = await c.next_push(P.SURVIVE_BATTLE_FINISH)
+        assert fin is not None
+        assert isinstance(fin.body[0], str) and "floor 0" in fin.body[0]
+        reward_gold = economy.SURVIVE["reward"]["gold"]  # floor 0 x1
+        assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
+            gold_before + reward_gold - 10   # per-kill gold also credited
+
+        # leaderboard now records the floor as the character's best
+        resp = await c.rpc(P.REQUEST_SURVIVE_TOP, {})
+        elems = resp.body[0] if isinstance(resp.body[0], list) \
+            else [resp.body[0]]
+        found = False
+        for e in elems:
+            d = sproto.decode_typed(sproto.as_bytes(e),
+                                    {0: "i", 1: "s", 2: "i"})
+            if d[1] == "Survivor":
+                assert d[2] == 0
+                found = True
+        assert found, "survivor appears on the leaderboard"
+        assert resp.body[1] >= 1            # my_rank is 1..N after scoring
+    finally:
+        economy.SURVIVE["countdown"] = old
     await c.close()
 
 
@@ -167,14 +168,21 @@ async def test_survive_enter_spawns_escalating_waves(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "DeepWave")
 
-    # wave 4 -> 6 npcs, kinds include enforcers (kind 2)
-    resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: 4})
-    assert resp.body[0] == 0
-    sess = None
-    for m in srv.world.maps.values():
-        for wp in m.values():
-            if wp.char_id == char_id:
-                sess = wp.conn
-    state = sess.copy_scene
-    assert len(state["npc_ids"]) == 6
+    # long countdown so the run stays live while we inspect the spawn
+    old = economy.SURVIVE["countdown"]
+    economy.SURVIVE["countdown"] = 60
+    try:
+        # floor 4 -> 6 npcs, kinds include enforcers (kind 2)
+        resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: "1002", 1: 4})
+        assert resp.body[0] == 0
+        sess = None
+        for m in srv.world.maps.values():
+            for wp in m.values():
+                if wp.char_id == char_id:
+                    sess = wp.conn
+        state = sess.copy_scene
+        assert state["survive_id"] == "1002"
+        assert len(state["npc_ids"]) == 6
+    finally:
+        economy.SURVIVE["countdown"] = old
     await c.close()

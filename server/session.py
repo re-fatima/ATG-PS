@@ -32,6 +32,12 @@ class Session:
         self.world_player = None      # set once the character enters the map
         self.world_entered = False    # client proved it is in-world this session
         self.closed = False
+        # active copy-scene fight: {copy_id, waves, wave, reward, npc_ids} set
+        # by h_enter_copy_scene / bar fight / survive / boss / domin and read
+        # by the wave/damage handlers; None when not in a copy
+        self.copy_scene = None
+        self.survive_end_task = None   # asyncio task ending the survive run
+        self.picked_character = None  # character row chosen via character_pick
         # ret_* tags pushed while handling the current inbound message
         self._cycle_pushed = set()
         # respond() on a one-way tag is deferred so a handler that pushes the
@@ -133,6 +139,8 @@ class Session:
         if self.closed:
             return
         self.closed = True
+        if self.survive_end_task is not None:
+            self.survive_end_task.cancel()
         try:
             if self.world_player is not None:
                 await self.server.on_disconnect(self)
