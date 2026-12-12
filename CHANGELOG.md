@@ -6,6 +6,32 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — AOI in-world broadcast wire fixes (505/506/507/513)
+
+- **Every in-world visibility push was double-encoded and silently dropped by
+  the v235 client.** `aoi_add` (505), `aoi_update_move` (507) and
+  `aoi_stop_move` (513) take a single object at field 0
+  (`read_obj<character_aoi>` / `read_obj<character_aoi_move>`); the server
+  called the encoders — which already return the FULL `{0: object}` body —
+  and then wrapped the bytes AGAIN as `{0: <bytes>}`. The client's decoder
+  met a nested envelope whose tag-0 value was a blob and threw
+  "read invalid integer size", aborting the frame. Result: a second client
+  on the same map never spawned (505 dropped), never moved (507 dropped),
+  and was never removed (506 dropped). `aoi_remove` had the same shape bug in
+  `World.leave`: it wrapped a `{0: char_id}` OBJECT, so the client read the
+  2-byte object length as `characterId` and removed the wrong id.
+- Fix: `server/world.py` gains `broadcast_raw(map_id, tag, body_bytes,
+  exclude)` mirroring `Session.push_raw`; all 11 `AOI_ADD` sites in
+  `handlers.py`/`handlers_pvp.py` plus `h_move` and `World.leave` now push
+  the pre-encoded body verbatim (or a bare integer for 506).
+- New `aoi_stop_move` relay: `h_move` broadcasts 507 only while
+  `moving=true`; a frame with `moving=false` broadcasts 513 so observers
+  interrupt the ghost's movement (507's handler only queues waypoints).
+- Tests: `test_world_entry.py` — `test_aoi_add_uses_character_aoi_blob`
+  decodes field 0 directly as character_aoi; + `test_aoi_remove_field0_is_bare_integer`,
+  + `test_aoi_update_move_body_is_single_wrapped`,
+  + `test_move_relays_stop_as_aoi_stop_move`. **270 passed** (247 s).
+
 ## 2026-12-10 (server) — PVPLog & guild-log wire shapes (one-way 211, 546 push)
 
 - **`request_rank_pvp_history` (211) was replying with an echoed-session

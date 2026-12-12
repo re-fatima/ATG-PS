@@ -1161,13 +1161,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             self._sync_skills(s, wp.char_id)
         self._push_video_info(s, wp.char_id)
         for other in self.server.world.others(wp.map_id, wp.char_id):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(wp.map_id):
             s.push(P.NPC_CREATE, {0: npc.blob()})
         self.server.world.join(wp)
         # tell everyone already here about the newcomer
-        self.server.world.broadcast(wp.map_id, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+        self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=wp.char_id)
         self._check_daily_mission_map(s, wp.char_id, wp.map_id)
         log.info("%s entered map %s (line %s)", wp.name, wp.map_id,
@@ -1265,11 +1265,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             title_exp=wp.title_exp,
             potion_index=int(row["potion_index"] or 0))})
         for other in self.server.world.others(map_id, row["id"]):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
             s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast(map_id, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+        self.server.world.broadcast_raw(map_id, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=row["id"])
         self.server.world.join(wp)
         s.world_player = wp
@@ -1288,11 +1288,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         moving = bool(msg.body.get(1, False))
         wp.moving = moving
         wp.walk = moving
-        self.server.world.broadcast(
-            wp.map_id, P.AOI_UPDATE_MOVE,
-            {0: W.encode_aoi_update_move(wp)},
-            exclude=wp.char_id,
-        )
+        # The client only broadcasts while the position actually changes
+        # (SynPlayerPosition sends moving=base.IsMoving); when the mover's
+        # frame reports not-moving the observers must STOP the ghost, so the
+        # server relays aoi_stop_move(513) (aoi_update_move only queues
+        # AddMovePoint — it never stops). Both bodies are a FULL
+        # `{0: character_aoi_move}` push; wrapping them again in `{0: blob}`
+        # makes the client read the blob length as `id` and drop the frame.
+        if moving:
+            self.server.world.broadcast_raw(
+                wp.map_id, P.AOI_UPDATE_MOVE, W.encode_aoi_update_move(wp),
+                exclude=wp.char_id,
+            )
+        else:
+            self.server.world.broadcast_raw(
+                wp.map_id, P.AOI_STOP_MOVE, W.encode_aoi_update_move(wp),
+                exclude=wp.char_id,
+            )
         self._progress_visit_missions(s, wp.char_id, wp.map_id)
 
     def _progress_visit_missions(self, s: Session, char_id: int,
@@ -5062,8 +5074,8 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         self.server.db.set_using_car(row["id"], mount_id)
         wp = s.world_player
         if wp is not None:
-            self.server.world.broadcast(wp.map_id, P.AOI_ADD,
-                                        {0: W.encode_aoi_add(wp)})
+            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
+                                        	W.encode_aoi_add(wp))
         # the equip wait box closes on ret_mount_equip(631) PUSH
         fresh = self.server.db.get_character(row["id"]) or row
         s.push(P.RET_MOUNT_EQUIP, {
@@ -5121,8 +5133,8 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         self.server.db.set_using_car(row["id"], self._int(msg.body.get(0)))
         wp = s.world_player
         if wp is not None:
-            self.server.world.broadcast(wp.map_id, P.AOI_ADD,
-                                        {0: W.encode_aoi_add(wp)})
+            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
+                                        	W.encode_aoi_add(wp))
 
     async def h_use_mount(self, s: Session, msg) -> None:
         db = self.server.db
@@ -5143,8 +5155,8 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         s.respond(msg, {0: 0})
         wp = s.world_player
         if wp is not None:
-            self.server.world.broadcast(wp.map_id, P.AOI_ADD,
-                                        {0: W.encode_aoi_add(wp)})
+            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
+                                        	W.encode_aoi_add(wp))
 
     async def h_unuse_mount(self, s: Session, msg) -> None:
         db = self.server.db

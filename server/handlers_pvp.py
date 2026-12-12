@@ -184,11 +184,11 @@ class PvpHandlersMixin:
         self.server.world.join(wp)
         s.respond(msg, {0: 0})
         for other in self.server.world.others(map_id, char_id):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
             s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast(map_id, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+        self.server.world.broadcast_raw(map_id, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=char_id)
         self._spawn_online_target(s, map_id, char_id)
         self._bump_daily_active(char_id, 16)  # DAILY_ACTIVE_TYPE.SCUFFLE_AREA
@@ -872,11 +872,11 @@ class PvpHandlersMixin:
         self.server.world.join(wp)
         s.respond(msg, {0: 0})
         for other in self.server.world.others(map_id, wp.char_id):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
             s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast(map_id, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+        self.server.world.broadcast_raw(map_id, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=wp.char_id)
         self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s moved map %s -> %s", row["name"], old_map, map_id)
@@ -908,11 +908,11 @@ class PvpHandlersMixin:
         self.server.world.join(wp)
         s.respond(msg, {0: 0})
         for other in self.server.world.others(map_id, wp.char_id):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
             s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast(map_id, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+        self.server.world.broadcast_raw(map_id, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=wp.char_id)
         self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s entered empty scene %s (from %s)", row["name"],
@@ -932,9 +932,9 @@ class PvpHandlersMixin:
         self.server.world.join(wp)
         s.respond(msg, {0: 0})
         for other in self.server.world.others(wp.map_id, wp.char_id):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
-        self.server.world.broadcast(wp.map_id, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
+        self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=wp.char_id)
         log.info("%s changed line %s -> %s", row["name"], old_line, new_line)
 
@@ -966,11 +966,11 @@ class PvpHandlersMixin:
         self.server.world.join(wp)
         s.respond(msg, {0: 0})
         for other in self.server.world.others(economy.MAIN_CITY_MAP, wp.char_id):
-            s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
+            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(economy.MAIN_CITY_MAP):
             s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast(economy.MAIN_CITY_MAP, P.AOI_ADD,
-                                    {0: W.encode_aoi_add(wp)},
+        self.server.world.broadcast_raw(economy.MAIN_CITY_MAP, P.AOI_ADD,
+                                    	W.encode_aoi_add(wp),
                                     exclude=wp.char_id)
         log.info("%s teleported %s -> %s", row["name"], old_map,
                  economy.MAIN_CITY_MAP)

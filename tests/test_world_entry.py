@@ -19,6 +19,7 @@ loading-hang bug (character.movement encoded at tag 5 instead of 7).
 
 import asyncio
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -30,7 +31,7 @@ from server import protocol as P
 from server import sproto
 from server.world import WorldPlayer, encode_character_blob, \
     encode_character_aoi_blob, encode_character_overview, \
-    encode_main_player_create
+    encode_main_player_create, encode_aoi_update_move
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
 from tests.test_economy import (decode_object_array, fresh_account,
@@ -530,7 +531,18 @@ async def test_gate_handoff_keeps_world_entered_connection(server):
 
 @pytest.mark.asyncio
 async def test_aoi_add_uses_character_aoi_blob(server):
-    """aoi_add bodies carry SprotoType.character_aoi (movement at tag 5)."""
+    """aoi_add bodies carry SprotoType.character_aoi at tag 0 DIRECTLY.
+
+    The client's aoi_add.request decodes field 0 with
+    `read_obj<character_aoi>` — the push body IS `{0: character_aoi}`, so the
+    value of field 0 on the wire is the character_aoi object itself. The old
+    server wrapped the encoder's full body again (`{0: encode_aoi_add(wp)}`);
+    that made field 0 a NESTED envelope whose tag-0 value is a blob, and the
+    client prematurely ended the character_aoi decode trying to read that
+    blob's length as `id` ("read invalid integer size") — so no observer ever
+    saw another player spawn. (The previous test decrypted the very double
+    wrap instead of the client layout, passing for the wrong reason.)
+    """
     srv, gate_port, game_port = server
     a, _ = await _login_and_create(game_port, "AoiA")
     b, b_id = await _login_and_create(game_port, "AoiB",
@@ -541,15 +553,115 @@ async def test_aoi_add_uses_character_aoi_blob(server):
         await c.send_request(P.MAP_READY, {})
         await c.next_push(P.MAIN_PLAYER_CREATE)
 
-    # AoiA must receive AoiB through aoi_add with movement at tag 7
+    # AoiA must receive AoiB through aoi_add with movement at tag 5
     aoi = await a.next_push(P.AOI_ADD, timeout=3.0)
     assert aoi is not None, "aoi_add for the second player"
-    char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]), {0: "o"})[0]
-    char = sproto.decode_typed(sproto.as_bytes(char), CHARACTER_AOI_SPEC)
+    # field 0 decodes as character_aoi WITHOUT any extra unwrap step
+    char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]),
+                               CHARACTER_AOI_SPEC)
     assert char[0] == b_id
     # character_aoi: movement=5, visual=1, general=2, attribute_other=3
     assert 7 not in char, "aoi_add must use character_aoi, not character"
     assert 5 in char and 1 in char and 2 in char
+
+    await a.close()
+    await b.close()
+
+
+# character_aoi_move (aoi_update_move/aoi_stop_move field 0):
+#   {0: id int, 1: movement obj, 2: walk bool}
+AOI_MOVE_SPEC = {0: "i", 1: "o", 2: "b"}
+
+
+class _FakeWorldPlayer:
+    def __init__(self, moving=True):
+        self.char_id = 7
+        self.walk = moving
+
+    def movement_blob(self):
+        return P.encode_movement(
+            {"x": 100, "y": 5, "z": 200, "o": 90})
+
+
+def test_aoi_remove_field0_is_bare_integer():
+    """World.leave's aoi_remove push carries {characterId(0)} as a plain INT.
+
+    The client reads field 0 with read_integer and Removes the object by id;
+    encoding `{0: <object>}` instead made the client read the 2-byte object
+    length as characterId and delete the wrong object.
+    """
+    frame = P.encode_frame(P.AOI_REMOVE, None, {0: 9001})
+    payload = sproto.FrameDecoder().feed(frame)[0]
+    msg = P.parse_frame(payload, response=True)
+    # wire is a single field-0 integer (tag0 varint + value), not an object:
+    assert msg.body[0] == 9001
+    assert sproto.encode_object(msg.body) == sproto.encode_object({0: 9001})
+
+
+def test_aoi_update_move_body_is_single_wrapped():
+    """h_move's aoi_update_move(510) push must be `{0: character_aoi_move}`.
+
+    encode_aoi_update_move already returns the FULL push body; the old
+    handler wrapped it again as `{0: <full body>}`, so the client's
+    read_obj<character_aoi_move> hit a NESTED envelope and threw
+    "read invalid integer size (30)" — other players never moved.
+    """
+    frame = P.encode_frame_raw(P.AOI_UPDATE_MOVE, encode_aoi_update_move(
+        _FakeWorldPlayer(moving=True)))
+    payload = sproto.FrameDecoder().feed(frame)[0]
+    msg = P.parse_frame(payload)
+    assert msg.type == P.AOI_UPDATE_MOVE
+    m = sproto.decode_typed(sproto.as_bytes(msg.body[0]), AOI_MOVE_SPEC)
+    assert m[0] == 7              # id is the plain int, not a blob length
+    mov = sproto.decode_typed(sproto.as_bytes(m[1]), MOVEMENT_SPEC)
+    assert 0 in mov               # position object present
+    assert m[2] is True
+    # and it must NOT decode as the old double-wrapped envelope
+    # (reading the integer `id` as an object length raises SprotoError, or
+    # runs past the buffer into struct.error)
+    with pytest.raises((sproto.SprotoError, struct.error)):
+        sproto.decode_typed(sproto.as_bytes(msg.body[0]), {0: "o"})
+
+
+@pytest.mark.asyncio
+async def test_move_relays_stop_as_aoi_stop_move(server):
+    """A move frame with moving=false is relayed as aoi_stop_move(513).
+
+    The receiving client's aoi_update_move handler only AddMovePoint-s (it
+    never stops), so a mover that reports not-moving must produce the 513
+    aoi_stop_move push the client uses to InterruptMove — otherwise a ghost
+    keeps drifting toward the last relayed point forever.
+    """
+    srv, gate_port, game_port = server
+    a, _ = await _login_and_create(game_port, "MoveA")
+    b, _ = await _login_and_create(game_port, "MoveB",
+                                   account=fresh_account(srv))
+    for c in (a, b):
+        await c.next_push(P.ENTER_MAP)
+        await c.send_request(P.MAP_READY, {})
+        await c.next_push(P.MAIN_PLAYER_CREATE)
+
+    aoi = await b.next_push(P.AOI_ADD, timeout=3.0)
+    assert aoi is not None, "A knows B before B moves"
+
+    pos = {"x": 100, "y": 5, "z": 200, "o": 90}
+    await a.send_request(P.MOVE, {
+        0: P.encode_position(**pos),
+        1: True, 2: 1, 3: 3500})
+    move = await b.next_push(P.AOI_UPDATE_MOVE, timeout=3.0)
+    assert move is not None
+    m = sproto.decode_typed(sproto.as_bytes(move.body[0]), AOI_MOVE_SPEC)
+    assert 0 in m and m[1] is not None       # id + movement object present
+
+    # now A stops: the next movement-related push to B carries 513
+    await a.send_request(P.MOVE, {
+        0: P.encode_position(**pos),
+        1: False, 2: 1, 3: 0})
+    stop = await b.next_push(P.AOI_STOP_MOVE, timeout=3.0)
+    assert stop is not None, "stopping mover relays aoi_stop_move(513)"
+    sm = sproto.decode_typed(sproto.as_bytes(stop.body[0]), AOI_MOVE_SPEC)
+    assert 0 in sm and 1 in sm
+    assert sm[2] is False
 
     await a.close()
     await b.close()

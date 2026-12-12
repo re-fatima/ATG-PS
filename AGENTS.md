@@ -3,6 +3,28 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, AOI in-world broadcast wire fixes)
+
+- **AOI_ADD (505), AOI_UPDATE_MOVE (507), AOI_STOP_MOVE (513), AOI_REMOVE
+  (506) were all double-wrapped.** `W.encode_aoi_add`/`encode_aoi_update_move`
+  return the FULL push body (`{0: object}`), but every call site re-wrapped
+  them as `{0: <full body>}`; `World.leave` wrapped `_encode_aoi_remove`
+  (which returns `{0: char_id}`) the same way. The real client reads
+  `aoi_add.request.character` via `read_obj<character_aoi>`, so field 0 had
+  to BE the character_aoi object; the nested envelope made it read the blob's
+  length as `id` and drop the frame — **no observer ever saw another player
+  spawn, move, or disappear.** Fixed with `world.broadcast_raw` + `push_raw`
+  (all 11 AOI_ADD sites, h_move 507/513 relay, leave→506).
+- **stop-move relay:** a `move` frame with `moving=false` now broadcasts
+  `aoi_stop_move(513)` instead of 507 — `aoi_update_move_handler` only
+  AddMovePoint-s a ghost (it never stops), so a standing mover would keep
+  drifting otherwise (513's handler InterruptMove-s the object).
+- Tests: `test_aoi_add_uses_character_aoi_blob` rewritten to decode field 0
+  as character_aoi DIRECTLY (the old test decoded the broken double wrap and
+  passed "for the wrong reason"); new `test_aoi_update_move_body_is_single_wrapped`,
+  `test_move_relays_stop_as_aoi_stop_move`, `test_aoi_remove_field0_is_bare_integer`.
+  Full suite 270 passed.
+
 ## Latest changes (2026-12-10, copy-scene entry wire fix)
 
 - **`enter_copy_scene` (107) is a PURE ONE-WAY request on the v235 client** —

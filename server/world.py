@@ -110,9 +110,11 @@ class World:
             del m[player.char_id]
             if not m:
                 del self.maps[player.map_id]
-        # notify everyone else
+        # notify everyone else. aoi_remove.request is {characterId(0)} — a
+        # bare INTEGER. The old {0: <object>} wrap made the client read the
+        # 2-byte object length as characterId and remove the wrong id.
         self.broadcast(player.map_id, P.AOI_REMOVE,
-                       {0: _encode_aoi_remove(player.char_id)},
+                       {0: player.char_id},
                        exclude=player.char_id)
 
     def others(self, map_id: str, exclude_char_id: int):
@@ -138,6 +140,21 @@ class World:
     def broadcast(self, map_id: str, tag: int, body: dict,
                   exclude: int = None, session: int = None) -> None:
         frame = P.encode_frame(tag, session, body)
+        for p in self.maps.get(map_id, {}).values():
+            if exclude is not None and p.char_id == exclude:
+                continue
+            p.conn.send_raw(frame)
+
+    def broadcast_raw(self, map_id: str, tag: int, body: bytes,
+                      exclude: int = None) -> None:
+        """Broadcast a push whose body is already sproto-encoded.
+
+        Mirrors `Session.push_raw` for the encode_*_body helpers (aoi_add /
+        aoi_update_move / aoi_stop_move) that return a FULL body blob — wrapping
+        those in `{0: blob}` double-encodes the object and the real client
+        drops the frame ("read invalid integer size").
+        """
+        frame = P.encode_frame_raw(tag, body)
         for p in self.maps.get(map_id, {}).values():
             if exclude is not None and p.char_id == exclude:
                 continue
@@ -193,13 +210,6 @@ class World:
     def respawn_npc(self, npc: WorldNpc) -> None:
         npc.dead = False
         npc.hp = npc.max_hp
-
-
-# --- wire blob helpers shared by handlers -----------------------------------
-
-def _encode_aoi_remove(char_id: int) -> bytes:
-    # SprotoType.aoi_remove.request {characterId(0)}
-    return P._enc.encode_object({0: char_id})
 
 
 # --- wire schemas, straight from the decompiled Assembly-CSharp.dll ----------
