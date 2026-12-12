@@ -703,12 +703,20 @@ def first_buy_data() -> dict | None:
     return {"id": str(r.get("ID")), "prof": prof_items, "items": common}
 
 # --- slot machine ------------------------------------------------------------
-# three reels of 0..5; three of a kind pays 10x, a pair pays 2x
+# Slot machine (real v235 tables): a spin COSTS DIAMONDS (SlotAutoData ID 1 =
+# 100 diamonds; auto tiers 2/3/4 buy 5/10/20 rolls). Every spin lands on a
+# SlotData row whose ShowRewardID resolves to real ShowRewardData items that
+# are granted immediately and replayed in ret_spin_slot.slot_items. Row odds
+# are a server assumption (no odds column ships in Data.bundle); the pity sum
+# reward pays every `sum_every_spins` spins (client hard-codes SumMaxLimit=10).
 SLOT = {
-    "spin_cost": 100,
-    "reels": 6,
-    "triple_multiplier": 10,
-    "pair_multiplier": 2,
+    "spin_cost": 100,          # SlotAutoData[1].PriceCost (diamonds)
+    "price_type": 2,           # GameDefine.MONEY_TYPE.DIAMOND
+    "sum_every_spins": 10,     # client SlotUIRootLogic.SumMaxLimit
+    "sum_bonus_items": [(4003, 3), (1003, 50)],   # augment stone (保底) + diamonds
+    "row_weights": {1: 1, 2: 2, 3: 3},           # jackpot rows, rare
+    "rank4_weight": 6,         # per row, SlotData IDs 4..10 (medium)
+    "rank5_weight": 14,        # per row, SlotData IDs 11..30 (small)
 }
 
 # --- wild boss (open-world raid boss) ----------------------------------------

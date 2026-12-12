@@ -571,10 +571,15 @@ async def test_tower_climb_and_rewards(server):
 
 @pytest.mark.asyncio
 async def test_slot_machine_spin_and_pool(server):
+    """Faithful slot flow (v235 client semantics): spins cost DIAMONDS per the
+    SlotAutoData table, one tier-1 spin = one SlotData outcome whose real
+    ShowRewardData items are granted and replayed in ret_spin_slot.slot_items.
+    Retag 633/634/635 are pushes (the client's NetReceiver only decodes the
+    ret_* tags), so every request is answered by a push, never a session echo.
+    """
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Gambler")
-    srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 10000)
-    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+    srv.db.add_currency(char_id, economy.CURRENCY_DIAMOND, 10000)
 
     SLOT_ITEM = {0: "s", 1: "s", 2: "oa"}
     # ret_slot_info(633) {slot_info(0), slot_datas(1), slot_items(2)}
@@ -584,32 +589,45 @@ async def test_slot_machine_spin_and_pool(server):
     assert len(datas) == 31, "real SlotData rows surfaced"
     entries = [sproto.decode_typed(d, {0: "s", 7: "i"}) for d in datas]
     assert all(e[0] for e in entries)
-    # rows 1..30 price their spin (10/99 gold); row 9999 is free (jackpot)
-    assert len([e for e in entries if e[7] > 0]) == 30
+    # slot_info: tag1 = free spins, tag2 = sum counter (decode order in the
+    # decompiled slot_info class is case 1 then case 2)
+    info = sproto.decode_typed(resp.body[0], {1: "i", 2: "i"})
+    assert info[1] == 0 and info[2] == 0
 
     spins = 5
+    cost = economy.SLOT["spin_cost"]
+    dia_before = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+    won_diamond = 0
     for _ in range(spins):
-        resp = await c.rpc(P.SPIN_SLOT, {})
+        resp = await c.rpc(P.SPIN_SLOT, {0: "1"})
         # ret_spin_slot(634) {slot_info(0), slot_items(1) map keyed by uuid}
         reels = [sproto.decode_typed(r, SLOT_ITEM)
                  for r in decode_object_array(resp.body[1])]
-        assert len(reels) == 3
+        assert len(reels) == 1, "tier-1 spin = one SlotData outcome"
         for r in reels:
-            assert int(r[1]) > 0     # every reel maps to a SlotData row
-    # each spin cost the entry fee (minus any payout)
-    spent = spins * economy.SLOT["spin_cost"]
-    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) <= \
-        gold_before - spent + spent * economy.SLOT["triple_multiplier"]
+            assert int(r[1]) > 0     # maps to a renderable SlotData row
+            for itemb in decode_object_array(r[2] or b""):
+                i = sproto.decode_typed(itemb, {0: "s", 1: "i", 3: "i"})
+                assert i[0], "every reel's granted items carry an itemId"
+                if i[0] == "1003":   # diamond currency wins are granted
+                    won_diamond += i[1]
+    # the server charged the diamond fee and granted exactly the announced
+    # diamond wins (net balance reflects both, plus the non-diamond grants)
+    dia_after = srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND)
+    assert dia_after == dia_before - spins * cost + won_diamond
+    # the sum counter accrued and survives a re-open
+    resp = await c.rpc(P.REQUEST_SLOT_INFO, {})
+    assert sproto.decode_typed(resp.body[0], {2: "i"})[2] == spins
 
-    # pool accrues from losses; force some losses then claim
-    pool = srv.db.get_progress(char_id, "slot_pool")
-    if pool == 0:
-        srv.db.set_progress(char_id, "slot_pool", 50)
-        pool = 50
-    # ret_slot_sum_reward(635) {items(0), sumNum(1)}
+    # accumulate to the client's SumMaxLimit (10) then claim the pity bonus
+    srv.db.set_progress(char_id, "slot_sum", 10)
+    # ret_slot_sum_reward(635) {items(0 list<item>), sumNum(1)}
     resp = await c.rpc(P.REQUEST_SLOT_SUM_REWARD, {})
-    assert resp.body[1] == pool
-    assert srv.db.get_progress(char_id, "slot_pool") == 0
+    items = [sproto.decode_typed(b, {0: "s", 1: "i"})
+             for b in decode_object_array(resp.body[0])]
+    assert len(items) == len(economy.SLOT["sum_bonus_items"])
+    assert resp.body[1] == 0, "sum counter resets after the claim"
+    assert srv.db.get_progress(char_id, "slot_sum") == 0
     await c.close()
 
 

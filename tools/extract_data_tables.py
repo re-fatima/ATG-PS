@@ -68,6 +68,9 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                "FirstBuyData", "DownloadRewardData",
                "MultiTowerData", "TowerData", "SlotData", "WildBossData",
                "PurchaseData", "EscortData",
+               # slot machine: spin tier prices (SlotAutoData 1..4) + the reel
+               # symbol catalog (SlotIconData) the client renders.
+               "SlotAutoData", "SlotIconData",
                "Localization")
 
 

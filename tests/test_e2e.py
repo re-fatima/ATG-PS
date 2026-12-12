@@ -128,6 +128,7 @@ class Client:
     async def drain(self, quiet: float = 0.3, timeout: float = 2.0):
         """Read and discard frames until the socket is quiet for `quiet` s."""
         import time
+        self.pushes.clear()               # also drop any stashed pushes
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:

@@ -6,6 +6,33 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — slot machine faithful to v235 + storage-pack push fix
+
+- **Slot machine now matches the real client semantics.** Spins cost
+  DIAMONDS (SlotAutoData ID 1 = 100 diamonds, `MONEY_TYPE.DIAMOND`); every
+  spin rolls a SlotData outcome whose ShowRewardID resolves to the real
+  ShowRewardData items, grants them immediately, and replays them in the
+  ret_spin_slot(634) `slot_items` map (uuid -> {uuid, ID, items}). Free spins
+  bank in `slot_free_spins` and cover tier-1 rolls first. The pity sum reward
+  grants `slot_sum_bonus_items` every `SumMaxLimit` (10) spins via
+  ret_slot_sum_reward(635), and `SlotData` rows 1-3 are jackpot-weight rows.
+  `tools/extract_data_tables.py` now extracts `SlotData` + `WildBossData`
+  into `game_tables.json`.
+- **Retag wire model enforced for slot/other one-way tags.** The v235 client's
+  NetReceiver registers ONLY 633/634/635 ret handlers; `request_slot_info`,
+  `spin_slot`, `request_slot_sum_reward` and `request_slot_reward` have NO
+  response class, so the handlers answer with pushes only and never echo a
+  session (a bare request-tag frame would be dropped/error). Verified by the
+  Mono sim-slot scenario (37 steps, `PASSED=53 FAILURES=0`) and the rewritten
+  `test_slot_machine_spin_and_pool`.
+- **`request_update_storagepack(139)` now pushes `ret_request_update_storagepack
+  (550)`** (gameitems map keyed by indexId) instead of an undecodable echo on
+  139 — the client only decodes the 550 push (no response class at 139), so
+  the storage panel previously stayed empty. Dead `s.respond` echoes removed
+  from `h_req_level_reward`, `h_request_retrieve_info`, `h_request_sign_week/
+  30_day_info` (all push-answered tags). New test
+  `test_request_storagepack_pushes_ret`.
+
 ## 2026-12-10 (2nd, device) — second boot-stuck failure mode: live-server DB clobbering
 
 - **A second "stuck at boot/login" failure mode found and fixed.** The

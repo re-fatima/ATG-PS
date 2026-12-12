@@ -379,6 +379,30 @@ async def test_storagepack_put_and_take(server):
 
 
 @pytest.mark.asyncio
+async def test_request_storagepack_pushes_ret(server):
+    """request_update_storagepack(139) must be answered by the
+    ret_request_update_storagepack(550) PUSH (the client's Protocol.cs has no
+    response class for 139 — only a request — and NetReceiver routes the
+    storage-panel contents through the 550 handler). A session echo on 139
+    would be dropped and the storage panel would stay empty."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "StorageLoad")
+    srv.db.add_item(char_id, 2, 8)
+    srv.db.add_storage(char_id, 2, 4)
+
+    resp = await c.rpc(P.REQUEST_UPDATE_STORAGEPACK, {})
+    assert resp is not None
+    assert resp.type == P.RET_REQUEST_UPDATE_STORAGEPACK
+    blobs = decode_object_array(resp.body[0])
+    entries = [sproto.decode_typed(b, {0: "i", 1: "s", 5: "i"})
+               for b in blobs]
+    assert {e[1] for e in entries} == {"2"}
+    stored = [e for e in entries if e[1] == "2"][0]
+    assert stored[5] == 4, "storage stack rides gameitem.stack"
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_open_item_package(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Opener")

@@ -630,6 +630,72 @@ def show_reward_items(show_id) -> list:
     return _SHOW_REWARD.get(str(show_id), [])
 
 
+# --- slot machine -----------------------------------------------------------
+# SlotData rows -> {ID, RewardMap, Rank, ShowRewardID, PriceType, PriceCost}.
+# RewardMap is the 3-reel stop pattern the client renders (SetWinResult): rows
+# 1-10 are triples ("000".."999"), 11-20 are pairs ("00b" where 'b' is the
+# blanked reel the client randomizes), 21-30 are single-mid matches ("a0c"),
+# 9999 is a guard row with NO RewardMap (the client would Substring-crash on
+# it) so the server must never return it as an outcome.
+_SLOT_ROWS = None
+
+
+def slot_rows() -> list:
+    global _SLOT_ROWS
+    if _SLOT_ROWS is None:
+        _SLOT_ROWS = [r for r in game_tables().get("SlotData", [])
+                      if r.get("ID")]
+    return _SLOT_ROWS
+
+
+def slot_outcome_rows() -> list:
+    """The rows a spin can actually land on (all renderable RewardMaps)."""
+    return [r for r in slot_rows() if (r.get("RewardMap") or "").strip()]
+
+
+# SlotAutoData: spin tiers. ID 1 is the normal single spin at a diamond cost;
+# IDs 2-4 are the auto tiers that buy RollNum spins at once (still charged a
+# lump PriceCost). PriceType follows GameDefine.MONEY_TYPE (2 = DIAMOND).
+_SLOT_AUTO = None
+
+
+def slot_auto_rows() -> list:
+    global _SLOT_AUTO
+    if _SLOT_AUTO is None:
+        _SLOT_AUTO = [r for r in game_tables().get("SlotAutoData", [])
+                      if r.get("ID")]
+    return _SLOT_AUTO
+
+
+def slot_auto_row(spin_id) -> dict:
+    for r in slot_auto_rows():
+        if r.get("ID") == str(spin_id):
+            return r
+    return {}
+
+
+# ShowRewardData for a slot ShowRewardID -> [(item_id, count, quality)].
+_SLOT_REWARD_QUAL = None
+
+
+def slot_reward_items(show_id) -> list:
+    global _SLOT_REWARD_QUAL
+    if _SLOT_REWARD_QUAL is None:
+        _SLOT_REWARD_QUAL = {}
+        for r in game_tables().get("ShowRewardData", []):
+            if not r.get("ID"):
+                continue
+            items = []
+            for k in range(1, 9):
+                iid = (r.get("Item%d" % k) or "").strip()
+                cnt = (r.get("ItemCount%d" % k) or "").strip()
+                q = (r.get("Quality%d" % k) or "").strip()
+                if iid.isdigit() and cnt.isdigit():
+                    items.append((int(iid), int(cnt), int(q) if q.isdigit() else 0))
+            _SLOT_REWARD_QUAL[r["ID"]] = items
+    return _SLOT_REWARD_QUAL.get(str(show_id), [])
+
+
 # LevelPackageData: the v1.19 bundle marks this table "废弃了的数据表"
 # (obsolete), but the client still reads request_level_pack(256) /
 # require_level_reward(262) state off it.

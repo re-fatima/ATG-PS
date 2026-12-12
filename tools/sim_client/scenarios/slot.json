@@ -1,6 +1,6 @@
 {
  "name": "slot",
- "timeout": 12.0,
+ "timeout": 15.0,
  "steps": [
   {
    "rpc": "visitor",
@@ -100,8 +100,8 @@
   },
   {
    "rpc": "request_slot_info",
-   "mode": "fb",
-   "request": {}
+   "request": {},
+   "mode": "fb"
   },
   {
    "wait_pushes": 5.0,
@@ -118,11 +118,154 @@
    ]
   },
   {
-   "rpc": "spin_slot",
-   "mode": "fb",
+   "rpc": "watch_video_info",
    "request": {
-    "ID": "6"
-   }
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "rpc": "watch_video_info",
+   "request": {
+    "state": 0
+   },
+   "mode": "fb"
+  },
+  {
+   "pump": 1.0
+  },
+  {
+   "rpc": "spin_slot",
+   "request": {
+    "ID": "1"
+   },
+   "mode": "fb"
   },
   {
    "wait_pushes": 5.0,
@@ -137,9 +280,19 @@
    ]
   },
   {
+   "rpc": "request_slot_reward",
+   "request": {
+    "uuid": "sim-claim"
+   },
+   "mode": "fb"
+  },
+  {
+   "pump": 1.0
+  },
+  {
    "rpc": "request_slot_sum_reward",
-   "mode": "fb",
-   "request": {}
+   "request": {},
+   "mode": "fb"
   },
   {
    "wait_pushes": 5.0,
@@ -153,8 +306,7 @@
    ]
   },
   {
-   "rpc": "character_list",
-   "expect": {}
+   "rpc": "character_list"
   }
  ]
 }

@@ -21,6 +21,8 @@ documented in research/server/README.md.
 """
 
 import logging
+import random
+import uuid
 
 from . import economy
 from . import game_data as GD
@@ -1276,89 +1278,153 @@ class PvpHandlersMixin:
     # ------------------------------------------------------------------
     # slot machine
     # ------------------------------------------------------------------
+    # The v235 client flow (SlotUIRootLogic + SlotData / SlotAutoData):
+    #   request_slot_info(242)   -> ret_slot_info(633) {slot_info,
+    #                               slot_datas, slot_items pending queue}
+    #   spin_slot{ID}(243)       -> ret_spin_slot(634) {slot_info,
+    #                               slot_items map<uuid, slot_item{uuid, ID,
+    #                               List<item> items}>}; ID = SlotAutoData
+    #                               tier (1 = single spin, 2/3/4 = auto tiers
+    #                               buying RollNum spins; all paid in DIAMONDS)
+    #   request_slot_sum_reward(244) -> ret_slot_sum_reward(635) {items,
+    #                               sumNum} (client opens box 244; closed only
+    #                               by this push, so it must always be sent)
+    #   request_slot_reward{uuid}(249): fire-and-forget AFTER the client has
+    #                               SHOWN the reel; no reply may ever be sent
+    #                               (the tag has no ret/response class).
+    # NetReceiver registers ret tags 633/634/635 ONLY; replying on 242/243/
+    # 244/249 would hit the client with no decoder and error out, so these
+    # handlers never call s.respond.
     async def h_request_slot_info(self, s: Session, msg) -> None:
         """request_slot_info (242) -> ret_slot_info (633): machine state."""
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        spins = self.server.db.get_progress(char_id, "slot_spins")
-        pool = self.server.db.get_progress(char_id, "slot_pool")
-        data_blobs = [P.encode_slot_data(r) for r in
-                      (economy.GD.game_tables().get("SlotData") or [])]
+        db = self.server.db
+        free = db.get_progress(char_id, "slot_free_spins") or 0
+        summ = db.get_progress(char_id, "slot_sum") or 0
+        data_blobs = [P.encode_slot_data(r) for r in GD.slot_rows()]
+        # slot_items: no persistent unshown queue on the server; per-spin
+        # outcomes are granted at spin time and replayed immediately.
         s.push(P.RET_SLOT_INFO, {
-            0: P.encode_slot_info(spins, pool),
+            0: P.encode_slot_info(free, summ),
             1: sproto.encode_object_array(data_blobs),
-            2: b"",   # slot_items: no persistent win queue on the server
+            2: b"",
         })
 
+    def _roll_slot_row(self) -> dict:
+        """Pick a SlotData outcome. Row odds are a server assumption (the
+        bundle ships no odds column): jackpot rows 1-3 are rare, rows 4-10
+        medium, rows 11-30 common small wins. Row 9999 (no RewardMap) is
+        never returned — the client Substring-crashes on an empty pattern.
+        """
+        rows = GD.slot_outcome_rows()
+        weights = economy.SLOT["row_weights"]
+        rank4 = economy.SLOT["rank4_weight"]
+        rank5 = economy.SLOT["rank5_weight"]
+        pool = []
+        for r in rows:
+            rid = int(r["ID"])
+            if rid in weights:
+                pool.append(weights[rid])
+            elif 4 <= rid <= 10:
+                pool.append(rank4)
+            else:
+                pool.append(rank5)
+        return random.choices(rows, weights=pool, k=1)[0]
+
+    def _grant_slot_reward(self, char_id: int, show_id) -> list:
+        """Grant a SlotData's ShowRewardData items; return the `item` blobs."""
+        db = self.server.db
+        blobs = []
+        for item_id, count, quality in GD.slot_reward_items(show_id):
+            currency = GD.currency_item_currency(item_id)
+            if currency is not None:
+                db.add_currency(char_id, currency, count)
+            else:
+                db.add_item(char_id, item_id, count)
+            blobs.append(P.encode_win_item(item_id, count, quality))
+        return blobs
+
     async def h_spin_slot(self, s: Session, msg) -> None:
-        """spin_slot — deduct the cost, roll 3 reels, push ret_spin_slot."""
-        import random as _random
+        """spin_slot — charge the diamond fee (SlotAutoData tier), roll
+        RollNum outcomes, grant their items, push ret_spin_slot(634)."""
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        cost = economy.SLOT["spin_cost"]
-        if db.get_currency(char_id, economy.CURRENCY_GOLD) < cost:
-            s.respond(msg, {0: 2})
+        tier = int(sproto.as_str(msg.body.get(0)) or "1")
+        tier = tier if tier in (1, 2, 3, 4) else 1
+        auto = GD.slot_auto_row(tier)
+        cost = int(auto.get("PriceCost") or economy.SLOT["spin_cost"])
+        rolls = max(1, int(auto.get("RollNum") or 1))
+        # a stored free spin covers one tier-1 roll
+        free = db.get_progress(char_id, "slot_free_spins") or 0
+        if tier == 1 and free >= rolls:
+            free -= rolls
+            db.set_progress(char_id, "slot_free_spins", free)
+            cost = 0
+        if cost and db.get_currency(
+                char_id, economy.CURRENCY_DIAMOND) < cost:
+            # insufficient diamonds — the client pre-checks (BeforeCheckBuy)
+            # so this is a straggler; no reply (243 has no ret class).
             return
-        db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
-        rows = economy.GD.game_tables().get("SlotData") or []
-        n = max(len(rows), economy.SLOT["reels"])
-        reels = [_random.randrange(n) for _ in range(3)]
-        payout = 0
-        if reels[0] == reels[1] == reels[2]:
-            payout = cost * economy.SLOT["triple_multiplier"]
-        elif reels[0] == reels[1] or reels[1] == reels[2] \
-                or reels[0] == reels[2]:
-            payout = cost * economy.SLOT["pair_multiplier"]
-        if payout:
-            db.add_currency(char_id, economy.CURRENCY_GOLD, payout)
-        # 10% of losses accrue to the sum-reward pool
-        pool = db.get_progress(char_id, "slot_pool") \
-            + max(0, cost - payout) // 10
-        db.set_progress(char_id, "slot_pool", pool)
-
-        # ret_spin_slot(634) {slot_info, slot_items}; the client animates the
-        # reels from the map (keyed by uuid) and reads reels[0] for the win
+        if cost:
+            db.add_currency(char_id, economy.CURRENCY_DIAMOND, -cost)
         slot_blobs = []
-        for i, reel in enumerate(reels):
-            row_id = str(rows[reel % len(rows)].get("ID")) if rows else str(reel)
-            slot_blobs.append(sproto.encode_object(
-                {0: str(i), 1: row_id, 2: b""}))
-        # slot_items is a map keyed by uuid => consecutive (len+object) stream
+        for _ in range(rolls):
+            outcome = self._roll_slot_row()
+            item_blobs = self._grant_slot_reward(
+                char_id, outcome.get("ShowRewardID"))
+            slot_blobs.append(sproto.encode_object({
+                0: uuid.uuid4().hex[:12],
+                1: str(outcome["ID"]),
+                2: sproto.encode_object_array(item_blobs),
+            }))
+        summ = (db.get_progress(char_id, "slot_sum") or 0) + rolls
+        db.set_progress(char_id, "slot_sum", summ)
         s.push(P.RET_SPIN_SLOT, {
             0: P.encode_slot_info(
-                db.get_progress(char_id, "slot_spins"), pool),
+                db.get_progress(char_id, "slot_free_spins") or 0, summ),
             1: sproto.encode_object_array(slot_blobs),
         })
 
     async def h_request_slot_sum_reward(self, s: Session, msg) -> None:
-        """Claim the accumulated slot pool (ret_slot_sum_reward {pool(0)}).
+        """Claim the accumulated-spin pity bonus (ret_slot_sum_reward(635)).
 
         The real client opens a 10s WaitResponseUIRootLogic box tagged 244 and
-        only closes it when the ret_slot_sum_reward(635) push arrives, so this
-        handler MUST always push 635 (the request has no client response class
-        — a {state} reply would be undecodable and the claim UI would hang).
+        only closes it when the 635 push arrives, so this handler MUST always
+        push 635 — the request has no client response class, so a {state}
+        reply would be undecodable and the claim UI would hang. The bonus is
+        granted every `sum_every_spins` spins (client SumMaxLimit = 10).
         """
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        pool = db.get_progress(char_id, "slot_pool")
-        if pool > 0:
-            db.add_currency(char_id, economy.CURRENCY_GOLD, pool)
-            db.set_progress(char_id, "slot_pool", 0)
-        # ret_slot_sum_reward(635) {items list<item>, sumNum}; the payout is
-        # credited server-side, the push carries the previewed sum
+        summ = db.get_progress(char_id, "slot_sum") or 0
+        if summ >= economy.SLOT["sum_every_spins"]:
+            item_blobs = []
+            for item_id, count in economy.SLOT["sum_bonus_items"]:
+                currency = GD.currency_item_currency(item_id)
+                if currency is not None:
+                    db.add_currency(char_id, currency, count)
+                else:
+                    db.add_item(char_id, item_id, count)
+                item_blobs.append(P.encode_win_item(item_id, count, 3))
+            db.set_progress(char_id, "slot_sum",
+                            summ - economy.SLOT["sum_every_spins"])
+            new_sum = db.get_progress(char_id, "slot_sum") or 0
+        else:
+            item_blobs = []
+            new_sum = summ
+        # tag 0 always present (even empty) so HasItems stays true and the
+        # sum slider re-syncs (curSlotinfo.sumNum = sumresult - queue))
         s.push(P.RET_SLOT_SUM_REWARD,
-               {0: b"", 1: pool})
+               {0: sproto.encode_object_array(item_blobs), 1: new_sum})
 
     async def h_request_slot_reward(self, s: Session, msg) -> None:
         """Ack a per-win slot reward claim.
@@ -1367,8 +1433,8 @@ class PvpHandlersMixin:
         is shown. The client has NO response/ret class for 249 (NetReceiver
         registers only 633/634/635), so this handler must NOT reply — a frame
         would hit the client with no decoder and error out. The win payout is
-        already granted at spin time (h_spin_slot credits gold directly), so
-        there is no per-uuid item queue to drain here: just accept silently.
+        already granted at spin time (h_spin_slot grants the items directly),
+        so there is no per-uuid item queue to drain here: just accept silently.
         """
 
     # ------------------------------------------------------------------

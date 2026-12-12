@@ -424,10 +424,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                    char_id))})
 
     async def h_request_retrieve_info(self, s: Session, msg) -> None:
+        # Answer only with the ret_request_retrieve_info(658) push; 278 has no
+        # client response class so echoing a frame on it would be dropped.
         row = self._require_char(s)
         if row is not None:
             self._push_retrieve_info(s, row["id"])
-        s.respond(msg, {})
 
     async def h_request_retrieve(self, s: Session, msg) -> None:
         db = self.server.db
@@ -515,11 +516,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
 
     async def h_req_level_reward(self, s: Session, msg) -> None:
         # Client fires this empty request when entering a scene / opening the
-        # welfare UI; the actual data rides the ret_level_reward push.
+        # welfare UI; the actual data rides the ret_level_reward push (296 has
+        # no client response class, so nothing may be echoed on 296).
         row = self._require_char(s)
         if row is not None:
             self._push_level_rewards(s, row["id"])
-        s.respond(msg, {})
 
     async def h_request_level_pack(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -2919,13 +2920,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._sync_backpack(s, char_id)
 
     async def h_request_update_storagepack(self, s: Session, msg) -> None:
+        """request_update_storagepack (139) -> ret_request_update_storagepack
+        (550) push. The v235 client's Protocol.cs registers ONLY a request
+        class for 139 (no response), and NetReceiver routes the storage-panel
+        contents through the ret_(550) handler (it rewrites the client's
+        EQUIP_BACKPACK container from the `gameitems` map keyed by indexId),
+        so a {state}-style echo on 139 would be dropped and the storage panel
+        would stay empty. Map key: storage rows are keyed by item_id (the
+        storagepack table has no per-row index), matching put/take.
+        """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         rows = self.server.db.list_storage(row["id"])
-        blobs = [P.encode_item_stack(r["item_id"], r["count"]) for r in rows]
-        s.respond(msg, {0: sproto.encode_object_array(blobs)})
+        blobs = [P.encode_gameitem(r["item_id"], r["item_id"],
+                                   stack=r["count"]) for r in rows]
+        s.push(P.RET_REQUEST_UPDATE_STORAGEPACK,
+               {0: sproto.encode_object_array(blobs)})
 
     async def h_put_item_storagepack(self, s: Session, msg) -> None:
         db = self.server.db
@@ -4352,20 +4363,20 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(tag, body)
 
     async def h_request_sign_week_info(self, s: Session, msg) -> None:
+        # Only the ret_request_sign_week_info(641) push answers 253/254; 253
+        # has no client response class so echoing a frame on it is dropped.
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         self._push_sign_week_state(s, row["id"], info=True)
-        s.respond(msg, {})
 
     async def h_request_sign_30_day_info(self, s: Session, msg) -> None:
+        # Only the ret_request_30_day_info(640) push answers 252/255; 252 has
+        # no client response class so echoing a frame on it is dropped.
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
             return
         self._push_sign_month_state(s, row["id"], info=True)
-        s.respond(msg, {})
 
     def _grant_sign_rewards(self, char_id: int, rewards: list) -> list:
         """Grant [(item_id, count[, quality])] (currency/exp -> balances,
