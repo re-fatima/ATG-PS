@@ -33,11 +33,17 @@ listed per commit.
   ingots), dropping the accepted mission and pushing a fresh
   sync_copyscenes_info list. `abandon_mission` on an active online mission
   flips the pane back to idle.
+- **The scuffle map now spawns the mission target.** `h_enter_scuffle_batttle`
+  registers a WorldNpc kind per real NpcData row (`economy.npc_kind_for_row`)
+  and spawns the accepted mission's Target NPC (41011 Jorro on map 1201,
+  42031 Lord Blake on 1202) so the Class-7 kill count advances in-world;
+  corpses lazily respawn on the next attack for multi-kill missions.
 - Specs: `REFRESH_ONLINE_MISISON=309` (request `{}`, no response class);
   `RET_ACCEPT_MISSION` += `3:"o"`. `MissionRequireData` joined the
-  extraction set. 8 new/integrated scuffle+online tests (roll visibility,
+  extraction set. 9 new/integrated scuffle+online tests (roll visibility,
   accept/abandon parm wiring, ingot-costed refresh, kill-bump + claim payout,
-  per-character isolation); full suite 222 passed.
+  per-character isolation, target spawn in the scuffle); full suite 223
+  passed.
 
 ## 2026-12-10 (server) — slot machine faithful to v235 + storage-pack push fix
 

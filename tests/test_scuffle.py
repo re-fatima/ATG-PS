@@ -277,3 +277,36 @@ async def test_online_mission_state_isolated_per_char(server):
     assert srv.db.get_progress(char2, _online_key(srv, char2, "_state")) == 0
     await c1.close()
     await c2.close()
+
+
+@pytest.mark.asyncio
+async def test_online_mission_target_spawns_in_scuffle(server):
+    """Entering the scuffle spawns the accepted mission's REAL NpcData target
+    (41011 on map 1201, 420xx on floor-1 1202) so the kill count advances."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "OnlineSpawn")
+    from server import economy
+
+    _set_level(srv, char_id, 19)     # inside the 1-20 band (both scuffle maps)
+    d = await _ask_copyscenes(c)
+    online_id = d[4]
+    target = economy.online_mission_target(online_id)
+    tmap = economy.online_mission_map(online_id)
+    mid = int(economy.ONLINE_MISSIONS[online_id]["mission_id"])
+    assert tmap in ("1201", "1202")
+    await c.rpc(P.ACCEPT_MISSION, {0: str(mid), 1: online_id})
+
+    floor = 1 if tmap == "1202" else 0
+    resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: floor})
+    assert resp.body[0] == 0
+    # the copy map has no static spawns, so the only npc_create is the target
+    npc = await c.next_push(P.NPC_CREATE)
+    parsed = sproto.decode_typed(sproto.as_bytes(npc.body[0]),
+                                 {0: "i", 1: "s"})
+    assert parsed[1] == target, "target NpcData row id rides npc_create"
+    kind = int(parsed[1])
+    npc_obj = next(n for n in srv.world.npcs_in(tmap) if n.kind == kind)
+    assert npc_obj is not None and npc_obj.max_hp == \
+        int(economy.npc_kind_for_row(target)["max_hp"])
+    assert srv.world.get_npc(tmap, npc_obj.npc_id) is npc_obj
+    await c.close()

@@ -90,8 +90,13 @@ class World:
     def _spawn_npcs(self) -> None:
         for map_id, spawns in economy.NPC_SPAWNS.items():
             for kind, x, y, z in spawns:
-                npc = WorldNpc(kind, map_id, {"x": x, "y": y, "z": z, "o": 0})
-                self.npcs.setdefault(map_id, {})[npc.npc_id] = npc
+                self.spawn_npc(kind, map_id,
+                               {"x": x, "y": y, "z": z, "o": 0})
+
+    def spawn_npc(self, kind: int, map_id: str, pos: dict) -> WorldNpc:
+        npc = WorldNpc(kind, map_id, pos)
+        self.npcs.setdefault(map_id, {})[npc.npc_id] = npc
+        return npc
 
     # -- players --------------------------------------------------------
     def join(self, player: WorldPlayer) -> None:

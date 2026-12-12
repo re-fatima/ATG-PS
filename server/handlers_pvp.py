@@ -166,9 +166,41 @@ class PvpHandlersMixin:
         self.server.world.broadcast(map_id, P.AOI_ADD,
                                     {0: W.encode_aoi_add(wp)},
                                     exclude=char_id)
+        self._spawn_online_target(s, map_id, char_id)
         self._bump_daily_active(char_id, 16)  # DAILY_ACTIVE_TYPE.SCUFFLE_AREA
         log.info("char %s entered scuffle %s floor %d (map %s, was %s)",
                  row["name"], copy_id, floor, map_id, old_map)
+
+    def _spawn_online_target(self, s: Session, map_id: str,
+                             char_id: int) -> None:
+        """Spawn the accepted online mission's target NPC inside the scuffle.
+
+        The mission asks for a real NpcData row (41011 etc. on map 1201,
+        42031 on 1202); without it the copy scene is empty and the kill count
+        can never advance. The target stays spawned (dead corpses lazily
+        respawn on the next attack) so a 100-kill mission stays grindable.
+        """
+        om = self._online_mission_state(s, char_id)
+        if not om or om["state"] != 1:
+            return
+        target = economy.online_mission_target(om["online_id"])
+        tmap = economy.online_mission_map(om["online_id"])
+        if not target or str(tmap) != str(map_id):
+            return
+        try:
+            kind = economy.npc_kind_for_row(target)
+        except KeyError:
+            return
+        key = int(kind["npcdataid"])
+        for npc in self.server.world.npcs_in(map_id):
+            if npc.kind == key and not npc.dead:
+                return                        # already on the map
+        npc = self.server.world.spawn_npc(
+            key, map_id, {"x": 460, "y": 0, "z": 440, "o": 0})
+        blob = {0: npc.blob()}
+        s.push(P.NPC_CREATE, blob)
+        self.server.world.broadcast(map_id, P.NPC_CREATE, blob,
+                                    exclude=char_id)
 
     async def h_ask_pickup_item(self, s: Session, msg) -> None:
         """ask_pickup_item {serverId(0)} — collect a ground drop.

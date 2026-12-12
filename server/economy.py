@@ -439,6 +439,17 @@ def online_mission_target(online_id: str):
     return None
 
 
+def online_mission_map(online_id: str):
+    """The scene/copy map the mission's target NPC lives on (TargetMapId)."""
+    om = ONLINE_MISSIONS.get(str(online_id))
+    if not om:
+        return ""
+    for r in (GD.game_tables().get("MissionData") or []):
+        if str(r.get("ID")) == str(om["mission_id"]):
+            return str(r.get("TargetMapId") or "")
+    return ""
+
+
 # --- combat / npcs ------------------------------------------------------------
 # skills: real per-class skill groups from SkillData merged over the legacy
 # generic set
@@ -482,6 +493,38 @@ for _boss in ("900101", "900102", "900103", "900104", "900105", "900106",
               "900107"):
     NPC_KINDS[int(_boss)] = {"name": "GuildBoss", "npcdataid": _boss,
                              "level": 30, "max_hp": 50000, "atk": 900}
+
+
+def npc_kind_for_row(npcdataid) -> dict:
+    """Register (and return) a WorldNpc kind for a real NpcData row.
+
+    Online-mission targets (41011 etc.) and other copy NPCs come from the APK
+    NpcData table; the client's ObjInitNpcData dereferences the row by the
+    npcdataid we send, so a target with no row would desync the scene.
+    """
+    npcdataid = str(npcdataid)
+    key = int(npcdataid)
+    kind = NPC_KINDS.get(key)
+    if kind is not None:
+        return kind
+    row = GD.npc_row(npcdataid)
+    if not row:
+        raise KeyError("no NpcData row for %s" % npcdataid)
+    level = int(row.get("Lv") or 1)
+    hp = int(row.get("Hp") or 100)
+    atk = int(row.get("Atk") or 0)
+    kind = {
+        "name": row.get("Name") or npcdataid,
+        "npcdataid": npcdataid,
+        "level": level,
+        "max_hp": hp,
+        "damage": max(1, (atk * level) // 100),
+        "exp": hp // 10 + level * 30,
+        "gold": hp // 12 + level * 20,
+        "loot": {},
+    }
+    NPC_KINDS[key] = kind
+    return kind
 
 # The main open-world map the client loads after character pick.
 # npc spawn tables: map_id -> [(kind, x, y, z)]

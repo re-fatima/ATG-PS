@@ -38,10 +38,19 @@ revival backend + on-device runtime redirect.
   It drops the accepted mission, re-rolls deterministically and pushes a fresh
   `sync_copyscenes_info(555)` list. State-2 (complete) missions can be
   re-accepted (they are Repeat=1) to restart the kill count.
+- **The scuffle map spawns the mission target.** `h_enter_scuffle_batttle` (273)
+  calls `_spawn_online_target`: when the accepted mission's MissionData
+  TargetMapId matches the map being entered (1201 floor 0 / 1202 floor 1), the
+  server spawns the real NpcData row via `economy.npc_kind_for_row(target)`
+  (lazily registers a WorldNpc kind from the APK NpcData table — 41011 Jorro
+  Lv.15 Hp 16432 on 1201, 42031 Lord Blake on 1202). The map otherwise has no
+  static spawns, so the NPC_CREATE push is the target; dead corpses lazily
+  respawn on the next `attack_local_npc`, so a 100-kill RequireNum stays
+  grindable in one scene.
 - Specs: `REFRESH_ONLINE_MISISON=309` added to protocol constants + request
   spec `{}`; `RET_ACCEPT_MISSION` response spec extended with `3:"o"`.
-  `MissionRequireData` extracted into `game_tables.json`. 8 scuffle/online
-  tests added; full suite 222 passed.
+  `MissionRequireData` extracted into `game_tables.json`. 9 scuffle/online
+  tests added; full suite 223 passed.
 
 ## Latest changes (2026-12-10, daily-mission progression + full suite 232)
 
