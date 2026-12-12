@@ -4646,7 +4646,9 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
             return
         mid = om["mission_id"]
         mrow = self.server.db.get_mission(char_id, mid)
-        if mrow is None or mrow["state"] != 1:
+        if mrow is None or mrow["state"] == 1:
+            # state 1 = already complete (a further kill must not restart);
+            # in-progress missions carry state 0.
             return
         target = economy.online_mission_require(om["online_id"])
         prog = min(mrow["progress"] + 1, target)

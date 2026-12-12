@@ -6,6 +6,18 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — online-mission kill progression actually advances
+
+- **Bug fix: in-world kills now advance the accepted online mission.**
+  `_bump_online_mission` returned early while `mrow["state"] != 1`, but
+  in-progress mission rows store state **0** (state 1 = COMPLETE), so the
+  count never moved and the mission could never complete via play. It now
+  skips only `state == 1` (a finished mission). New end-to-end test
+  `test_online_mission_kill_advances_in_world`: accept → enter scuffle →
+  kill the spawned real 41011/42031 target NPC → `set_mission_param(524)`
+  progress push + DB progress bump. `test_online_mission_kill_bump_then_claim`
+  seeds state 0 (the in-progress representation).
+
 ## 2026-12-10 (server) — battle-info damage board (231/220/627)
 
 - **`request_battle_info(231)` / `start_battle(220)` / `ret_battle_info(627)`

@@ -62,6 +62,12 @@ revival backend + on-device runtime redirect.
   state 2. Class-7 missions auto-claim (MissionManager sends `complete_mission
   (113)` on COMPLETE); `h_complete_mission` pays the ShowRewardData
   reward (granted via `_grant_reward_items`) and finishes the row.
+  NOTE (bug fixed 2026-12-10): `_bump_online_mission` used to bail while
+  `mrow["state"] != 1`, but in-progress mission rows carry state **0** (state
+  1 = COMPLETE) — so in-world kills NEVER advanced the count. It now skips
+  only `state == 1`. `test_online_mission_kill_advances_in_world` drives the
+  full loop (accept → enter scuffle → kill the spawned 41xxx/42xxx target →
+  progress push); `test_online_mission_kill_bump_then_claim` seeds state 0.
 - **`refresh_online_misison(309)`** rerolls the mission (fire-and-forget, no
   response class) for `HangupMissionCost` GOLD = **ingots** (item 1001 is
   cash; MONEY_TYPE.GOLD=1 maps to CURRENCY_INGOT per `CURRENCY_BY_PRICE_TYPE`).

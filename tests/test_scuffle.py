@@ -227,9 +227,9 @@ async def test_online_mission_kill_bump_then_claim(server):
     assert target_npc and require > 1
 
     await c.rpc(P.ACCEPT_MISSION, {0: str(mid), 1: online_id})
-    # seed progress to require-1 (state stays ACCEPTED) so a single kill
+    # seed progress to require-1 (state 0 = in progress) so a single kill
     # finishes the mission
-    srv.db.set_mission_progress(char_id, mid, require - 1, 1)
+    srv.db.set_mission_progress(char_id, mid, require - 1, 0)
 
     sess = _session(srv, char_id)
     assert sess is not None
@@ -309,4 +309,42 @@ async def test_online_mission_target_spawns_in_scuffle(server):
     assert npc_obj is not None and npc_obj.max_hp == \
         int(economy.npc_kind_for_row(target)["max_hp"])
     assert srv.world.get_npc(tmap, npc_obj.npc_id) is npc_obj
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_online_mission_kill_advances_in_world(server):
+    """Attacking the spawned target in the scuffle until it dies advances the
+    accepted mission's kill count in-world (attack_local_npc -> the kill path
+    -> _bump_online_mission -> set_mission_param progress push)."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "OnlineInWorld")
+    from server import economy
+
+    _set_level(srv, char_id, 19)
+    d = await _ask_copyscenes(c)
+    online_id = d[4]
+    target = economy.online_mission_target(online_id)
+    tmap = economy.online_mission_map(online_id)
+    mid = int(economy.ONLINE_MISSIONS[online_id]["mission_id"])
+    await c.rpc(P.ACCEPT_MISSION, {0: str(mid), 1: online_id})
+
+    floor = 1 if tmap == "1202" else 0
+    resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: floor})
+    assert resp.body[0] == 0
+    npc = await c.next_push(P.NPC_CREATE)
+    npc_id = sproto.decode_typed(sproto.as_bytes(npc.body[0]),
+                                 {0: "i", 1: "s"})[0]
+
+    # soften the target so a single attack kills it
+    tgt = srv.world.get_npc(tmap, npc_id)
+    tgt.hp = 1
+    resp = await c.rpc(P.ATTACK_LOCAL_NPC, {0: npc_id, 1: "1"})
+    assert resp.body[0] == 0
+    assert tgt.hp == 0 and tgt.dead, "attack killed the target"
+    param = await c.next_push(P.SET_MISSION_PARAM)
+    assert sproto.as_str(param.body[0]) == str(mid)
+    assert param.body[2] == 1, "one in-world kill bumps progress to 1"
+    mrow = srv.db.get_mission(char_id, mid)
+    assert mrow["progress"] == 1 and mrow["state"] == 0
     await c.close()
