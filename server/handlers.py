@@ -1099,6 +1099,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.world.broadcast(wp.map_id, P.AOI_ADD,
                                     {0: W.encode_aoi_add(wp)},
                                     exclude=wp.char_id)
+        self._check_daily_mission_map(s, wp.char_id, wp.map_id)
         log.info("%s entered map %s (line %s)", wp.name, wp.map_id,
                  wp.line_index)
 
@@ -1199,6 +1200,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                     exclude=row["id"])
         self.server.world.join(wp)
         s.world_player = wp
+        self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s entered map %s (line %s)", row["name"], map_id, line_index)
 
     async def h_move(self, s: Session, msg) -> None:
@@ -1235,6 +1237,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             self.server.db.set_mission_progress(
                 char_id, row["mission_id"], progress,
                 1 if progress >= target else 0)
+        self._check_daily_mission_map(s, char_id, map_id)
         self._sync_missions(s, char_id)
 
     def _chat_sender_payload(self, wp, row: dict) -> tuple:
@@ -1547,6 +1550,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         char_id = row["id"]
         mission_id = self._int(msg.body.get(0))
+        # Daily missions (economy.DAILY_MISSION_IDS) live in the day-scoped
+        # progress keys, not the per-character mission table; the client
+        # auto-sends complete_mission when a Class-0 mission flips to
+        # COMPLETE. Only take the daily path when the char has NOT accepted
+        # this id as a regular mission (tests/other tables may reuse the id).
+        if mission_id in economy.DAILY_MISSION_IDS and \
+                self.server.db.get_mission(char_id, mission_id) is None:
+            self._claim_daily_mission(s, char_id, mission_id)
+            return
         mrow = self.server.db.get_mission(char_id, mission_id)
         mdef = economy.MISSIONS.get(mission_id)
         if mrow is None or mdef is None:
@@ -4331,17 +4343,115 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # with an EMPTY body and has NO client response class. MissionManager
         # only learns a daily mission from a send_daily_mission(530) PUSH
         # (AcceptMissionSucess reads request.mission), so echo an ownmission
-        # push per daily mission or the panel stays empty.
+        # push per daily mission or the panel stays empty. State on the wire
+        # follows MISSION_STATE: 1 = ACCEPTED (active), 2 = COMPLETE.
         row = self._require_char(s)
         if row is None:
             return
+        self._push_daily_missions(s, row["id"])
+
+    def _daily_mission_key(self, mid: int) -> str:
+        """Day-scoped progress keys so missions reset on the daily roll."""
+        return "daily_mission_%d_%s" % (mid, economy.day_key())
+
+    def _push_daily_missions(self, s: Session, char_id: int) -> None:
+        """Push every daily mission's current state via send_daily_mission(530)."""
         db = self.server.db
         for mid in economy.DAILY_MISSION_IDS:
-            state = db.get_progress(row["id"], "daily_mission_%d_state" % mid)
-            prog = db.get_progress(row["id"], "daily_mission_%d_progress" % mid)
+            state = int(db.get_progress(char_id,
+                                        self._daily_mission_key(mid)) or 0)
+            if state >= 3:
+                continue              # already claimed today
+            prog = int(db.get_progress(
+                char_id, self._daily_mission_key(mid) + "_prog"))
+            wire_state = 2 if state >= 2 else 1
             s.push(P.SEND_DAILY_MISSION, {
-                0: P.encode_ownmission(str(mid), state, 0,
+                0: P.encode_ownmission(str(mid), wire_state, 0,
                                        [prog, 0, 0, 0])})
+
+    def _check_daily_mission_map(self, s: Session, char_id: int,
+                                 map_id) -> None:
+        """Bump "visit"-type daily missions whose target map is `map_id`."""
+        for mid in economy.DAILY_MISSION_IDS:
+            mdef = economy.MISSIONS.get(mid)
+            if not mdef or mdef.get("type") != "visit":
+                continue
+            if str(map_id) != str(mdef.get("map_id")):
+                continue
+            self._bump_daily_mission(s, char_id, mid)
+
+    def _bump_daily_mission(self, s: Session, char_id: int, mid: int,
+                            amount: int = 1) -> None:
+        """Advance a daily mission's progress; complete + reward when done.
+
+        The client learns progress from the set_mission_param(524) push
+        (MissionManager.SetMissionParam) and completion from
+        set_mission_state(523) (missionstate COMPLETE) + the
+        grant_daily_mission_reward(612) reward toast.
+        """
+        db = self.server.db
+        state = int(db.get_progress(char_id, self._daily_mission_key(mid)) or 0)
+        if state >= 2:
+            return
+        mdef = economy.MISSIONS.get(mid)
+        if not mdef:
+            return
+        key = self._daily_mission_key(mid) + "_prog"
+        prog = int(db.get_progress(char_id, key)) + amount
+        db.set_progress(char_id, key, prog)
+        s.push(P.SET_MISSION_PARAM, {0: str(mid), 1: 1, 2: prog})
+        if prog >= int(mdef["count"]):
+            self._complete_daily_mission(s, char_id, mid)
+
+    def _complete_daily_mission(self, s: Session, char_id: int,
+                                mid: int) -> None:
+        """Flip a finished daily mission to MISSION_STATE.COMPLETE (2).
+
+        No reward here: the v235 client auto-claims Class-0 missions on
+        COMPLETE (MissionManager.SetMissionState -> complete_mission), so the
+        payout happens in h_complete_mission via grant_daily_mission_reward.
+        """
+        mdef = economy.MISSIONS.get(mid)
+        if not mdef:
+            return
+        db = self.server.db
+        state = int(db.get_progress(char_id, self._daily_mission_key(mid)) or 0)
+        if state >= 2:
+            return
+        db.set_progress(char_id, self._daily_mission_key(mid), 2)
+        s.push(P.SET_MISSION_STATE, {0: str(mid), 1: 2})
+        self._push_daily_missions(s, char_id)
+        log.info("char %s daily mission %s complete (awaiting claim)",
+                 char_id, mid)
+
+    def _claim_daily_mission(self, s: Session, char_id: int,
+                             mid: int) -> None:
+        """Pay a completed daily mission when the client sends complete_mission.
+
+        The reward rides grant_daily_mission_reward(612) (MissionPass UI,
+        `grant_daily_mission_reward_handler`); state 3 = claimed for the day.
+        """
+        db = self.server.db
+        key = self._daily_mission_key(mid)
+        state = int(db.get_progress(char_id, key) or 0)
+        mdef = economy.MISSIONS.get(mid)
+        if state != 2 or mdef is None:
+            s.push(P.RET_COMPLETE_MISSION, {0: str(mid), 1: 3})
+            return
+        db.set_progress(char_id, key, 3)          # 3 = claimed today
+        s.push(P.RET_COMPLETE_MISSION, {0: str(mid), 1: 0})
+        reward = mdef.get("reward") or {}
+        items = ([(1001, reward.get("gold") or 0),
+                  (1003, reward.get("diamond") or 0)]
+                 + list((reward.get("items") or {}).items()))
+        items = [(i, c) for i, c in items if c > 0]
+        if items:
+            self._grant_reward_items(char_id, items)
+            s.push(P.GRANT_DAILY_MISSION_REWARD,
+                   P.encode_reward_tips(items))
+        self._sync_backpack(s, char_id)
+        log.info("char %s claimed daily mission %s (reward %r)",
+                 char_id, mid, items)
 
     def _day_index(self) -> int:
         return int(time.time()) // 86400

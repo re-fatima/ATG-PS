@@ -596,6 +596,43 @@ async def test_request_daily_mission_pushes_send_daily_mission(server):
 
 
 @pytest.mark.asyncio
+async def test_daily_mission_visit_completes_and_rewards(server):
+    """Entering the main city completes the visit-type daily mission (2001,
+    count 1). Progress arrives via set_mission_param(524), the COMPLETE state
+    via set_mission_state(523)=2 (send_daily_mission afterwards reports
+    missionstate=2). The v235 client auto-sends complete_mission(113) on a
+    Class-0 COMPLETE; the server then pays the reward through
+    ret_complete_mission(521) + grant_daily_mission_reward(612)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Courier")
+    # the visit mission completed during world entry (map 11) — but NOT paid
+    key = "daily_mission_2001_%s" % economy.day_key()
+    assert srv.db.get_progress(char_id, key) == 2
+    await c.drain(0.2)
+    await c.send_request(P.REQUEST_DAILY_MISSION, {})
+    push = await c.next_push(P.SEND_DAILY_MISSION)
+    assert push is not None
+    om = sproto.decode_typed(sproto.as_bytes(push.body[0]),
+                             {0: "s", 1: "i", 2: "i", 3: "ia"})
+    assert om[0] == "2001" and om[1] == 2        # MISSION_STATE.COMPLETE
+    assert om[3] and om[3][0] >= 1              # progress slot filled
+    cash_before = srv.db.get_currency(char_id, economy.CURRENCY_CASH)
+    # the client auto-claims a completed daily mission (Class 0)
+    await c.send_request(P.COMPLETE_MISSION, {0: "2001"})
+    claim = await c.next_push(P.RET_COMPLETE_MISSION)
+    assert claim is not None
+    assert sproto.as_str(claim.body[0]) == "2001"
+    assert claim.body[1] == 0
+    reward_push = await c.next_push(P.GRANT_DAILY_MISSION_REWARD)
+    assert reward_push is not None
+    # reward paid: 800 cash + 1 diamond from the Courier Run reward
+    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) \
+        == cash_before + 800
+    assert srv.db.get_progress(char_id, key) == 3   # claimed
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_guild_req_info_no_guild_pushes_exist_false(server):
     """guild_req_info(153) for a guild-less player must still answer with a
     ret_guild_req_info(563) push {exist:false} — the client's ret handler

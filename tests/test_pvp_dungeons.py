@@ -28,15 +28,22 @@ def _tip_items(frame):
     as item rows (1001 cash / 1003 diamond), not bare ints.
     """
     import struct
-    data = sproto.as_bytes(frame.body[0])
+    blobs = frame.body[0]
+    if isinstance(blobs, (bytes, bytearray)):
+        data = sproto.as_bytes(blobs)
+        elems = []
+        i = 0
+        while i < len(data):
+            n = struct.unpack_from("<I", data, i)[0]
+            i += 4
+            elems.append(data[i:i + n])
+            i += n
+    else:
+        elems = list(blobs)
     items = {}
-    i = 0
-    while i < len(data):
-        n = struct.unpack_from("<I", data, i)[0]
-        i += 4
-        d = sproto.decode_typed(data[i:i + n], _REWARD_ITEM_SPEC)
+    for e in elems:
+        d = sproto.decode_typed(e, _REWARD_ITEM_SPEC)
         items[d[0]] = d[1]
-        i += n
     return items
 
 

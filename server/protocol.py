@@ -1292,6 +1292,13 @@ RESPONSE_SPECS = {
     SEND_MAIL_BOX: {0: "oa"},
     MAIL_DELETE: {0: "i"},
     SEND_DAILY_MISSION: {0: "o"},
+    # daily-mission progress pushes ride the client's REQUEST classes
+    # (NetReceiver: SetRequest at 523/524, MissionManager.SetMissionParam is
+    # 1-based -> stored index-1).
+    SET_MISSION_STATE: {0: "s", 1: "i"},
+    SET_MISSION_PARAM: {0: "s", 1: "i", 2: "i"},
+    GRANT_DAILY_MISSION_REWARD: {0: "oa"},
+    SHOW_REWARD_ITEMS_TIPS: {0: "oa"},
     # sign-in pushes are decoded by the client's REQUEST classes:
     # ret_sign_week/ret_sign_30_day/ret_request_*_info (guid 1 = sign state
     # today is a BOOLEAN, and the 30-day body carries replenish/sys fields).

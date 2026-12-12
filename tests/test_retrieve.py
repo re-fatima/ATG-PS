@@ -55,8 +55,11 @@ def _split_elems(data: bytes) -> list:
 
 
 def _tip_items(frame):
-    return [sproto.decode_typed(blob, ITEM_TIPS_SPEC)
-            for blob in _split_elems(sproto.as_bytes(frame.body[0]))]
+    blobs = frame.body[0]
+    if isinstance(blobs, (bytes, bytearray)):
+        return [sproto.decode_typed(blob, ITEM_TIPS_SPEC)
+                for blob in _split_elems(sproto.as_bytes(blobs))]
+    return [sproto.decode_typed(b, ITEM_TIPS_SPEC) for b in blobs]
 
 
 async def _open_retrieve(c, char_id):

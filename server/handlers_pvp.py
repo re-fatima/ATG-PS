@@ -705,6 +705,7 @@ class PvpHandlersMixin:
         self.server.world.broadcast(map_id, P.AOI_ADD,
                                     {0: W.encode_aoi_add(wp)},
                                     exclude=wp.char_id)
+        self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s moved map %s -> %s", row["name"], old_map, map_id)
 
     async def h_enter_empty_scene(self, s: Session, msg) -> None:
@@ -740,6 +741,7 @@ class PvpHandlersMixin:
         self.server.world.broadcast(map_id, P.AOI_ADD,
                                     {0: W.encode_aoi_add(wp)},
                                     exclude=wp.char_id)
+        self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s entered empty scene %s (from %s)", row["name"],
                  map_id, old_map)
 

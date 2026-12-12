@@ -3,6 +3,40 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, daily-mission progression + full suite 232)
+
+- **Daily mission flow implemented end-to-end** (mission id 2001 "Courier Run",
+  visit map 11). Ground truth: the client's `MissionManager` learns a daily
+  mission ONLY from the `send_daily_mission(530)` push
+  (AcceptMissionSucess reads ownmission {missionId str, missionstate,
+  missionquality, parm int-list}); progress updates ride the
+  `set_mission_param(524)` push (`SetMissionParam(missionId, paramindex-1,
+  param)` — paramindex is **1-based**, so the server sends `{0:id, 1:1, 2:n}`
+  for slot 0); completion flips via `set_mission_state(523)` to
+  MISSION_STATE.COMPLETE=2. **Rewards are NOT paid at completion**: because a
+  Class-0 mission flips to COMPLETE, `MissionManager.SetMissionState`
+  auto-sends `complete_mission(113)`; the server pays only then, through
+  `ret_complete_mission(521)` (`CompleteMissionSuccess`) +
+  `grant_daily_mission_reward(612)` (`ResetDailyMissionReward` MissionPass UI).
+- **Progress keys are day-scoped** (`daily_mission_<id>_<day_key>` / `_prog`,
+  `economy.day_key()`), so missions reset on the daily roll. Wire state = 1
+  (ACCEPTED) while active, 2 (COMPLETE) when finished, 3 = claimed-today
+  (skipped by the send_daily_mission push so the panel clears).
+- **Trigger**: `h_request_daily_mission(121)`, `h_map_ready`, `h_enter_map`,
+  `h_enter_new_map`, `h_enter_empty_scene` and `_progress_visit_missions`
+  (move) all re-kick `_check_daily_mission_map`, so entering the main city (or
+  moving inside it) completes the visit daily; the client's auto-claim then
+  pays. `h_complete_mission` routes id 2001 to the daily claim path **only**
+  when the char has NOT accepted it into the regular mission table (tests
+  reuse the id as a generic visit mission).
+- New REQUEST_SPECS for the push classes (decode/coverage): SET_MISSION_STATE
+  {0:"s",1:"i"}, SET_MISSION_PARAM {0:"s",1:"i",2:"i"},
+  GRANT_DAILY_MISSION_REWARD {0:"oa"}, SHOW_REWARD_ITEMS_TIPS {0:"oa"}.
+  `show_reward_items_tips` is now spec-decoded by the harness (field 0 =
+  object array), so `tests/test_retrieve.py::_tip_items` and
+  `tests/test_pvp_dungeons.py::_tip_items` handle both raw-byte and
+  list-decoded bodies.
+
 ## Latest changes (2026-12-12, respond-vs-push audit batch)
 
 - **One-way RPC answers fixed (commit c72b1db, full suite 231 passed).**
