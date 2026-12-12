@@ -541,14 +541,16 @@ async def test_mail_flow(server):
     assert resp.body[0] == 0
 
     # the online recipient is notified by a mail_update(531) push in the real
-    # request layout (FriendInfo.UpdateMailData): mailId(0) sendertype(1)=USER
-    # title(2) senderTime(3) receiveId(4) readTime(5) context(6) mailState(7)
-    # sortTime(8)
+    # request layout (FriendInfo.UpdateMailData). The client's wire tags
+    # (mail_update.encode/decode) are: mailId(0) sendertype(1) title(3)
+    # senderTime(4) receiveId(5) readTime(6) context(7) mailState(8)
+    # sortTime(9) items(10 map) expireday(11). Tag 2 is never on the wire.
     upd = await b.next_push(P.MAIL_UPDATE)
     assert upd is not None
     mu = upd.body           # flat (not wrapped): field 0 == mailId
-    assert mu[4] == b_id and mu[1] == 5 and mu[6] == "Pay up"
-    assert mu[2] == "Hey"
+    assert mu[1] == 5 and mu[3] == "Hey" and mu[5] == b_id
+    assert mu[7] == "Pay up" and mu[8] == 0
+    assert 2 not in mu
 
     # receiver opens the mailbox
     resp = await b.rpc(P.SEND_MAIL_BOX, {})

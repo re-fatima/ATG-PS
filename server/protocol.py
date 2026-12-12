@@ -1449,8 +1449,11 @@ RESPONSE_SPECS = {
     RET_REQUEST_UPDATE_FRIEND_USEINFO: {0: "oa", 1: "i"},
     RET_RANDOM_ONLINE_CHARACTER_LIST: {0: "oa"},
     RET_SEARCH_ONLINE_CHARACTER_BY_NAME: {0: "oa"},
-    MAIL_UPDATE: {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i",
-                   6: "s", 7: "i", 8: "i", 10: "i"},
+    # mail_update wire tags per the client's encode/decode: title(3),
+    # senderTime(4), receiveId(5), readTime(6), context(7), mailState(8),
+    # sortTime(9), items(10 map), expireday(11). Tag 2 is unused on the wire.
+    MAIL_UPDATE: {0: "i", 1: "i", 3: "s", 4: "i", 5: "i", 6: "i",
+                   7: "s", 8: "i", 9: "i", 11: "i"},
     SEND_MAIL_BOX: {0: "oa"},
     MAIL_DELETE: {0: "i"},
     SEND_DAILY_MISSION: {0: "o"},
@@ -2428,13 +2431,22 @@ def encode_mail_update(mail_id: int, sender_type: int, title: str,
                        gold: int = 0, diamond: int = 0,
                        expireday: int = 0) -> bytes:
     """Real SprotoType.mail_update.request layout (FriendInfo.UpdateMailData):
-    mailId(0) sendertype(1) title(2) senderTime(3) receiveId(4) readTime(5)
-    context(6) mailState(7) sortTime(8) items(9) expireday(10)."""
-    return _enc.encode_object({
-        0: mail_id, 1: sender_type, 2: title, 3: sender_time,
-        4: receive_id, 5: read_time, 6: context, 7: mail_state,
-        8: sort_time, 10: expireday,
-    })
+    mailId(0) sendertype(1) title(3) senderTime(4) receiveId(5) readTime(6)
+    context(7) mailState(8) sortTime(9) items(10 map) expireday(11).
+
+    The client's wire tags (its encode/decode methods agree) skip tag 2; the
+    property *indices* in the decompiled class are field indices, NOT wire
+    tags. Tag 10 is a map<string,item> — must be omitted (or an empty
+    stream), never an integer, or the receiver's read_map desyncs.
+    """
+    body = {
+        0: mail_id, 1: sender_type, 3: title, 4: sender_time,
+        5: receive_id, 6: read_time, 7: context, 8: mail_state,
+        9: sort_time,
+    }
+    if expireday:
+        body[11] = expireday
+    return _enc.encode_object(body)
 
 
 def encode_ownmission(mission_id: str, state: int = 0, quality: int = 0,
