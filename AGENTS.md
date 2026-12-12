@@ -3,6 +3,35 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-12, slot machine faithful + live-server relaunch)
+
+- **Slot machine is now v235-faithful.** Spins cost DIAMONDS (`SlotAutoData`
+  ID 1 = 100 diamonds, auto tiers 2/3/4 buy RollNum rolls; `MONEY_TYPE`
+  0=CASH,1=INGOT,2=DIAMOND). Each roll lands on a `SlotData` row whose
+  `ShowRewardID` resolves to real `ShowRewardData` items, granted immediately
+  and replayed via `ret_spin_slot(634)` `slot_items` map (uuid -> {uuid, ID,
+  items}). Free spins bank in `slot_free_spins` (cover tier-1 rolls).
+  `ret_slot_sum_reward(635)` pays the pity bonus every `SumMaxLimit` (10)
+  spins. `request_slot_info`/`spin_slot`/`request_slot_sum_reward`/
+  `request_slot_reward(249)` are answered by PUSH ONLY — the client's
+  NetReceiver registers ret classes for 633/634/635 only, so echoing the
+  request tag is dropped/undecodable (249 is fire-and-forget, never reply).
+  `tools/extract_data_tables.py` now extracts `SlotData` + `WildBossData`.
+- **`request_update_storagepack(139)` -> `ret_request_update_storagepack(550)`
+  push** (gameitems map keyed by indexId; storage rows keyed by item_id). The
+  client has no response class at 139, so the old echo left the storage panel
+  empty. Dead `s.respond` echoes removed from the push-answered
+  `h_req_level_reward` / `h_request_retrieve_info` / `h_request_sign_*`.
+- **Live server relaunched (isolated DB + fresh tunnel).** The old free-pinggy
+  tunnel had expired AND the ingress ssh process was stopped -> the phone froze
+  on the first screen. Re-ran `tools/publish_server.sh` (probes reachable
+  pinggy ingress IPs, patches `tools/frida/atg_redirect.js`). Current endpoint:
+  `194.213.18.204:35325` (verify from the phone; sandbox egress can refuse
+  some ingress IPs). The live server runs with `ATG_DB_PATH=/tmp/atg_live.db`
+  and the current code; visitor->verfiy->login->create->pick->enter_map->
+  map_ready all verified through the public tunnel.
+- Full suite: 228 passed. Mono sim slot scenario: 37 steps, PASSED=53 FAILURES=0.
+
 ## Latest changes (2026-12-10 evening, one-way ret_* reply model — full suite green 210 passed)
 
 - **One-way request tags (in `protocol.py` `RESPONSE_ALIASES`) are answered
