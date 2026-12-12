@@ -3,24 +3,36 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
-## Latest changes (2026-12-10, mail_update wire-tag fix)
+## Latest changes (2026-12-10, wire-tag drift sweep — 3 encoders fixed)
 
-- **`encode_mail_update` had the WRONG wire tags.** The decompiled
-  `mail_update.request` uses *field indices* in its property setters
-  (`set_field(2)` for title) but its `encode()`/`decode()` agree the WIRE
-  TAGS skip 2: title(3) senderTime(4) receiveId(5) readTime(6) context(7)
-  mailState(8) sortTime(9) items(10 MAP<string,item>) expireday(11). The old
-  encoder wrote title at 2 (client reads unknown data → "no title!!!" /
-  silent lose) and expireday at 10 as an INT while tag 10 is a MAP —
-  `read_map` on an int desyncs sproto. Fixed
-  `server/protocol.py:encode_mail_update` (+`MAIL_UPDATE` RESPONSE_SPECS) to
-  the client's encode/decode layout; the mailbox (FriendInfo.UpdateMailData)
-  is populated ONLY by this push, so it's the one true mailbox path.
+- **A systematic sweep found THREE hand-written encoders using property-index
+  tags instead of the client's DECODE-switch wire tags** (the same class of
+  bug, in SprotoType classes where every wire layout was never contiguous):
+  1. **`encode_mail_update`** — the decompiled `mail_update.request` uses
+     *field indices* in its property setters (`set_field(2)` for title) but
+     its `encode()`/`decode()` agree the WIRE TAGS skip 2: title(3)
+     senderTime(4) receiveId(5) readTime(6) context(7) mailState(8)
+     sortTime(9) items(10 MAP<string,item>) expireday(11). The old encoder
+     wrote title at 2 (client reads unknown data → "no title!!!" / silent
+     lose) and expireday at 10 as an INT while tag 10 is a MAP —
+     `read_map` on an int desyncs sproto. The mailbox
+     (FriendInfo.UpdateMailData) is populated ONLY by this push, so it's the
+     one true mailbox path.
+  2. **`encode_guild_info`** — client tags 0..14 then 16..22 (wire 15 unused);
+     the encoder wrote guildBoss/guildBattle at 15/16 and shifted
+     viceNum/elderNum/playerJob/icon/disactiveState down by one, so the guild
+     panel showed wrong officer counts/flags on the REAL client.
+  3. **`encode_shop_item`** — client tags 0..5 then 7..9 (wire 6 unused); the
+     encoder wrote curNum/Discount/Class at 6/7/8, so the shop tab read the
+     discount as the purchase count.
   Lesson: **trust the generated class's `encode()`/`decode()` tag switch,
   NOT the property `set_field(N)` indices** — in SprotoType classes where a
   wire tag was skipped they differ. `tools/check_protocol_specs.py` parses
   the decode switch (correct) so RESPONSE/REQUEST_SPECS are right; only the
-  hand-written `encode_*` payload builders can drift.
+  hand-written `encode_*` payload builders can drift. The remaining encoders
+  (position/random_attri/ownmission/acceptdamge/activity_info/guild_member/
+  friend_entry/character_aoi/aoi_update_attribute/... ALL decode cleanly
+  against their client spec — empirically verified via `tests/test_sproto.py`).
 
 ## Latest changes (2026-12-10, leaderboards + combat-value tip + push specs)
 
