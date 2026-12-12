@@ -3170,6 +3170,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._bump_online_mission(
             s, wp.char_id, economy.NPC_KINDS[npc.kind]["npcdataid"],
             wp.map_id)
+        # credit a fight scene board when the killed NPC was its boss/guard
+        if npc.npc_id in getattr(s, "battle_targets", ()) and \
+                getattr(s, "battle_key", None):
+            bk = s.battle_key
+            self.server.battle.add_damage(
+                bk[0], bk[1], wp.char_id, wp.name, npc.max_hp)
+            self.server.battle.set_last_kill(bk[0], bk[1], wp.name)
         for item_id, cnt in drops.items():
             db.add_item(wp.char_id, item_id, cnt)
             # drop_item_info's body IS the flat SprotoType.drop_item_info

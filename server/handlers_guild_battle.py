@@ -574,10 +574,11 @@ class GuildBattleHandlersMixin:
         npcdata = bdef.get("BossID") or "900101"
         kind = int(npcdata)
         level = int(GD.npc_row(npcdata).get("Lv") or 30)
-        self._spawn_guard_npc(s, kind, level)
+        guard = self._spawn_guard_npc(s, kind, level)
         # seed the boss's damage board (polled via
         # request_battle_info/ret_battle_info every 2 s while in the scene)
         s.battle_key = ("guildboss", bid)
+        s.battle_targets = {guard.npc_id}   # guard kills credit the board
         self.server.battle.enter(
             "guildboss", bid, row["id"], row["name"],
             end_time=int(time.time()) + int(bdef.get("WaitTime") or 10))
@@ -620,7 +621,7 @@ class GuildBattleHandlersMixin:
                      row["name"], str(msg.body.get(0) or 0))
         s.respond(msg, {})
 
-    def _spawn_guard_npc(self, s: Session, kind: int, level: int) -> None:
+    def _spawn_guard_npc(self, s: Session, kind: int, level: int) -> W.WorldNpc:
         """Push an npc_create for a fight guardian on the player's map."""
         wp = s.world_player
         pos = {"x": (wp.pos["x"] + 200 if wp else 400), "y": 0,
@@ -632,3 +633,4 @@ class GuildBattleHandlersMixin:
         npc.hp = npc.max_hp
         self.server.world.npcs.setdefault(npc.map_id, {})[npc.npc_id] = npc
         s.push(P.NPC_CREATE, {0: npc.blob()})
+        return npc

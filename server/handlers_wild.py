@@ -106,6 +106,7 @@ class WildHandlersMixin:
         # request_battle_info/ret_battle_info every 2 s while in the map)
         boss_id = str(msg.body.get(0) or "")
         s.battle_key = ("wild", boss_id)      # the boss fight stays on the map
+        s.battle_targets = {boss.npc_id}      # boss kills credit the board
         self.server.battle.enter("wild", boss_id, row["id"], row["name"],
                                  end_time=int(time.time())
                                  + economy.WILD_BOSS["countdown"])

@@ -32,12 +32,15 @@ listed per commit.
 - **Server-side battle board** (`server/battle_board.py`, `GameServer.battle`):
   a per-activity in-memory damage ledger. Bar-fight kills confirmed via
   `single_copy_scene_npc_die` credit the killer with the killed NPC's real
-  `NpcData` HP; wild/guild boss scenes seed participants on `enter_*`. The
-  board then serves `my_rank/my_damage/all_damage/lastKill/end_time`.
-  Scored-kill data is real; participant seeding for bosses (the client never
-  reports PvE damage on the wire) is documented as a reconstruction.
+  `NpcData` HP; wild/guild boss scenes seed participants on `enter_*` and
+  also credit a boss/guard kill (its npc id rides the session's
+  `battle_targets`) with the NPC's real HP through the `attack_local_npc`
+  kill path. The board serves `my_rank/my_damage/all_damage/lastKill/end_time`
+  — scored-kill data is real; per-kill boss damage (the client never reports
+  PvE damage on the wire) is documented as a reconstruction.
 - Tests: `test_bar_fight_battle_info_board` (bar fight) +
-  `test_wild_boss_info_and_enter` extended (wild boss board).
+  `test_wild_boss_info_and_enter` extended (wild boss board + boss-kill
+  credit).
 
 ## 2026-12-10 (server) — multi-tower floor reward claim (283)
 

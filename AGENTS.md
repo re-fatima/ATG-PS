@@ -25,9 +25,12 @@ revival backend + on-device runtime redirect.
   (copy_id -2) credit the killer with the killed NPC's real `NpcData` HP;
   wild/guild boss scenes seed participants on `enter_wild_boss` /
   `enter_guild_boss_scene` (which set `s.battle_key = ("wild"/"guildboss",
-  id)`). The client never reports PvE damage against NPCs on the wire
-  (only `local_character_attack` vs players), so boss damage = participant
-  seeding is a documented reconstruction — the transport itself is faithful.
+  id)` and `s.battle_targets` = the spawned boss/guard npc id). Killing the
+  boss/guard in-world (`attack_local_npc` kill path) credits the board with
+  the NPC's real `NpcData` HP (`BattleBoard.add_damage`+`set_last_kill`).
+  The client never reports PvE damage against NPCs on the wire (only
+  `local_character_attack` vs players), so per-kill scoring is a documented
+  reconstruction — the transport itself is faithful.
 - Tests: `tests/test_welfare.py::test_bar_fight_battle_info_board` +
   `tests/test_wild_survive.py::test_wild_boss_info_and_enter` (extended).
   `check_protocol_specs.py` 0 issues; 220/231/627 present in

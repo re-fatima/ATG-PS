@@ -72,6 +72,21 @@ async def test_wild_boss_info_and_enter(server):
             for r in info[0]]
     assert len(rows) == 1 and rows[0][2] == char_id
     assert rows[0][1] == 0 and info[1] == 1
+
+    # killing the boss credits its real HP to the board (attack_local_npc ->
+    # the kill path -> battle board)
+    b = srv.world.bosses.get("11")
+    b.hp = 1
+    resp = await c.rpc(P.ATTACK_LOCAL_NPC, {0: b.npc_id, 1: "1"})
+    assert resp.body[0] == 0
+    frame = await c.rpc(P.REQUEST_BATTLE_INFO, {})
+    info = sproto.decode_typed(sproto.as_bytes(frame.body[0]),
+                               {0: "oa", 1: "i", 2: "i", 3: "i", 4: "s"})
+    rows = [sproto.decode_typed(r, {0: "s", 1: "i", 2: "i"})
+            for r in info[0]]
+    assert rows[0][1] == kind_def["max_hp"], "boss kill = real NpcData HP"
+    assert info[2] == kind_def["max_hp"] and info[3] == kind_def["max_hp"]
+    assert info[4] == "BossHunter", "lastKill is the killer's name"
     await c.close()
 
 
