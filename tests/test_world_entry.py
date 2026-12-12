@@ -799,6 +799,18 @@ async def test_player_vs_player_attack_syncs_hp(server):
     assert attrs[16] == 0
     assert srv.db.get_hp(b_id)[0] == max_hp - 500
 
+    # the damage popup rides show_damage_board(511) — the ONLY damage-board
+    # tag NetReceiver wires (accept_damge 111 is client->server and would be
+    # dropped) — with an object array of acceptdamge (target id, damage)
+    board = await a.next_push(P.SHOW_DAMAGE_BOARD, timeout=2.0)
+    assert board is not None, "show_damage_board push for the pvp hit"
+    assert await a.next_push(P.ACCEPT_DAMGE, timeout=0.2) is None
+    entries = board.body[0]
+    assert isinstance(entries, list) and len(entries) == 1
+    hit = sproto.decode_typed(entries[0],
+                              {0: "i", 1: "i", 2: "s", 3: "s", 4: "i"})
+    assert hit[0] == b_id and hit[1] == 500
+
     # lethal blow -> hp floors at 0 and the death notice (revive prompt)
     # goes out to the map for the target
     b.pushes.clear()
@@ -810,6 +822,38 @@ async def test_player_vs_player_attack_syncs_hp(server):
     assert srv.db.get_hp(b_id)[0] == 0
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_accept_damage_batch_rebroadcast_as_damage_board(server):
+    """The client's accept_damge(111) batch (SkillLogic sends it after every
+    hit loop) is client->server only — NetReceiver has no accept_damge HANDLER
+    — so the server mirrors the batch back as show_damage_board(511), which
+    IS handled, instead of echoing tag 111 (which the client would drop).
+    """
+    srv, gate_port, game_port = server
+    c, char_id = await _login_and_create(game_port, "DmgBatch")
+    await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await c.drain(0.4)
+    c.pushes.clear()
+
+    batch = P.encode_damage_board([
+        P.encode_acceptdamge(char_id, 77, "3", cri=True),
+        P.encode_acceptdamge(char_id + 1, 66, "1"),
+    ])
+    await c.send_request(P.ACCEPT_DAMGE, {0: batch})
+    board = await c.next_push(P.SHOW_DAMAGE_BOARD, timeout=2.0)
+    assert board is not None, "show_damage_board rebroadcast of the batch"
+    assert await c.next_push(P.ACCEPT_DAMGE, timeout=0.2) is None
+    entries = board.body[0]
+    assert isinstance(entries, list) and len(entries) == 2
+    hit0 = sproto.decode_typed(entries[0],
+                               {0: "i", 1: "i", 2: "s", 3: "s", 4: "i"})
+    hit1 = sproto.decode_typed(entries[1],
+                               {0: "i", 1: "i", 2: "s", 3: "s", 4: "i"})
+    assert (hit0[0], hit0[1], hit0[4]) == (char_id, 77, 1)
+    assert (hit1[0], hit1[1]) == (char_id + 1, 66)
+    await c.close()
 
 
 @pytest.mark.asyncio

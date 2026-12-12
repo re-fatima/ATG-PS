@@ -3,6 +3,21 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, damage-board wire fixes)
+
+- **Damage popups now ride `show_damage_board`(511), the ONLY damage-board
+  push NetReceiver wires a handler for.** `accept_damge`(111) is a pure
+  client→server batch report (SkillLogic sends it every hit loop; NetReceiver
+  has NO accept_damge handler), but the server was *broadcasting* its own
+  counter-hit / PvP-hit popups at tag 111 — the client decoded then silently
+  dropped every one, so no damage numbers ever rendered on a real client.
+  Now: `h_attack_local_npc`'s NPC counter, `h_local_character_attack`'s PvP
+  popup, and the `h_accept_damage` 111-batch rebroadcast all go out at 511 as
+  an object-array of `acceptdamge` (`{0: encode_damage_board([...])}` — the
+  only shape the wire accepts; bare ints at tag 0 decode as garbage objects
+  and crash the board loop). Tests: pvp-board + batch-rebroadcast in
+  test_world_entry, NPC-counter in test_game_systems.
+
 ## Latest changes (2026-12-10, team random/PVP matching sweep)
 
 - **`real_pvp_register` (138) implemented** (was `h_noop`). `{state}` toggles

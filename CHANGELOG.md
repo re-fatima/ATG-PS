@@ -6,6 +6,21 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — Damage-board wire fix (111 -> 511)
+
+- **Every server-authored damage popup was broadcast at tag 111
+  (`accept_damge`) — which the v235 NetReceiver has NO handler for.** The
+  client only wires `show_damage_board` (511); tag 111 is a client→server
+  batch report (SkillLogic sends it each hit loop). So on a real client the
+  PvP hit popup, the NPC counter-hit popup and the 111-batch rebroadcast
+  were all decoded-then-dropped — no damage numbers ever rendered.
+- All three now broadcast `SHOW_DAMAGE_BOARD` (511) with an object array of
+  `acceptdamge` at tag 0 (`encode_damage_board`). Tests:
+  `test_player_vs_player_attack_syncs_hp` asserts the board's acceptdamge
+  (target id/damage) and that 111 is never emitted;
+  `test_npc_counter_attack_uses_damage_board_push`; 
+  `test_accept_damage_batch_rebroadcast_as_damage_board`.
+
 ## 2026-12-10 (server) — Team random/PVP matching sweep (138/548/549/610)
 
 - **`real_pvp_register` (138) is no longer a no-op.** The handler toggles the

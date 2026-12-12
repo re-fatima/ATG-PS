@@ -3318,12 +3318,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 npc_id, damage, str(skill_id))])})
         if npc.hp > 0:
             s.respond(msg, {0: 0})
-            # the NPC fights back
+            # the NPC fights back — the popup rides show_damage_board(511),
+            # the ONLY damage-board push NetReceiver wires a handler for
+            # (accept_damge 111 is client->server only and gets dropped)
             hp, max_hp = db.get_hp(wp.char_id)
             counter = self.server.world.npc_attack(npc)
             hp = db.set_hp(wp.char_id, hp - counter)
             self.server.world.broadcast(
-                wp.map_id, P.ACCEPT_DAMGE,
+                wp.map_id, P.SHOW_DAMAGE_BOARD,
                 {0: P.encode_damage_board([P.encode_acceptdamge(
                     wp.char_id, counter)])})
             if hp <= 0:
@@ -3465,10 +3467,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if wp is None:
             return
         # accept_damge body is SprotoType.accept_damge.request: damges(0) is
-        # an OBJECT ARRAY of acceptdamge — mirror it to the map verbatim.
+        # an OBJECT ARRAY of acceptdamge. The client never wires a handler
+        # for an accept_damge *push* (NetReceiver only handles
+        # show_damage_board 511), so the batch the attacker reports is
+        # rebroadcast as show_damage_board for the onlookers.
+        entries = msg.body.get(0) or []
+        if not entries:
+            return
         self.server.world.broadcast(
-            wp.map_id, P.ACCEPT_DAMGE,
-            {0: sproto.encode_object_array(msg.body.get(0) or [])},
+            wp.map_id, P.SHOW_DAMAGE_BOARD,
+            {0: P.encode_damage_board(list(entries))},
             exclude=None)
 
     @staticmethod
@@ -3533,9 +3541,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         for p in self.server.world.others(wp.map_id, target_id):
             p.conn.send_raw(frame)
         target_wp.conn.send_raw(frame)
-        # damage board for everyone watching (acceptdamge carries the target)
+        # damage popup for everyone watching — must ride show_damage_board
+        # (511, wired in NetReceiver) not accept_damge (111, client-only)
         self.server.world.broadcast(
-            wp.map_id, P.ACCEPT_DAMGE,
+            wp.map_id, P.SHOW_DAMAGE_BOARD,
             {0: P.encode_damage_board([P.encode_acceptdamge(
                 target_id, damage)])})
         if target_wp.dead:

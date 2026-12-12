@@ -112,6 +112,34 @@ async def test_combat_kills_npc_and_grants_loot(server):
 
 
 @pytest.mark.asyncio
+async def test_npc_counter_attack_uses_damage_board_push(server):
+    """The NPC's counter-hit popup rides show_damage_board(511) (the only
+    damage-board tag NetReceiver wires a handler for), with the player as
+    the acceptdamge id — not accept_damge(111), which is client->server only.
+    """
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Counter")
+    npc = [n for m in srv.world.npcs.values() for n in m.values()][0]
+    npc.hp = 5000                      # keep it alive so the counter fires
+    await c.drain(0.3)
+    c.pushes.clear()
+
+    await c.send_request(P.ATTACK_LOCAL_NPC, {0: npc.npc_id, 1: "3"})
+    first = await c.next_push(P.SHOW_DAMAGE_BOARD, timeout=2.0)
+    second = await c.next_push(P.SHOW_DAMAGE_BOARD, timeout=2.0)
+    assert first is not None and second is not None
+    assert await c.next_push(P.ACCEPT_DAMGE, timeout=0.2) is None
+    # first board = the player's own hit on the NPC, second = NPC counter
+    hit = sproto.decode_typed(first.body[0][0],
+                              {0: "i", 1: "i", 2: "s", 3: "s", 4: "i"})
+    counter = sproto.decode_typed(second.body[0][0],
+                                  {0: "i", 1: "i", 2: "s", 3: "s", 4: "i"})
+    assert hit[0] == npc.npc_id
+    assert counter[0] == char_id and counter[1] > 0
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_equip_and_unequip_flow(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Fashionista")
