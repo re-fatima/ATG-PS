@@ -3,6 +3,51 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, spawn/visuals + original-client sim validation)
+
+- **Spawn position canonicalized to the main city.** `W.entry_spawn(row)`
+  (server/world.py) resolves a saved DB row to a valid `(map_id, pos)`; when
+  the row has no valid position it returns the dev birth
+  `MAIN_CITY_MAP ("11", 7007, 100, 5033)` — it NEVER defaults to map "1"
+  (`Data.bundle` names map 1 "LoadingScene", so a spawn there means the
+  loading window never finishes). The reconnect / `h_enter_map` / pvp-warp
+  call sites all route through it. `test_spawn_resolves_to_main_city` guards
+  the all-zero / map-"1" DB rows.
+- **character.movement sits at DECODE tag 7, property at 5** (client
+  `character.cs` decode switch: 5=property, 6=visual, 7=movement).
+  `encode_character_blob` matches; established by `test_character_equip_wire`
+  / new `test_character_blob_movement_at_wire_tag_7`.
+- **characterVisual wire policy (RE-verified): the DECODE switch wins.** The
+  decompiled `characterVisual.cs` `set_` properties claim tag 14 = WeaponItemId,
+  but the property's `decode()` switch reads 14 as `mount_color` and 15 as
+  `WeaponItemId` (`ItemInfo` route). The captured `my_player_template.bin`
+  agrees (tag 15 = "30001"). So `_visual_blob` writes WeaponItemId at 15.
+- **Pick screen + in-world models now show the equipped gear.**
+  `encode_character_overview` gained an `equip` param wiring the worn
+  `EquipData.ModelId` parts (tag map {head→2, body→3, leg→4, weapon→5}) so
+  `FakeObjLogic.InitFakeObject` renders the real outfit; `WorldPlayer.equip`
+  is threaded through `encode_aoi_add` / `encode_character_aoi_blob` and
+  refreshed on equip/unequip via `_refresh_attr_push`. `h_character_list` /
+  `h_character_create` pass `list_equipped_quality`.
+- **Original-client Mono sim now validates login→spawn AND the item flow.**
+  `tools/sim_client` runs the shipping `Assembly-CSharp.dll` on Mono with a
+  Unity shim (build.sh; needs `mono-runtime mono-devel mono-utils`):
+  - `scenarios/spawn.json`: full login/create/pick → every world-entry push
+    (503/504/510/614/592/616/604/611/540/550) decodes with ZERO failures —
+    the strongest end-to-end wire proof available in-sandbox.
+  - `scenarios/item_flow.json` (new): `unequip_item` (117) → `update_item`
+    (525) remove worn pack slot + bag insert, aoi refresh, `sync_backpack_item`
+    (592) with the item — all decoded by the original client, 19 PASS / 0 FAIL.
+  - `run_sim_client.py --scenario-file tools/sim_client/scenarios/item_flow.json`.
+- **Bag Tab freeze — verdict: NOT a wire bug.** The client bag UI
+  (`BackPackRootLogic`) reads its LOCAL containers; population is pure-push
+  (`sync_backpack_item`/`sync_badgepack_item`/`sync_fashion_backpack_item`
+  handlers insert into the first empty slot via `GetItemByIndexId` →
+  `GetFirstEmptyItemIndex`). All three pushes decode cleanly in the sim with
+  real item payloads. A ~30-40s freeze when opening the bag during world entry
+  is consistent with the map-scene load still blocking the main thread
+  (client-side asset/scene issue), not a mis-encoded server frame.
+
 ## Latest changes (2026-12-10, offline mailbox delivery + wire-tag sweep)
 
 - **The mailbox is PURELY push-driven, so offline mail is now re-delivered at
