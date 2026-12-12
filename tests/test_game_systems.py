@@ -546,9 +546,7 @@ async def test_mail_flow(server):
     # sortTime(8)
     upd = await b.next_push(P.MAIL_UPDATE)
     assert upd is not None
-    mu = sproto.decode_typed(upd.body[0],
-                             {0: "i", 1: "i", 2: "s", 3: "i", 4: "i",
-                              5: "i", 6: "s", 7: "i", 8: "i"})
+    mu = upd.body           # flat (not wrapped): field 0 == mailId
     assert mu[4] == b_id and mu[1] == 5 and mu[6] == "Pay up"
     assert mu[2] == "Hey"
 

@@ -3639,13 +3639,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         me = db.get_guild_member(guild_id, row["id"])
         self._push_guild_info(s, db.get_guild(guild_id), me["job"], row)
         # notify online leaders of the new (candidate) member so their UI shows
-        # a pending application / new member
+        # a pending application / new member. The push body is the FULL
+        # guild_member_info object of the newcomer (client's
+        # sync_guild_new_member handler calls AddNewMember(
+        # request.guild_member_info)); a bare name string in field 0 would be
+        # read as an object and desync the recipient.
         for m in db.list_guild_members(guild_id):
             if m["char_id"] == row["id"]:
                 continue
             other = self.server.world.get_player_anywhere(m["char_id"])
             if other is not None:
-                other.conn.push(P.SYNC_GUILD_NEW_MEMBER, {0: row["name"]})
+                other.conn.push(P.SYNC_GUILD_NEW_MEMBER,
+                                {0: self._guild_member_blob(me, True)})
 
     async def h_guild_leave(self, s: Session, msg) -> None:
         db = self.server.db
@@ -4399,14 +4404,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         mail_id = db.send_mail(target["id"], row["name"], title, body)
         s.respond(msg, {0: 0})
         # Deliver to an online recipient with the REAL mail_update.request
-        # layout (FriendInfo.UpdateMailData), not the send_mail_box element.
+        # layout (FriendInfo.UpdateMailData), pushed FLAT (field 0 is mailId,
+        # not an object wrapper — a wrapped blob desyncs the client's
+        # mail_update.request read_map).
         other = self.server.world.get_player_anywhere(target["id"])
         if other is not None:
             created = db.get_mail(target["id"], mail_id)["created_at"]
-            other.conn.push(P.MAIL_UPDATE, {
-                0: P.encode_mail_update(
-                    mail_id, 5, title, created, target["id"], 0, body,
-                    0, created)})
+            other.conn.push_raw(P.MAIL_UPDATE, P.encode_mail_update(
+                mail_id, 5, title, created, target["id"], 0, body,
+                0, created))
 
     async def h_mail_operation(self, s: Session, msg) -> None:
         # MailUIRootLogic op codes: 0 read, 1 delete, 2 collect (get item),

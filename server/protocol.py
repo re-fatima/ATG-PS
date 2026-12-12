@@ -991,7 +991,10 @@ def parse_frame(payload: bytes, response: bool = False,
     if consumed < len(payload):
         msg_type = ptype if ptype is not None else assume_type
         if response:
-            body = decode_response(msg_type, payload[consumed:])
+            if ptype is not None:
+                body = decode_push(ptype, payload[consumed:])
+            else:
+                body = decode_response(msg_type, payload[consumed:])
         else:
             body = decode_request(msg_type, payload[consumed:])
     return IncomingMessage(ptype, session, body)
@@ -1315,7 +1318,7 @@ RESPONSE_SPECS = {
     MAP_READY: {},
     # enter_map response (legacy request path): {character(0)}; the PUSH
     # variant (no session) is {mapInfoId(0), line_index(1), line_count(2)}
-    # and is decoded by the push path in tests.
+    # and is decoded via PUSH_SPECS (the client's enter_map.request class).
     ENTER_MAP: {0: "o"},
     HEART_BEAT: {0: "i", 1: "i"},
     # provisional (see server/economy.py for the field layout notes)
@@ -1408,6 +1411,7 @@ RESPONSE_SPECS = {
     RANK_PVP_CREATE_ZOMBIE_USER: {0: "o"},
     RANK_PVP_HISTORY: {0: "sa"},
     NOTICE_GUILD_BATTLE_RANK: {0: "i"},
+    GUILD_BATTLE_FINISH_INFO: {0: "o"},   # guild_battle_score_info blob
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>
     SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i"},
@@ -1430,7 +1434,7 @@ RESPONSE_SPECS = {
     RET_GUILD_SKILL_LEVEL: {0: "i", 1: "i", 2: "i", 3: "i"},
     RET_GUILD_STAR: {0: "oa"},
     RET_UPDATE_GUILD_STAR: {0: "oa"},
-    SYNC_GUILD_NEW_MEMBER: {0: "s"},
+    SYNC_GUILD_NEW_MEMBER: {0: "o"},     # guild_member_info blob
     # ret_add_friend / notice_add_friend: ONE friend_info object at tag 0
     RET_ADD_FRIEND: {0: "o"},
     NOTICE_ADD_FRIEND: {0: "o"},
@@ -1445,7 +1449,8 @@ RESPONSE_SPECS = {
     RET_REQUEST_UPDATE_FRIEND_USEINFO: {0: "oa", 1: "i"},
     RET_RANDOM_ONLINE_CHARACTER_LIST: {0: "oa"},
     RET_SEARCH_ONLINE_CHARACTER_BY_NAME: {0: "oa"},
-    MAIL_UPDATE: {0: "o"},
+    MAIL_UPDATE: {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i",
+                   6: "s", 7: "i", 8: "i", 10: "i"},
     SEND_MAIL_BOX: {0: "oa"},
     MAIL_DELETE: {0: "i"},
     SEND_DAILY_MISSION: {0: "o"},
@@ -1685,6 +1690,23 @@ def decode_request(msg_type: int, data: bytes) -> dict:
 
 def decode_response(msg_type: int, data: bytes) -> dict:
     spec = RESPONSE_SPECS.get(RESPONSE_ALIASES.get(msg_type, msg_type), {})
+    return _enc.decode_typed(data, spec)
+
+
+# Push bodies the client decodes with its *request* class, which can differ
+# from the request->response RESPONSE_SPECS for tags that have both roles.
+# (enter_map: the legacy request replies {character(0)}; the PUSH the server
+# emits after character_pick is {mapInfoId(0), line_index(1),
+# line_count(2)}.)
+PUSH_SPECS = {
+    ENTER_MAP: {0: "s", 1: "i", 2: "i"},
+}
+
+
+def decode_push(msg_type: int, data: bytes) -> dict:
+    spec = PUSH_SPECS.get(msg_type)
+    if spec is None:
+        return decode_response(msg_type, data)
     return _enc.decode_typed(data, spec)
 
 

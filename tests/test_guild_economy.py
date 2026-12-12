@@ -342,3 +342,35 @@ async def test_guild_invite(server):
     await leader.close()
     await member.close()
     await outsider.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_new_member_push_carries_member_info(server):
+    """sync_guild_new_member (580) must carry a FULL guild_member_info object
+    at field 0 (client handler AddNewMember(request.guild_member_info)) — a
+    bare name string there desyncs the recipient's sproto pump."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Nmp")
+    # drain the member-join notifications from _new_guild so each side's next
+    # sync_guild_new_member is about the following joiner
+    await leader.drain(0.3)
+    await member.drain(0.3)
+
+    joiner, joiner_id = await login_and_pick(
+        game_port, "NmpJoin", account=fresh_account(srv))
+    resp = await joiner.rpc(P.GUILD_JOIN, {0: guild_id})
+    assert resp.body[0] == guild_id
+
+    for who, who_id in ((leader, leader_id), (member, member_id)):
+        push = await who.next_push(P.SYNC_GUILD_NEW_MEMBER, timeout=2.0)
+        assert push is not None, "online guild members must be notified"
+        info = sproto.decode_typed(sproto.as_bytes(push.body[0]),
+                                   MEMBER_INFO_SPEC)
+        assert info[1] == joiner_id, "new member characterId"
+        assert info[2] == "NmpJoin", "new member name rides field 2"
+        assert info[9] in (3, 4), "job is Member/Candidate"
+
+    await leader.close()
+    await member.close()
+    await joiner.close()
