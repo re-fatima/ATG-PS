@@ -27,6 +27,16 @@ revival backend + on-device runtime redirect.
   **265 passed**. `tools/sim_client/src/ScenarioRunner.cs` keeps a tiny
   `DumpLastFrame` (raw last-buffer hex) + full exception stack on pump catches
   for the next wire hunt; server `send_raw` trace was removed after the bisect.
+- **Auto-match now forms teams** (handlers_team.py, "random/pvp matching
+  still stubbed" is gone): a leader putting an open team in the matching pool
+  drains queued solo players (skipping offline / already-in-team chars, since
+  `add_team_member` is INSERT OR REPLACE), and a teamless `random_select_team`
+  first joins an open matching team, else pairs with another queued solo
+  player into a fresh VERIFIED team (leader = the earlier queuer,
+  `is_verify=0` so the client's Match button flips to "stop matching"; the
+  team stays in the pool to absorb more up to TEAM_MAX_MEMBERS=4), else queues
+  solo. Covered by `test_team.py::test_solo_match_pairs_two_queued_players` +
+  `test_leader_match_drains_queued_solo` (9 team tests pass; team sim green).
 
 ## Latest changes (2026-12-10, use_item effects from real ItemData.Function)
 

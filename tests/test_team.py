@@ -329,3 +329,70 @@ async def test_team_match_state_pushes(server):
         assert idle.body[0] == 0
     finally:
         await _close(a)
+
+
+@pytest.mark.asyncio
+async def test_solo_match_pairs_two_queued_players(server):
+    """Two teamless players queueing random_select_team for the same goal
+    are paired into a fresh verified team (leader = the earlier queuer)."""
+    srv, _gate, game_port = server
+    a = b = None
+    try:
+        a, a_id = await login_and_pick(game_port, "SoloMatchA")
+        b_acc = fresh_account(srv)
+        b, b_id = await login_and_pick(game_port, "SoloMatchB", b_acc)
+
+        # A queues solo for the goal: no partner yet, stays in the solo pool
+        await a.rpc(P.RANDOM_SELECT_TEAM, {0: GOAL, 1: 1})
+        st = await a.next_push(P.SYNC_RANDOM_TEAM_STATE)
+        assert st.body[0] == 1            # matching
+        assert srv.solo_pool.get((GOAL, 1), {}).get(a_id) is not None
+
+        # B queues for the same goal -> server pairs them into a fresh team
+        await b.rpc(P.RANDOM_SELECT_TEAM, {0: GOAL, 1: 1})
+        team_a = await a.next_push(P.UPDATE_TEAM)
+        team_b = await b.next_push(P.UPDATE_TEAM)
+        assert member_names(team_a) == {"SoloMatchA", "SoloMatchB"}
+        assert member_names(team_b) == {"SoloMatchA", "SoloMatchB"}
+        t_a, members_a = team_members(team_a)
+        assert t_a[3] == 0, "paired team is pushed verified (isVerfiy 0)"
+        leader = sproto.decode_typed(sproto.as_bytes(t_a[1]), MEMBER_SPEC)
+        assert leader[0] == a_id, "earlier queuer becomes the team leader"
+        assert a_id in members_a and b_id in members_a
+
+        # both left the solo queue; the verified team syncs state IDLE so the
+        # clients stop showing "matching" (the leader's condition is consistent)
+        assert not srv.solo_pool.get((GOAL, 1))
+        st_b = await b.next_push(P.SYNC_RANDOM_TEAM_STATE)
+        assert st_b.body[0] == 0 and st_b.body[1] == GOAL
+    finally:
+        await _close(a)
+        await _close(b)
+
+
+@pytest.mark.asyncio
+async def test_leader_match_drains_queued_solo(server):
+    """A leader putting an open team in the matching pool drains solo players
+    that are already queued for the same goal."""
+    srv, _gate, game_port = server
+    a = b = None
+    try:
+        # solo player queues FIRST
+        b_acc = fresh_account(srv)
+        b, b_id = await login_and_pick(game_port, "DrainSolo", b_acc)
+        await b.rpc(P.RANDOM_SELECT_TEAM, {0: GOAL, 1: 1})
+        await b.next_push(P.SYNC_RANDOM_TEAM_STATE)
+        assert srv.solo_pool.get((GOAL, 1), {}).get(b_id) is not None
+
+        # leader then creates an open team and starts matching -> B absorbed
+        a, a_id = await login_and_pick(game_port, "DrainLead")
+        await a.rpc(P.REQ_INVITE_TEAM, {0: -1, 1: GOAL, 2: 1, 3: 99,
+                                        4: 1, 5: 1})
+        await a.next_push(P.UPDATE_TEAM)
+        await a.rpc(P.RANDOM_SELECT_TEAM, {0: GOAL, 1: 1})
+        team_b = await b.next_push(P.UPDATE_TEAM)
+        assert member_names(team_b) == {"DrainLead", "DrainSolo"}
+        assert not srv.solo_pool.get((GOAL, 1))
+    finally:
+        await _close(a)
+        await _close(b)

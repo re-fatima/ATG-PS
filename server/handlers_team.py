@@ -385,11 +385,60 @@ class TeamHandlersMixin:
         key = (goal_id, goal_type)
         return self.server.solo_pool.setdefault(key, {})  # char_id -> 0
 
+    def _drain_solo_into_team(self, team_id: int, goal_id: str,
+                              goal_type: int) -> list:
+        """Move queued solo players (same goal) into an open team up to the
+        member cap. Returns the char_ids newly joined (for state mirroring).
+        A solo player who left queue or joined another team meanwhile is
+        skipped and dropped from the pool (add_team_member REPLACEs, so never
+        pair with someone who already has a team)."""
+        db = self.server.db
+        cap = TEAM_MAX_MEMBERS - db.team_member_count(team_id)
+        if cap <= 0:
+            return []
+        pool = self._solo_pool(goal_id, goal_type)
+        joined = []
+        for cid in list(pool):
+            if len(joined) >= cap:
+                break
+            if not self.server.sessions.get(cid) \
+                    or db.get_team_by_member(cid) is not None:
+                pool.pop(cid, None)
+                continue
+            db.add_team_member(team_id, cid, member_type=1)
+            joined.append(cid)
+            pool.pop(cid, None)
+        return joined
+
+    def _pair_solo(self, goal_id: str, goal_type: int, char_id: int):
+        """Form a team from two queued solo players for the same goal.
+        Returns the new team id, or None when no partner is queued. The
+        matched team stays open in the matching pool to absorb more players
+        and is pushed as verified (is_verify=0) so the leader's Match button
+        flips to "stop matching" (Team.cs isVertify = isVerfiy == 0)."""
+        db = self.server.db
+        pool = self._solo_pool(goal_id, goal_type)
+        partner = next((cid for cid in list(pool)
+                        if cid != char_id and self.server.sessions.get(cid)
+                        and db.get_team_by_member(cid) is None), None)
+        if partner is None:
+            return None
+        pool.pop(partner, None)
+        team = db.create_team(partner, goal_id, 0, 0, 0, 1)
+        if team is None:
+            return None
+        db.add_team_member(team["id"], char_id, member_type=1)
+        # keep matching so later solo players can fill the team up to the cap
+        self._team_pool(goal_id, goal_type)[team["id"]] = True
+        self._push_team(db.get_team(team["id"]))
+        return team["id"]
+
     async def h_random_select_team(self, s, msg) -> None:
         """random_select_team {id(0) goal, type1(1)} — start auto-matching
         for a copy goal. A team leader puts the (open) team in the matching
-        pool; a teamless player joins an existing matching team or queues
-        solo. State is mirrored to the client with sync_random_team_state."""
+        pool and drains any queued solo players into it; a teamless player
+        joins an existing matching team, pairs with another queued solo
+        player, or queues solo. State is mirrored with sync_random_team_state."""
         row = self._require_char(s)
         if row is None:
             return
@@ -398,11 +447,13 @@ class TeamHandlersMixin:
         goal_id = str(msg.body.get(0, ""))
         goal_type = self._int(msg.body.get(1, 1), 1)
         team = db.get_team_by_member(char_id)
+        just_paired = False
         if team is not None and team["leader"] == char_id:
             self._team_pool(goal_id, goal_type)[team["id"]] = True
-            self._push_team(team)
-        else:
-            # teamless player: try to drop into an open matching team
+            self._drain_solo_into_team(team["id"], goal_id, goal_type)
+            self._push_team(db.get_team(team["id"]))
+        elif team is None:
+            # teamless player: drop into an open matching team first
             placed = False
             for t in self._team_pool(goal_id, goal_type):
                 team = db.get_team(t)
@@ -413,8 +464,17 @@ class TeamHandlersMixin:
                 placed = True
                 break
             if not placed:
-                self._solo_pool(goal_id, goal_type)[char_id] = 0
-        body = {0: MATCH_STATE_MATCHING, 1: goal_id, 2: goal_type}
+                # pair with another queued solo player, else queue solo
+                matched_id = self._pair_solo(goal_id, goal_type, char_id)
+                if matched_id is not None:
+                    team = db.get_team(matched_id)
+                    just_paired = True
+                else:
+                    self._solo_pool(goal_id, goal_type)[char_id] = 0
+        # A freshly-paired team is pushed verified, so sync the IDLE state too
+        # (both leave "matching"); everyone else keeps the MATCHING mirror.
+        state = MATCH_STATE_IDLE if just_paired else MATCH_STATE_MATCHING
+        body = {0: state, 1: goal_id, 2: goal_type}
         if team is not None:
             for r in db.list_team_members(team["id"]):
                 self._push_to_char(r["char_id"], P.SYNC_RANDOM_TEAM_STATE,
