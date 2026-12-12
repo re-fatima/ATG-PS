@@ -48,6 +48,8 @@ class GameServer:
         # knows players past enter_map/map_ready, while team pushes must
         # reach a member standing in the map-loading / UI states too).
         self.sessions: dict = {}
+        # live TCP connection counter (gate + game hops), for MAX_ONLINE.
+        self._conn_count = 0
         self.handlers = Handlers(self)
         env_ip = config.ADVERTISE_IP or advertise_ip
         # default: whatever IP the client used to reach the login gate. The
@@ -93,12 +95,19 @@ class GameServer:
             session.world_player = None
             self.unregister_session(wp.char_id)
 
+    def online_count(self) -> int:
+        return self._conn_count
+
     async def _handle_conn(self, reader: asyncio.StreamReader,
                            writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         log.info("connection from %s", peer)
+        self._conn_count += 1
         session = Session(reader, writer, self)
-        await session.run()
+        try:
+            await session.run()
+        finally:
+            self._conn_count -= 1
         log.info("connection closed %s", peer)
 
     async def start(self) -> None:

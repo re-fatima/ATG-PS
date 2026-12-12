@@ -135,6 +135,7 @@ SHOW_DAMAGE_BOARD = 511
 AOI_RELIFE_PLAYER = 512
 DROP_ITEM_INFO = 527
 NOTICE = 529                    # push: server announcement (notice, repeate)
+LOGIN_MAX_COUNT = 578            # push: server at login capacity (empty body)
 NOTICE_RELIFE_PLAYER = 618
 SYNC_SKILL_INFO = 540
 SKILL_LEVEL_UP = 130
@@ -553,6 +554,7 @@ TAG_NAMES = {
     SHOW_DAMAGE_BOARD: "show_damage_board",
     DROP_ITEM_INFO: "drop_item_info",
     NOTICE: "notice",
+    LOGIN_MAX_COUNT: "login_max_count",
     NOTICE_RELIFE_PLAYER: "notice_relife_player",
     SYNC_SKILL_INFO: "sync_skill_info",
     SKILL_LEVEL_UP: "skill_level_up",
@@ -1267,6 +1269,9 @@ RESPONSE_SPECS = {
     # notice (529) push: the client's notice_handler adds a scrolling
     # announcement (NoticeLogic.AddNotifyData(notice, repeate))
     NOTICE: {0: "s", 1: "b"},
+    # login_max_count (578): EMPTY push (client's request has no fields); the
+    # notice_handler shows the "#{200063}" too-many-players string
+    LOGIN_MAX_COUNT: {},
     AOI_UPDATE_ATTRIBUTE: {0: "o"},  # character_aoi_attribute blob
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>

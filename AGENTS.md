@@ -1022,6 +1022,17 @@ quickstart, then read this file for the full protocol/RE notes.
   SHOW_REWARD_ITEMS_TIPS(638) — never a session reply (no response class).
   `test_multi_tower_reward_claims`.
 
+## Latest changes (2026-12-10, concurrent-login cap)
+
+- **`config.MAX_ONLINE` gates concurrent logins** with the client's
+  `login_max_count(578)` push (empty body → `#{200063}` "too many players,
+  please wait"). `GameServer.online_count()` counts live TCP connections;
+  when `online_count > MAX_ONLINE` at `h_login`, the server pushes
+  578 and drops the session without answering the login (login never
+  completes). Default `None` = unlimited. Test:
+  `test_login_max_count_caps_concurrent_logins` in `tests/test_accounts.py`.
+  check_protocol_specs uncovered types 157→156.
+
 ## Latest changes (2026-12-10, server announcements)
 
 - **`notice` (529) push implemented.** The client's NetReceiver `notice_handler`

@@ -6,6 +6,19 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — concurrent-login cap (`login_max_count`/578)
+
+- **`config.MAX_ONLINE` login gate.** The original server pushed
+  `login_max_count` (578, empty body) when it was at login capacity; the
+  client's handler shows the `#{200063}` "too many players on this server,
+  please wait" notice. The server now counts live TCP connections
+  (`GameServer.online_count`) and, when `online_count > MAX_ONLINE` at
+  `h_login`, pushes `login_max_count` and drops the session without
+  answering the login (the login never completes). Default
+  `MAX_ONLINE=None` = unlimited so ordinary operation is unchanged.
+  `check_protocol_specs` uncovered types 157→156; new test
+  `test_login_max_count_caps_concurrent_logins`.
+
 ## 2026-12-10 (server) — server announcement (notice/529)
 
 - **`notice` (529) push wired.** The v235 client registers it in NetReceiver

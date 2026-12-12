@@ -727,6 +727,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.logged_in = True
         log.info("login account %s logintype=%s", account_id,
                  msg.body.get(2))
+        # Concurrent-login cap (config.MAX_ONLINE). The client's
+        # login_max_count(578) handler shows the "#{200063}" too-many-players
+        # notice; the login never completes (no response) and the session is
+        # dropped shortly after.
+        if (config.MAX_ONLINE is not None
+                and self.server.online_count() > config.MAX_ONLINE):
+            log.info("login account %s rejected: online=%d exceeds MAX_ONLINE=%d",
+                     account_id, self.server.online_count(),
+                     config.MAX_ONLINE)
+            s.push(P.LOGIN_MAX_COUNT, {})
+            asyncio.create_task(self._close_after(s, 1.0))
+            return
         # response {type(0), versionCode(1), dataVersionCode(2), serverLevel(3)}
         s.respond(msg, {
             0: P.LOGIN,

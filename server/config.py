@@ -41,6 +41,12 @@ UNITY_VERSION = "Unity4.7"
 
 # character level cap (number of BaseLvData rows in the APK table)
 MAX_LEVEL = int(os.environ.get("ATG_MAX_LEVEL", "80"))
+# Concurrent-login cap. None = unlimited. When the live connection count
+# reaches MAX_ONLINE, new logins are rejected with the client's
+# login_max_count(578) push ("too many players on this server, please wait")
+# and the session is dropped. Mirror of the original server's login gate.
+MAX_ONLINE = int(os.environ["ATG_MAX_ONLINE"]) \
+    if os.environ.get("ATG_MAX_ONLINE") else None
 SERVER_ID = 1
 SERVER_NAME = os.environ.get("ATG_SERVER_NAME", "Revival-1")
 

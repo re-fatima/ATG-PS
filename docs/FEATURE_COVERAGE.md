@@ -15,6 +15,7 @@ not implemented / no evidence.
 |--------|--------|-------|
 | Visitor registration | ✔ server | Fresh account per first-visit (one install = one save); `config.STABLE_VISITOR` opt-out |
 | Login / game-server handoff | ✔ server | `verfiy` returns `dataVersionCode=235`; gate→game hop via `update_game_server(7)` |
+| Concurrent-login cap | ✔ server | `config.MAX_ONLINE` (default unlimited) caps live connections; when exceeded `h_login` pushes `login_max_count(578)` (empty body → `#{200063}` "too many players") and drops the session without answering, so the login never completes; `GameServer.online_count()` counts live TCP conns |
 | Character create/list/pick | ✔ server | Real `BaseLvData` per profession; picked char persists across the hop reconnect (`characters.current`) |
 | Level/exp | ✔ server | Level-ups via `db.add_exp` on the real `BaseLvData.Exp` per-level curve (client's ExpBar divides `CurEXP` by `GetLevelDataByLevel(Level).Exp`); capped at the table's 80 rows (`config.MAX_LEVEL`); level-up moves base HP to the new level's real value while preserving gear surplus and full-heals |
 | Level rewards (welfare) | ✔ server | `req_level_reward(296)`/`receive_level_reward(297)` from real `LevelRewardData`; per-character bitset state (line rewards + diamond big reward) persisted in `progress` |

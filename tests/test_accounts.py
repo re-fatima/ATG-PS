@@ -196,3 +196,40 @@ async def test_full_login_isolation_then_verify(server):
     assert chars_of_a == [c1]
     assert chars_of_b == [c2]
     assert chars_of_a != chars_of_b
+
+
+@pytest.mark.asyncio
+async def test_login_max_count_caps_concurrent_logins(server):
+    """A MAX_ONLINE=1 gate rejects a second concurrent login with the
+    client's login_max_count(578) push (empty body -> '#{200063}'
+    too-many-players notice) and never completes the login."""
+    srv, _gate_port, game_port = server
+    old = config.MAX_ONLINE
+    config.MAX_ONLINE = 1
+    g1 = await _connect(game_port)
+    try:
+        # first connection: exactly at capacity -> login allowed
+        account_id, key, _ = await register_and_login(g1, game_port)
+        assert srv.online_count() == 1
+
+        g2 = await _connect(game_port)
+        try:
+            assert srv.online_count() == 2
+            # hand-register the second device then send a raw login frame;
+            # the rejected login never gets a response, only the push.
+            await g2.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+            await g2.send_request(P.LOGIN, {0: 1, 1: account_id, 2: 0,
+                                            3: "1.012.017", 4: "Unity4.7",
+                                            5: 1, 6: 12345})
+            push = await g2.next_push(P.LOGIN_MAX_COUNT, timeout=3.0)
+            assert push is not None
+            assert push.type == P.LOGIN_MAX_COUNT
+            assert push.body == {}
+            # the session is dropped, so no login response ever arrives
+            with pytest.raises(Exception):
+                await g2.recv_response(timeout=2.0)
+        finally:
+            await g2.close()
+    finally:
+        config.MAX_ONLINE = old
+        await g1.close()
