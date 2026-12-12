@@ -214,6 +214,7 @@ MAIL_DELETE = 532
 REQUEST_DAILY_MISSION = 121
 SEND_DAILY_MISSION = 530
 GRANT_DAILY_MISSION_REWARD = 612
+REFRESH_ONLINE_MISISON = 309    # re-roll the scuffle online mission (fire&forget)
 SIGN_WEEK = 255
 RET_SIGN_WEEK = 643
 SIGN_30_DAY = 254
@@ -621,6 +622,7 @@ TAG_NAMES = {
     REQUEST_DAILY_MISSION: "request_daily_mission",
     SEND_DAILY_MISSION: "send_daily_mission",
     GRANT_DAILY_MISSION_REWARD: "grant_daily_mission_reward",
+    REFRESH_ONLINE_MISISON: "refresh_online_misison",
     SIGN_WEEK: "sign_week",
     RET_SIGN_WEEK: "ret_sign_week",
     SIGN_30_DAY: "sign_30_day",
@@ -1098,6 +1100,7 @@ REQUEST_SPECS = {
     MAIL_OPERATION: {0: "i", 1: "i"},       # mail id, op (0 read, 1 collect, 2 delete)
     # daily / sign-in
     REQUEST_DAILY_MISSION: {},
+    REFRESH_ONLINE_MISISON: {},   # fire-and-forget; no client response class
     SIGN_WEEK: {0: "i"},
     SIGN_30_DAY: {0: "i"},
     # mounts
@@ -1203,7 +1206,8 @@ RESPONSE_SPECS = {
     ACCEPT_MISSION: {0: "i"},
     COMPLETE_MISSION: {0: "i"},
     ABANDON_MISSION: {0: "i"},
-    RET_ACCEPT_MISSION: {0: "s", 1: "i", 2: "i"},  # missionId s, quality, ret
+    RET_ACCEPT_MISSION: {0: "s", 1: "i", 2: "i",
+                         3: "o"},  # + ownmission (v235 Handler needs field3)
     RET_COMPLETE_MISSION: {0: "s", 1: "i"},        # missionId s, ret
     RET_ABANDON_MISSION: {0: "s", 1: "i"},         # missionId s, ret
     SYNC_MISSION: {0: "oa"},

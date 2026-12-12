@@ -3,6 +3,46 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (online missions — scuffle pane Class-7 kill missions)
+
+- **Online missions implemented end-to-end** (the scuffle/dayly pane in
+  `NewActivityInfoRootLogic.UpdateScuffleInfo`). The scuffle copy scene 1201
+  (CopySceneData SubType 20, MinLevel 19, MaxLevel 80, MaxPlayNum 10) carries
+  ONE daily mission in its `copyscene_info` blob: field 4 `str` = the rolled
+  **OnlineMissionData id**, field 6 `state` = 0 idle / 1 accepted /
+  2 complete. `economy.ONLINE_MISSIONS` (74 real rows from the APK's
+  OnlineMissionData) maps each online id -> its Class-7 `MissionData`
+  (e.g. 1001 -> 30501, LogicID 30001, kills 41011 `NpcData` 100x, star 1,
+  ShowReward 38001) with `MISSION_REQUIRE` (MissionRequireData.RequireNum by
+  LogicID) and a weighted `roll_online_mission(level)` pick.
+- **Accepting the online mission is `accept_mission{missionId(str),
+  onlineId(str)}`** (field 1 = the OnlineMissionData id). The accept handler
+  routes onlineId to `_accept_online_mission`: it accepts the Class-7 mission,
+  flips the copy state to 1 and pushes `ret_accept_mission(520)` WITH field 3
+  = ownmission {missionId, state, quality, parm} — the v235
+  `ret_accept_mission_handler` calls `AcceptMissionSuccess(request.mission)`
+  and copies `parm` into the mission, so `parm[1]` MUST be the numeric
+  OnlineMissionData id (`CompleteMissionSuccess` reads it back for the
+  MissionPass reward popup). The normal accept path got the same field-3
+  ownmission (without it the client NRE-d on accept).
+- **Kill progression**: `_bump_online_mission` fires from
+  `h_attack_local_npc` when the dead NPC's NpcData row id matches the
+  mission Target. It re-pushes `set_mission_param(524)` progress and, at
+  RequireNum, `set_mission_state(523)`=2 (MISSION_STATE.COMPLETE) + copy
+  state 2. Class-7 missions auto-claim (MissionManager sends `complete_mission
+  (113)` on COMPLETE); `h_complete_mission` pays the ShowRewardData
+  reward (granted via `_grant_reward_items`) and finishes the row.
+- **`refresh_online_misison(309)`** rerolls the mission (fire-and-forget, no
+  response class) for `HangupMissionCost` GOLD = **ingots** (item 1001 is
+  cash; MONEY_TYPE.GOLD=1 maps to CURRENCY_INGOT per `CURRENCY_BY_PRICE_TYPE`).
+  It drops the accepted mission, re-rolls deterministically and pushes a fresh
+  `sync_copyscenes_info(555)` list. State-2 (complete) missions can be
+  re-accepted (they are Repeat=1) to restart the kill count.
+- Specs: `REFRESH_ONLINE_MISISON=309` added to protocol constants + request
+  spec `{}`; `RET_ACCEPT_MISSION` response spec extended with `3:"o"`.
+  `MissionRequireData` extracted into `game_tables.json`. 8 scuffle/online
+  tests added; full suite 222 passed.
+
 ## Latest changes (2026-12-10, daily-mission progression + full suite 232)
 
 - **Daily mission flow implemented end-to-end** (mission id 2001 "Courier Run",

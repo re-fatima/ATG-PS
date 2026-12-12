@@ -172,6 +172,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.SEND_MAIL_BOX: self.h_send_mail_box,
             # daily / sign-in
             P.REQUEST_DAILY_MISSION: self.h_request_daily_mission,
+            P.REFRESH_ONLINE_MISISON: self.h_refresh_online_misison,
             P.SIGN_WEEK: self.h_sign_week,
             P.SIGN_30_DAY: self.h_sign_30_day,
             # mounts / cars
@@ -1545,6 +1546,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         char_id = row["id"]
         # the client sends missionId as a STRING (SprotoType.accept_mission)
         mission_id = self._int(msg.body.get(0))
+        # accept_mission.onlineId (field 1, string) marks a scuffle online
+        # mission (Class-7 kill mission); route to the online-mission state.
+        online_id = msg.body.get(1)
+        if online_id:
+            om = self._online_mission_state(s, char_id)
+            if (om is not None and om["online_id"] == str(online_id)
+                    and om["mission_id"] == mission_id):
+                if self._accept_online_mission(s, char_id, mission_id,
+                                               online_id):
+                    return
+            s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 3})
+            return
         mdef = economy.MISSIONS.get(mission_id)
         if mdef is None:
             # ret_accept_mission(520) {missionId s, missionquality, ret}
@@ -1553,7 +1566,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if not self.server.db.accept_mission(char_id, mission_id):
             s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 3})
             return
-        s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 0})
+        # v235 (dataVersion >= 184) AcceptMissionSuccess(request.mission):
+        # field 3 MUST carry the ownmission blob or the accept handler NREs.
+        s.push(P.RET_ACCEPT_MISSION, {
+            0: str(mission_id), 1: 0, 2: 0,
+            3: P.encode_ownmission(str(mission_id), 1, 0, [0, 0, 0, 0])})
         self._sync_missions(s, char_id)
         log.info("char %d accepted mission %d", char_id, mission_id)
 
@@ -1574,6 +1591,26 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             self._claim_daily_mission(s, char_id, mission_id)
             return
         mrow = self.server.db.get_mission(char_id, mission_id)
+        # Class-7 online missions have no economy.MISSIONS entry; the client
+        # auto-claims them on COMPLETE (MissionManager.SetMissionState): pay
+        # the ShowRewardData items and clear the row + online state.
+        om = self._online_mission_state(s, char_id)
+        if (om is not None and om["state"] == 2
+                and om["mission_id"] == mission_id):
+            if mrow is None or mrow["progress"] < economy.online_mission_require(
+                    om["online_id"]):
+                s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 3})
+                return
+            self.server.db.finish_mission(char_id, mission_id)
+            reward = self._online_mission_reward(char_id)
+            if reward:
+                self._grant_reward_items(char_id, reward)
+                self._sync_backpack(s, char_id)
+            s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 0})
+            self._sync_missions(s, char_id)
+            log.info("char %d claimed online mission %s (reward %r)",
+                     char_id, om["online_id"], reward)
+            return
         mdef = economy.MISSIONS.get(mission_id)
         if mrow is None or mdef is None:
             # ret_complete_mission(521) {missionId s, ret}
@@ -1605,6 +1642,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if self.server.db.get_mission(char_id, mission_id) is None:
             # ret_abandon_mission(522) {missionId s, ret}
             s.push(P.RET_ABANDON_MISSION, {0: str(mission_id), 1: 2})
+            return
+        # scuffle online missions abandon via _abandon_online_mission so the
+        # copy scene's online state flips back to idle.
+        if self._abandon_online_mission(s, char_id, mission_id):
             return
         self.server.db.finish_mission(char_id, mission_id)
         s.push(P.RET_ABANDON_MISSION, {0: str(mission_id), 1: 0})
@@ -3123,6 +3164,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             wp.map_id, P.LOCAL_NPC_DIE,
             {0: economy.NPC_KINDS[npc.kind]["npcdataid"], 3: 0})
         s.respond(msg, {0: 0})
+        # advance the accepted online mission when its target NPC drops
+        self._bump_online_mission(
+            s, wp.char_id, economy.NPC_KINDS[npc.kind]["npcdataid"],
+            wp.map_id)
         for item_id, cnt in drops.items():
             db.add_item(wp.char_id, item_id, cnt)
             # drop_item_info's body IS the flat SprotoType.drop_item_info
@@ -4469,6 +4514,150 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
 
     def _day_index(self) -> int:
         return int(time.time()) // 86400
+
+    # -- online missions (scuffle pane, Class-7 kill missions) ---------------
+    # The scuffle copy scene 1201 exposes ONE daily "online mission" through
+    # its copyscene_info.str (an OnlineMissionData id) + state. The panel
+    # (NewActivityInfoRootLogic.UpdateScuffleInfo) Accept/GiveUp/Refresh
+    # buttons map to accept_mission{onlineId} / abandon_mission /
+    # refresh_online_misison(309). Server-side state:
+    #   0 idle (accept button) -> 1 accepted -> 2 complete (reward claimed
+    #                             via complete_mission; Class 7 auto-claims).
+    # refresh re-rolls the mission (cost = HangupMissionCost GOLD/ingots).
+
+    def _online_mission_key(self, char_id: int, suffix: str = "") -> str:
+        return "online_mission_%s%s" % (economy.day_key(), suffix)
+
+    def _online_mission_state(self, s: Session, char_id: int):
+        """Roll today's online mission if missing; return its wire state."""
+        db = self.server.db
+        key = self._online_mission_key(char_id)
+        oid = db.get_progress(char_id, key)
+        if not oid:
+            level = db.get_level(char_id)
+            oid = economy.roll_online_mission(level)
+            if not oid:
+                return None
+            db.set_progress(char_id, key, int(oid))
+        om = economy.ONLINE_MISSIONS.get(str(oid))
+        if om is None:
+            return None
+        state = int(db.get_progress(char_id, key + "_state") or 0)
+        return {"online_id": str(oid), "mission_id": om["mission_id"],
+                "star": om["star"], "state": state}
+
+    def _online_mission_reward(self, char_id: int) -> list:
+        """Reward list for the active online mission (ShowRewardData)."""
+        om = self._online_mission_state(None, char_id)
+        if not om:
+            return []
+        sr = economy._show_reward(
+            economy.ONLINE_MISSIONS[om["online_id"]]["show_reward"]) or {}
+        items = list(sr.get("items", {}).items())
+        return [(i, c) for i, c in items if int(c or 0) > 0]
+
+    async def h_refresh_online_misison(self, s: Session, msg) -> None:
+        """refresh_online_misison(309) — re-roll the daily online mission.
+
+        The client fires this after locally checking HangupMissionCost GOLD
+        (ingots). There is no response class: the panel refreshes from the
+        sync_copyscenes_info push we emit with the new roll.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        db = self.server.db
+        if db.get_currency(char_id, economy.CURRENCY_INGOT) < \
+                economy.HANGUP_MISSION_COST:
+            log.info("char %d online refresh denied (need %d ingots)",
+                     char_id, economy.HANGUP_MISSION_COST)
+            return
+        db.add_currency(char_id, economy.CURRENCY_INGOT,
+                        -economy.HANGUP_MISSION_COST)
+        # drop today's roll + accepted mission so the next state is idle
+        key = self._online_mission_key(char_id)
+        old_oid = db.get_progress(char_id, key)
+        db.set_progress(char_id, key, 0)
+        db.set_progress(char_id, key + "_state", 0)
+        if old_oid:
+            om = economy.ONLINE_MISSIONS.get(str(old_oid), {})
+            if om.get("mission_id") and \
+                    db.get_mission(char_id, om["mission_id"]) is not None:
+                db.finish_mission(char_id, om["mission_id"])
+        self._online_mission_state(s, char_id)     # re-roll deterministically
+        await self._push_copyscenes(s, char_id)
+        self._sync_backpack(s, char_id)
+        log.info("char %d refreshed online mission (ingots -%d)",
+                 char_id, economy.HANGUP_MISSION_COST)
+
+    async def _push_copyscenes(self, s: Session, char_id: int) -> None:
+        blobs = await self._copyscenes_info_blobs(s, char_id)
+        s.push(P.SYNC_COPYSCENES_INFO,
+               {0: sproto.encode_object_array(blobs)})
+
+    def _accept_online_mission(self, s: Session, char_id: int,
+                               mission_id: int, online_id: str) -> bool:
+        """Accept a Class-7 online mission; false when already in progress.
+
+state 0 (idle) and state 2 (completed) both show the Accept button; those
+missions are Repeat=1 so re-accepting restarts the same kill count."""
+        om = self._online_mission_state(s, char_id)
+        if om is None or om["online_id"] != str(online_id) or \
+                om["state"] not in (0, 2):
+            return False
+        if not self.server.db.accept_mission(char_id, mission_id):
+            return False
+        db = self.server.db
+        db.set_progress(char_id, self._online_mission_key(char_id) + "_state",
+                        1)
+        # v235 AcceptMissionSuccess(request.mission) copies parm into the
+        # mission; CompleteMissionSuccess later reads parm[1] back as the
+        # OnlineMissionData id for the MissionPass reward popup.
+        s.push(P.RET_ACCEPT_MISSION, {
+            0: str(mission_id), 1: 0, 2: 0,
+            3: P.encode_ownmission(str(mission_id), 1, 0,
+                                   [0, int(online_id), 0, 0])})
+        self._sync_missions(s, char_id)
+        return True
+
+    def _abandon_online_mission(self, s: Session, char_id: int,
+                                mission_id: int) -> bool:
+        om = self._online_mission_state(s, char_id)
+        if om is None or om["mission_id"] != mission_id or om["state"] != 1:
+            return False
+        self.server.db.finish_mission(char_id, mission_id)
+        db = self.server.db
+        db.set_progress(char_id, self._online_mission_key(char_id) + "_state",
+                        0)
+        s.push(P.RET_ABANDON_MISSION, {0: str(mission_id), 1: 0})
+        self._sync_missions(s, char_id)
+        return True
+
+    def _bump_online_mission(self, s: Session, char_id: int, npc_data_id,
+                             map_id) -> None:
+        """Advance the accepted online mission when the target NPC dies."""
+        om = self._online_mission_state(s, char_id)
+        if om is None or om["state"] != 1:
+            return
+        if economy.online_mission_target(om["online_id"]) != str(npc_data_id):
+            return
+        mid = om["mission_id"]
+        mrow = self.server.db.get_mission(char_id, mid)
+        if mrow is None or mrow["state"] != 1:
+            return
+        target = economy.online_mission_require(om["online_id"])
+        prog = min(mrow["progress"] + 1, target)
+        self.server.db.set_mission_progress(
+            char_id, mid, prog, 1 if prog >= target else 0)
+        s.push(P.SET_MISSION_PARAM, {0: str(mid), 1: 1, 2: prog})
+        if prog >= target:
+            db = self.server.db
+            db.set_progress(char_id,
+                            self._online_mission_key(char_id) + "_state", 2)
+            s.push(P.SET_MISSION_STATE, {0: str(mid), 1: 2})
+            log.info("char %d online mission %s complete (kill target %s)",
+                     char_id, om["online_id"], npc_data_id)
 
     # -- sign-in state -------------------------------------------------------
     # Both panels were previously wired to `h_info_burst`/fire-and-forget with

@@ -6,6 +6,39 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — online missions (scuffle pane, Class-7 kill missions)
+
+- **Online missions end-to-end**, driven by the REAL OnlineMissionData /
+  MissionData / MissionRequireData / ShowRewardData tables and the decompiled
+  scuffle pane flow (`NewActivityInfoRootLogic.UpdateScuffleInfo`). The scuffle
+  copy scene 1201 now carries the day's rolled mission in its copyscene_info
+  `str` (OnlineMissionData id) + `state` (0 idle / 1 accepted / 2 complete);
+  `economy.roll_online_mission(level)` does the weighted pick by level band
+  (74 rows), `MISSION_REQUIRE` supplies the RequireNum kill count.
+- **accept_mission{missionId, onlineId}** routes the onlineId (field 1) to the
+  online-mission state machine: it accepts the Class-7 mission, flips copy
+  state to 1, and pushes `ret_accept_mission` **with field 3 = ownmission**
+  whose `parm[1]` carries the numeric OnlineMissionData id — the v235 handler
+  `AcceptMissionSuccess(request.mission)` copies parm into the mission and
+  `CompleteMissionSuccess` reads parm[1] back for the MissionPass reward
+  popup. The regular accept path now sends the same field-3 blob (previously
+  it would NRE the client at accept on dataVersion >= 184).
+- **Kill progression + auto-claim**: `h_attack_local_npc` bumps the accepted
+  mission when the killed NPC's NpcData row id equals the Class-7 Target,
+  pushing `set_mission_param` progress and, at RequireNum,
+  `set_mission_state`=COMPLETE. Class-7 missions auto-send `complete_mission`;
+  `h_complete_mission` pays the real ShowRewardData reward and finishes the
+  row.
+- **refresh_online_misison(309)** re-rolls for `HangupMissionCost` GOLD (=
+  ingots), dropping the accepted mission and pushing a fresh
+  sync_copyscenes_info list. `abandon_mission` on an active online mission
+  flips the pane back to idle.
+- Specs: `REFRESH_ONLINE_MISISON=309` (request `{}`, no response class);
+  `RET_ACCEPT_MISSION` += `3:"o"`. `MissionRequireData` joined the
+  extraction set. 8 new/integrated scuffle+online tests (roll visibility,
+  accept/abandon parm wiring, ingot-costed refresh, kill-bump + claim payout,
+  per-character isolation); full suite 222 passed.
+
 ## 2026-12-10 (server) — slot machine faithful to v235 + storage-pack push fix
 
 - **Slot machine now matches the real client semantics.** Spins cost

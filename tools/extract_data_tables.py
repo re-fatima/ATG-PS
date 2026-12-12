@@ -62,6 +62,16 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                # pack flows (246/273/276/260/648/272) are sourced from these
                # real tables instead of hand-rolled shapes.
                "CopySceneData", "CopySceneRewardData", "ScuffleData",
+               # online missions (scuffle pane): the copy scene 1201's `str`
+               # field carries an OnlineMissionData id -> MissionId (Class-7
+               # kill-monster missions accepted via accept_mission{onlineId}).
+               "OnlineMissionData",
+               # kill-mission target counts (RequireNum) keyed by the
+               # MissionData.LogicID of Class-7 / kill-monster missions.
+               "KillTargetMissionData",
+               # per-kill-mission required count (RequireNum) keyed by
+               # MissionData.LogicID; the scuffle pane renders "n/RequireNum".
+               "MissionRequireData",
                "DailyExpData", "BarFightCopyData", "SurviveBattleData",
                "BigPackageData", "BigPackageTimeListData",
                "SexMiniData", "SexMiniRewardData",

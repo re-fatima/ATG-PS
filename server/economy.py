@@ -330,6 +330,115 @@ MISSIONS = {
 
 DAILY_MISSION_IDS = [2001]
 
+# --- online missions (scuffle pane, Class-7 kill missions) -------------------
+# The scuffle copy scene 1201 (CopySceneData SubType 20) shows ONE online
+# mission rolled once per day from OnlineMissionData. The panel
+# (NewActivityInfoRootLogic.UpdateScuffleInfo) renders it when the copy's
+# copyscene_info.str holds an OnlineMissionData id. Every row maps to a
+# Class-7 MissionData whose LogicID resolves to a MissionRequireData RequireNum
+# kill count; the reward preview comes from its ShowReward ShowRewardData row.
+# refresh_online_misison(309) re-rolls it for HangupMissionCost GOLD (= ingots,
+# see CURRENCY_BY_PRICE_TYPE — MONEY_TYPE.GOLD is the gold-bar currency).
+ONLINE_MISSION_COPY_SCENE = 1201      # CopySceneData id of the scuffle
+ONLINE_MISSION_STATE = {0: "idle", 1: "accepted", 2: "complete"}
+
+
+def _load_online_missions() -> dict:
+    out = {}
+    for r in (GD.game_tables().get("OnlineMissionData") or []):
+        oid = str(r.get("ID") or "")
+        if not oid or not str(r.get("MissionId") or "").isdigit():
+            continue
+        try:
+            out[oid] = {
+                "mission_id": int(r["MissionId"]),
+                "level_min": int(r.get("LevelMin") or 1),
+                "level_max": int(r.get("LevelMax") or 80),
+                "star": int(r.get("MissionStar") or 0),
+                "weights": int(r.get("Weights") or 0),
+                "drop_id": str(r.get("DropID") or ""),
+                "show_reward": str(r.get("ShowReward") or ""),
+            }
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+ONLINE_MISSIONS = _load_online_missions()
+
+
+def _load_mission_require() -> dict:
+    out = {}
+    for r in (GD.game_tables().get("MissionRequireData") or []):
+        lid = str(r.get("ID") or "")
+        qty = r.get("RequireNum")
+        if lid and qty:
+            try:
+                out[lid] = int(qty)
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+MISSION_REQUIRE = _load_mission_require()
+
+# refresh_online_misison cost in GOLD (ingots) — ConfigData HangupMissionCost
+# ("刷新挂机任务消耗金条"): the client reads ConfigData by the same key and only
+# sends 309 after GameMoneyHelper.BeforeCheckBuy passes client-side.
+HANGUP_MISSION_COST = 20
+for _cfg in (GD.game_tables().get("ConfigData") or []):
+    if str(_cfg.get("Key")) == "HangupMissionCost":
+        try:
+            HANGUP_MISSION_COST = int(_cfg.get("ContentValue"))
+        except (TypeError, ValueError):
+            pass
+        break
+
+
+def roll_online_mission(level: int):
+    """Weighted OnlineMissionData pick for a player's level band (Weights)."""
+    import random
+    pool = [(oid, om) for oid, om in ONLINE_MISSIONS.items()
+            if om["level_min"] <= level <= om["level_max"]]
+    if not pool:
+        return None
+    total = sum(om["weights"] for _, om in pool)
+    if total <= 0:
+        return pool[random.randrange(len(pool))][0]
+    draw = random.randint(1, total)
+    for oid, om in pool:
+        draw -= om["weights"]
+        if draw <= 0:
+            return oid
+    return pool[-1][0]
+
+
+def online_mission_require(online_id: str) -> int:
+    """Kill count the client renders as 'progress/RequireNum'."""
+    om = ONLINE_MISSIONS.get(str(online_id))
+    if not om:
+        return 1
+    mdef = None
+    for r in (GD.game_tables().get("MissionData") or []):
+        if str(r.get("ID")) == str(om["mission_id"]):
+            mdef = r
+            break
+    if not mdef:
+        return 1
+    return int(MISSION_REQUIRE.get(str(mdef.get("LogicID")), 1))
+
+
+def online_mission_target(online_id: str):
+    """The NpcData id the Class-7 mission asks the player to kill."""
+    om = ONLINE_MISSIONS.get(str(online_id))
+    if not om:
+        return None
+    for r in (GD.game_tables().get("MissionData") or []):
+        if str(r.get("ID")) == str(om["mission_id"]):
+            return str(r.get("Target")) if r.get("Target") else None
+    return None
+
+
 # --- combat / npcs ------------------------------------------------------------
 # skills: real per-class skill groups from SkillData merged over the legacy
 # generic set

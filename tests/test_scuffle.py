@@ -21,7 +21,25 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import server  # noqa: F401  (pytest fixture)
-from tests.test_economy import login_and_pick
+from tests.test_economy import (decode_object_array, fresh_account,
+                                 login_and_pick)
+
+
+def _scuffle_blob(elems):
+    """Decode the copyscene_info blob whose copy id is 1201 (the scuffle)."""
+    if not isinstance(elems, list):
+        elems = decode_object_array(sproto.as_bytes(elems))
+    for e in elems:
+        d = sproto.decode_typed(e, {0: "s", 1: "i", 2: "i", 3: "i",
+                                    4: "s", 5: "i", 6: "i"})
+        if d[0] == "1201":
+            return d
+    return None
+
+
+async def _ask_copyscenes(c):
+    resp = await c.rpc(P.ASK_COPYSCENES_INFO, {})
+    return _scuffle_blob(resp.body[0])
 
 
 def _set_level(srv, char_id, level):
@@ -100,3 +118,162 @@ async def test_ask_pickup_item_accepted(server):
     await c.send_request(P.ASK_PICKUP_ITEM, {0: 1})      # an npc corpse id
     # explicit close proves the session survived the two junk pickups
     await c.close()
+
+
+# -- online missions (scuffle pane, Class-7 kill missions) -------------------
+
+def _online_key(srv, char_id, suffix=""):
+    from server import economy
+    return "online_mission_%s%s" % (economy.day_key(), suffix)
+
+
+@pytest.mark.asyncio
+async def test_online_mission_roll_in_copy_info(server):
+    """The scuffle's copyscene_info.str carries the rolled OnlineMissionData
+    id and state=0 (idle) before anything is accepted."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "OnlineRoll")
+    from server import economy
+
+    d = await _ask_copyscenes(c)
+    assert d is not None
+    assert d[4] in economy.ONLINE_MISSIONS, "str must be a real OnlineMissionData id"
+    assert d[6] == 0, "fresh roll is idle"
+    # the roll persists under today's progress key (int stored, str read)
+    assert str(srv.db.get_progress(char_id, _online_key(srv, char_id))) == d[4]
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_online_mission_accept_abandon(server):
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "OnlineAccept")
+    from server import economy
+
+    d = await _ask_copyscenes(c)
+    online_id, mid = d[4], int(economy.ONLINE_MISSIONS[d[4]]["mission_id"])
+
+    # accept via accept_mission{missionId, onlineId}; the response resolves to
+    # the ret_accept_mission push carrying the ownmission blob.
+    resp = await c.rpc(P.ACCEPT_MISSION, {0: str(mid), 1: online_id})
+    assert sproto.as_str(resp.body[0]) == str(mid)
+    assert resp.body[2] == 0
+    assert resp.body[3], "v235 handler needs the ownmission at field 3"
+    om = sproto.as_bytes(resp.body[3])
+    parsed = sproto.decode_typed(om, {0: "s", 1: "i", 2: "i", 3: "ia"})
+    assert parsed[0] == str(mid)
+    assert parsed[3][1] == int(online_id), "parm[1] feeds CompleteMissionSuccess"
+
+    # mission accepted into the table + copy state flips to 1
+    assert srv.db.get_mission(char_id, mid) is not None
+    d = await _ask_copyscenes(c)
+    assert d[6] == 1, "active online mission state"
+    assert srv.db.get_progress(char_id, _online_key(srv, char_id, "_state")) == 1
+
+    # give up -> state back to idle and mission row dropped
+    resp = await c.rpc(P.ABANDON_MISSION, {0: str(mid)})
+    assert resp.body[1] == 0
+    assert srv.db.get_mission(char_id, mid) is None
+    d = await _ask_copyscenes(c)
+    assert d[6] == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_online_mission_refresh_costs_ingots(server):
+    """refresh_online_misison(309) re-rolls for HangupMissionCost GOLD
+    (= ingots), drops the accepted mission and pushes a fresh copy list."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "OnlineRefresh")
+    from server import economy
+
+    cost = economy.HANGUP_MISSION_COST
+    srv.db.add_currency(char_id, economy.CURRENCY_INGOT, 100)
+    ingot_before = srv.db.get_currency(char_id, economy.CURRENCY_INGOT)
+    assert ingot_before >= cost
+
+    d = await _ask_copyscenes(c)
+    online_id, mid = d[4], int(economy.ONLINE_MISSIONS[d[4]]["mission_id"])
+    await c.rpc(P.ACCEPT_MISSION, {0: str(mid), 1: online_id})
+    assert srv.db.get_mission(char_id, mid) is not None
+
+    # fire-and-forget: no response class, the panel refreshes from the
+    # sync_copyscenes_info push.
+    await c.send_request(P.REFRESH_ONLINE_MISISON, {})
+    push = await c.next_push(P.SYNC_COPYSCENES_INFO)
+    fresh = _scuffle_blob(push.body[0])
+    assert fresh is not None
+    assert srv.db.get_mission(char_id, mid) is None, "old mission dropped"
+    assert srv.db.get_currency(char_id, economy.CURRENCY_INGOT) == \
+        ingot_before - cost
+    assert fresh[6] == 0                    # reroll is idle again
+    assert srv.db.get_progress(char_id, _online_key(srv, char_id, "_state")) == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_online_mission_kill_bump_then_claim(server):
+    """Killing the target NPC advances the mission; when the count reaches
+    RequireNum the client is pushed COMPLETE and complete_mission pays the
+    real ShowRewardData reward."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "OnlineKiller")
+    from server import economy
+
+    d = await _ask_copyscenes(c)
+    online_id, mid = d[4], int(economy.ONLINE_MISSIONS[d[4]]["mission_id"])
+    target_npc = economy.online_mission_target(online_id)
+    require = economy.online_mission_require(online_id)
+    assert target_npc and require > 1
+
+    await c.rpc(P.ACCEPT_MISSION, {0: str(mid), 1: online_id})
+    # seed progress to require-1 (state stays ACCEPTED) so a single kill
+    # finishes the mission
+    srv.db.set_mission_progress(char_id, mid, require - 1, 1)
+
+    sess = _session(srv, char_id)
+    assert sess is not None
+    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+
+    srv.handlers._bump_online_mission(sess, char_id, target_npc,
+                                      sess.world_player.map_id)
+    # progress push + completion push reach the client
+    param = await c.next_push(P.SET_MISSION_PARAM)
+    assert sproto.as_str(param.body[0]) == str(mid)
+    assert param.body[2] == require
+    state = await c.next_push(P.SET_MISSION_STATE)
+    assert sproto.as_str(state.body[0]) == str(mid)
+    assert state.body[1] == 2                 # MISSION_STATE.COMPLETE
+    assert srv.db.get_progress(char_id, _online_key(srv, char_id, "_state")) == 2
+
+    # the client auto-sends complete_mission for Class-7 missions
+    resp = await c.rpc(P.COMPLETE_MISSION, {0: str(mid)})
+    assert resp.body[1] == 0
+    assert srv.db.get_mission(char_id, mid) is None
+    reward = srv.handlers._online_mission_reward(char_id)
+    granted_gold = sum(cnt for i, cnt in reward if i == economy.CURRENCY_CASH)
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
+        gold_before + granted_gold, "online reward paid into the balance"
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_online_mission_state_isolated_per_char(server):
+    """Two characters see independent online-mission rolls/states."""
+    srv, _gate, game_port = server
+    c1, char1 = await login_and_pick(game_port, "OnlineIsolA")
+    c2, char2 = await login_and_pick(game_port, "OnlineIsolB",
+                                     account=fresh_account(srv))
+    from server import economy
+
+    d1 = await _ask_copyscenes(c1)
+    d2 = await _ask_copyscenes(c2)
+    assert d1[4] in economy.ONLINE_MISSIONS and d2[4] in economy.ONLINE_MISSIONS
+    assert d2[6] == 0
+    # states are independent: accepting on A leaves B idle
+    mid1 = int(economy.ONLINE_MISSIONS[d1[4]]["mission_id"])
+    await c1.rpc(P.ACCEPT_MISSION, {0: str(mid1), 1: d1[4]})
+    assert srv.db.get_progress(char1, _online_key(srv, char1, "_state")) == 1
+    assert srv.db.get_progress(char2, _online_key(srv, char2, "_state")) == 0
+    await c1.close()
+    await c2.close()

@@ -283,14 +283,26 @@ class PvpHandlersMixin:
         lvl = db.get_level(char_id)
         in_level = ((not cdef.get("min_level") or lvl >= cdef["min_level"])
                     and (not cdef.get("max_level") or lvl <= cdef["max_level"]))
-        return sproto.encode_object({
+        blob = {
             0: str(copy_id),
             1: remain,
             2: 3 if cleared else 0,
             3: 1,
             5: 1 if in_level else 0,
             6: 1 if cleared else 0,
-        })
+        }
+        # The scuffle (SubType 20) carries the day's online mission in
+        # str(4) + state(6): NewActivityInfoRootLogic.UpdateScuffleInfo reads
+        # copyscene_info.str as the OnlineMissionData id and state to choose
+        # the Accept/GiveUp/Refresh button, exactly matching the AcceptMission
+        # onlineId the accept handler keys on.
+        if (economy.ONLINE_MISSIONS
+                and str(copy_id) == str(economy.ONLINE_MISSION_COPY_SCENE)):
+            om = self._online_mission_state(None, char_id)
+            if om is not None:
+                blob[4] = om["online_id"]
+                blob[6] = om["state"]
+        return sproto.encode_object(blob)
 
     async def h_copy_swipe_out(self, s: Session, msg) -> None:
         """copy_swipe_out {copyInfoId(str), reaminItem}.
