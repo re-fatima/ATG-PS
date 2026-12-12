@@ -1210,6 +1210,43 @@ class PvpHandlersMixin:
         log.info("char %s started ladder fight vs %s (score %d)",
                  row["name"], battle["opp_name"], battle["opp_score"])
 
+    async def h_real_pvp_register(self, s: Session, msg) -> None:
+        """real_pvp_register {state} — toggle the live (real-time) 1v1 queue.
+
+        state=1 joins the live-pvp matching queue; state=0 leaves it. The two
+        pushes the client's NetReceiver wires for live pvp are EXERCISED on a
+        match: a second queued player is paired immediately and BOTH receive
+        the empty real_pvp_state(548) (arena state) followed by the empty
+        real_pvp_start(549), whose handler calls SceneManager.StartGame() and
+        locks the player into the fight. Pairing is first-come-first-served,
+        so a queue of three matches the oldest two; the survivor stays queued
+        for the next entrant.
+        """
+        row = self._require_char(s)
+        if row is None:
+            return
+        char_id = row["id"]
+        state = self._int(msg.body.get(0, 1), 1)
+        queue = self.server.real_pvp_queue
+        if state == 0:
+            if char_id in queue:
+                queue.remove(char_id)
+            log.info("char %s left the live-pvp queue", row["name"])
+        elif char_id not in queue:
+            queue.append(char_id)
+            log.info("char %s joined the live-pvp queue (len %d)",
+                     row["name"], len(queue))
+            if len(queue) >= 2:
+                opponent_a = queue.pop(0)
+                opponent_b = queue.pop(0)
+                for cid in (opponent_a, opponent_b):
+                    conn = self.server.sessions.get(cid)
+                    if conn is not None:
+                        conn.push(P.REAL_PVP_STATE, {})
+                        conn.push(P.REAL_PVP_START, {})
+                        log.info("char %d real-pvp matched", cid)
+        s.respond(msg, {})
+
     async def h_rank_pvp_player_attack(self, s: Session, msg) -> None:
         """rank_pvp_player_attack {damage(0)} — resolve the ladder fight."""
         db = self.server.db

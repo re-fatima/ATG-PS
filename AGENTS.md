@@ -3,6 +3,27 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, team random/PVP matching sweep)
+
+- **`real_pvp_register` (138) implemented** (was `h_noop`). `{state}` toggles
+  the live 1v1 queue (`server.real_pvp_queue`, FIFO); state=0 leaves, state=1
+  joins. When a 2nd player joins, both are paired immediately and each
+  receives the empty `real_pvp_state`(548) + empty `real_pvp_start`(549)
+  pushes — the only client-side entry to a live-pvp fight
+  (`real_pvp_start_handler` → `SceneManager.StartGame`; the NetReceiver wires
+  both as pushes). Dropped connections are purged from the queue.
+- **`random_select_ok` (610) now emitted on every auto-match landing.**
+  `h_random_select_team` already formed/joined teams, but never pushed 610,
+  so on the real client a matched solo stayed in "searching" forever
+  (`random_select_ok_handler` is what closes the wait and opens TeamRootNew).
+  Now a teamless player dropped into a matching team, both partners of a solo
+  pair, and every solo drained by a leader's active match all get
+  `random_select_ok {id(goal str), type1(int)}`.
+- Tests: `test_real_pvp_register_matches_pair` (queue/FS/leave + 548/549
+  empty-body pushes to both), `random_select_ok` assertions added to
+  `test_solo_match_pairs_two_queued_players` and
+  `test_leader_match_drains_queued_solo`. Suite green.
+
 ## Latest changes (2026-12-10, AOI in-world broadcast wire fixes)
 
 - **AOI_ADD (505), AOI_UPDATE_MOVE (507), AOI_STOP_MOVE (513), AOI_REMOVE

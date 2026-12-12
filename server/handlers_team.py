@@ -408,7 +408,22 @@ class TeamHandlersMixin:
             db.add_team_member(team_id, cid, member_type=1)
             joined.append(cid)
             pool.pop(cid, None)
+            # the auto-matched solo player pops the team UI (610 opens
+            # TeamRootNew); the leader's team screen already shows them.
+            self._push_random_select_ok(cid, goal_id, goal_type)
         return joined
+
+    def _push_random_select_ok(self, char_id: int, goal_id: str,
+                               goal_type: int) -> None:
+        """random_select_ok(610) {id(str), type1(int)} — auto-match landed.
+
+        The client's random_select_ok_handler closes the matching wait and
+        opens TeamRootNew (the team/group screen); without it a player who
+        auto-matched into a team is never taken out of the "searching" state.
+        """
+        self._push_to_char(char_id, P.RANDOM_SELECT_OK, {
+            0: goal_id, 1: goal_type,
+        })
 
     def _pair_solo(self, goal_id: str, goal_type: int, char_id: int):
         """Form a team from two queued solo players for the same goal.
@@ -431,6 +446,9 @@ class TeamHandlersMixin:
         # keep matching so later solo players can fill the team up to the cap
         self._team_pool(goal_id, goal_type)[team["id"]] = True
         self._push_team(db.get_team(team["id"]))
+        # both were solo seekers: each one's client pops the team UI now
+        self._push_random_select_ok(partner, goal_id, goal_type)
+        self._push_random_select_ok(char_id, goal_id, goal_type)
         return team["id"]
 
     async def h_random_select_team(self, s, msg) -> None:
@@ -461,6 +479,7 @@ class TeamHandlersMixin:
                     continue
                 db.add_team_member(t, char_id, member_type=1)
                 self._push_team(db.get_team(t))
+                self._push_random_select_ok(char_id, goal_id, goal_type)
                 placed = True
                 break
             if not placed:

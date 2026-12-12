@@ -669,6 +669,49 @@ async def test_rank_pvp_ladder_flow(server):
 
 
 @pytest.mark.asyncio
+async def test_real_pvp_register_matches_pair(server):
+    """real_pvp_register(138) toggles the live 1v1 queue; two queued players
+    are paired and both receive real_pvp_state(548)+real_pvp_start(549).
+
+    The v235 NetReceiver wires real_pvp_state and real_pvp_start as pushes
+    (548 no-op, 549 -> SceneManager.StartGame) — this is the ONLY client-side
+    entry to the live-pvp fight, so the match making must exercise those
+    exact pushes with empty bodies (the client's request classes have no
+    fields).
+    """
+    srv, gate_port, game_port = server
+    a, a_id = await login_and_pick(game_port, "LiveA")
+    b, b_id = await login_and_pick(
+        game_port, "LiveB", account=fresh_account(srv))
+    c, c_id = await login_and_pick(
+        game_port, "LiveC", account=fresh_account(srv))
+
+    # one player joins the queue and waits (no partner yet)
+    await a.rpc(P.REAL_PVP_REGISTER, {0: 1})
+    assert await a.next_push(P.REAL_PVP_STATE, timeout=1.0) is None
+    assert srv.real_pvp_queue == [a_id]
+
+    # the second player's join pairs both: FIFO match, queue drained
+    await b.rpc(P.REAL_PVP_REGISTER, {0: 1})
+    for cli in (a, b):
+        state = await cli.next_push(P.REAL_PVP_STATE, timeout=3.0)
+        start = await cli.next_push(P.REAL_PVP_START, timeout=3.0)
+        assert state is not None and state.body == {}, "548 empty push"
+        assert start is not None and start.body == {}, "549 empty push"
+    assert srv.real_pvp_queue == []
+
+    # a third player leaves without ever matching
+    await c.rpc(P.REAL_PVP_REGISTER, {0: 1})
+    assert srv.real_pvp_queue == [c_id]
+    await c.rpc(P.REAL_PVP_REGISTER, {0: 0})
+    assert srv.real_pvp_queue == []
+
+    await a.close()
+    await b.close()
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_tower_climb_and_rewards(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Climber")

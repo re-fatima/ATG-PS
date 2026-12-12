@@ -6,6 +6,26 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — Team random/PVP matching sweep (138/548/549/610)
+
+- **`real_pvp_register` (138) is no longer a no-op.** The handler toggles the
+  live 1v1 queue (`server.real_pvp_queue`, FIFO per `{state}`) and, when a
+  second player joins, pairs them immediately, pushing the empty
+  `real_pvp_state`(548) + `real_pvp_start`(549) to each. Those are the two
+  pushes the v235 NetReceiver wires for live PVP (`real_pvp_start_handler`
+  calls `SceneManager.StartGame`); they were never exercised before. Dropped
+  sockets are removed from the queue in `on_disconnect`.
+- **`random_select_ok` (610) fires on every successful auto-match.** The
+  random-select team matcher formed/joined teams but never pushed 610 — whose
+  handler closes the matching wait and opens `TeamRootNew` — so on a real
+  client a matched player stayed stuck in "searching". Emitted now for a
+  teamless player placed into a matching team, for both partners of a solo
+  pair, and for every solo player drained by a leader's active match, with
+  the goal `{id(str), type1(int)}`.
+- Tests: new `test_real_pvp_register_matches_pair` (FIFO pairing, empty
+  548/549 bodies, leave without matching); `random_select_ok` assertions
+  added to the solo-pair and leader-drain team tests.
+
 ## 2026-12-10 (server) — AOI in-world broadcast wire fixes (505/506/507/513)
 
 - **Every in-world visibility push was double-encoded and silently dropped by

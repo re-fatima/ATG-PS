@@ -359,6 +359,13 @@ async def test_solo_match_pairs_two_queued_players(server):
         leader = sproto.decode_typed(sproto.as_bytes(t_a[1]), MEMBER_SPEC)
         assert leader[0] == a_id, "earlier queuer becomes the team leader"
         assert a_id in members_a and b_id in members_a
+        # both solo seekers pop the team UI: random_select_ok(610) carries
+        # the goal {id(string), type1(int)} (random_select_ok_handler opens
+        # TeamRootNew — closes the "searching" state on the real client)
+        for cli in (a, b):
+            ok = await cli.next_push(P.RANDOM_SELECT_OK)
+            assert ok is not None, "random_select_ok push after pairing"
+            assert ok.body[0] == GOAL and ok.body[1] == 1
 
         # both left the solo queue; the verified team syncs state IDLE so the
         # clients stop showing "matching" (the leader's condition is consistent)
@@ -393,6 +400,9 @@ async def test_leader_match_drains_queued_solo(server):
         team_b = await b.next_push(P.UPDATE_TEAM)
         assert member_names(team_b) == {"DrainLead", "DrainSolo"}
         assert not srv.solo_pool.get((GOAL, 1))
+        # the drained solo player is taken out of "searching" by 610
+        ok_b = await b.next_push(P.RANDOM_SELECT_OK)
+        assert ok_b is not None and ok_b.body[0] == GOAL and ok_b.body[1] == 1
     finally:
         await _close(a)
         await _close(b)

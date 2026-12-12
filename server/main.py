@@ -44,6 +44,7 @@ class GameServer:
         self.team_pool: dict = {}        # (goal_id, type) -> {team_id: True}
         self.solo_pool: dict = {}        # (goal_id, type) -> {char_id: 0}
         self.team_copy_sessions: dict = {}  # session -> {team_id, goal_id, goal_type}
+        self.real_pvp_queue: list = []   # char_ids in the live 1v1 matching queue
         # char_id -> live Session for players who picked a character but have
         # not necessarily finished world entry (the world.* registry only
         # knows players past enter_map/map_ready, while team pushes must
@@ -97,6 +98,9 @@ class GameServer:
             self.world.leave(wp)
             session.world_player = None
             self.unregister_session(wp.char_id)
+            # a dropped connection must not stay in the live-pvp queue
+            if wp.char_id in self.real_pvp_queue:
+                self.real_pvp_queue.remove(wp.char_id)
 
     def online_count(self) -> int:
         return self._conn_count
