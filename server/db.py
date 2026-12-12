@@ -862,25 +862,53 @@ class Database:
 
     # -- exp / hp --------------------------------------------------------
     def add_exp(self, char_id: int, amount: int) -> int:
-        """Add exp and level up (1000 exp per level); returns (level, exp)."""
+        """Add exp and level up on the REAL BaseLvData per-level Exp curve.
+
+        The threshold is `BaseLvData.Exp` for the current level (the client's
+        ExpBar divides `CurEXP` by `GetLevelDataByLevel(Level).Exp`). Each
+        level-up moves the character's base HP to the new level's BaseLvData
+        HP while preserving the equipment-granted surplus, and full-heals.
+        Capped at config.MAX_LEVEL (the table's last row).
+
+        Returns (level, exp_left).
+        """
+        from . import game_data as GD
         self._conn.execute(
             "UPDATE characters SET exp = exp + ? WHERE id = ?",
             (amount, char_id),
         )
         row = self._conn.execute(
-            "SELECT level, exp FROM characters WHERE id = ?", (char_id,)
+            "SELECT level, exp, max_hp, profession FROM characters WHERE id = ?",
+            (char_id,),
         ).fetchone()
-        level, exp = row["level"], row["exp"]
-        while exp >= 1000 * level:
-            exp -= 1000 * level
+        level, exp, max_hp, profession = (row["level"], row["exp"],
+                                          row["max_hp"], row["profession"])
+        leveled = False
+        extra_hp = 0
+        while level < config.MAX_LEVEL:
+            need = GD.base_stats(level, profession).get("exp", 0) or 1000 * level
+            if exp < need:
+                break
+            exp -= need
+            if not leveled:
+                # capture the gear+refine HP surplus over the old base once
+                base_hp = GD.base_stats(level, profession).get("hp", 0)
+                extra_hp = max_hp - base_hp
+                leveled = True
             level += 1
+        if leveled:
+            new_base = GD.base_stats(level, profession).get("hp", 0)
+            max_hp = max(new_base, new_base + extra_hp)   # full heal
             self._conn.execute(
-                "UPDATE characters SET max_hp = max_hp + 10, hp = max_hp + 10"
-                " WHERE id = ?", (char_id,))
-        self._conn.execute(
-            "UPDATE characters SET level = ?, exp = ? WHERE id = ?",
-            (level, exp, char_id),
-        )
+                "UPDATE characters SET level = ?, exp = ?, max_hp = ?,"
+                " hp = ? WHERE id = ?",
+                (level, exp, max_hp, max_hp, char_id),
+            )
+        else:
+            self._conn.execute(
+                "UPDATE characters SET level = ?, exp = ? WHERE id = ?",
+                (level, exp, char_id),
+            )
         self._conn.commit()
         return level, exp
 

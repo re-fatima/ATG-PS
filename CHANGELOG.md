@@ -6,6 +6,19 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — real BaseLvData EXP curve
+
+- **Level-ups now follow the APK's `BaseLvData.Exp` per-level curve instead
+  of the placeholder `1000 * level`.** `ExpLineRootLogic.UpdateExpVal` divides
+  `CurEXP` by `DataManager.GetLevelDataByLevel(Level).Exp`, so each level's
+  threshold is the table row's `Exp` value (1→2 = 400, 2→3 = 720, …, capped at
+  the table's 80 rows via new `config.MAX_LEVEL`). `db.add_exp` returns the
+  residual exp, moves the character's base HP to the new level's real
+  `BaseLvData` value while preserving the equipment-granted surplus
+  (`max_hp - base(level).hp`), and full-heals on each level-up (was +10 hp).
+  Env override `ATG_MAX_LEVEL`. New `tests/test_exp_curve.py` pins the curve,
+  sub-threshold preservation, gear-surplus HP, and the cap.
+
 ## 2026-12-10 (server) — online-mission kill progression actually advances
 
 - **Bug fix: in-world kills now advance the accepted online mission.**

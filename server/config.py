@@ -38,6 +38,9 @@ GATE_HANDOFF_CLOSE = os.environ.get("ATG_GATE_HANDOFF", "1") != "0"
 GAME_VERSION = "1.012.017"
 DATA_VERSION = os.environ.get("ATG_DATA_VERSION", "235")
 UNITY_VERSION = "Unity4.7"
+
+# character level cap (number of BaseLvData rows in the APK table)
+MAX_LEVEL = int(os.environ.get("ATG_MAX_LEVEL", "80"))
 SERVER_ID = 1
 SERVER_NAME = os.environ.get("ATG_SERVER_NAME", "Revival-1")
 

@@ -88,7 +88,7 @@ async def test_retrieve_info_states_follow_level(server):
         # level 1 is below every UnlockLevel -> every row hidden
         assert all(d[1] == 1 for d in rows)
 
-        srv.db.add_exp(char_id, 70_000)          # to level 12 (> row 1 gate)
+        srv.db.add_exp(char_id, 500_000)   # lvl 13 real curve (> row 1, < row 3)
         rows = await _open_retrieve(c, char_id)
         by_id = {d[0]: d[1] for d in rows}
         assert by_id["1"] == 0                   # unlock 11 -> available

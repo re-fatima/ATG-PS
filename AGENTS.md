@@ -1022,6 +1022,17 @@ quickstart, then read this file for the full protocol/RE notes.
   SHOW_REWARD_ITEMS_TIPS(638) — never a session reply (no response class).
   `test_multi_tower_reward_claims`.
 
+## Latest changes (2026-12-10, real EXP curve)
+
+- **Level-ups use the APK `BaseLvData.Exp` curve.** `db.add_exp` was the last
+  placeholder (`1000 * level`); it now levels on each row's real `Exp`
+  threshold (the client's `ExpLineRootLogic` divides `CurEXP` by
+  `GetLevelDataByLevel(Level).Exp`), caps at the table's 80 rows
+  (`config.MAX_LEVEL`, `ATG_MAX_LEVEL` override), preserves the gear+refine HP
+  surplus across a level-up (`max_hp - base(level).hp`), and full-heals. New
+  `tests/test_exp_curve.py`. Test seed note: `tests/test_retrieve.py` reaches
+  level 13 with `500_000` exp on the real curve (70_000 only reached 7).
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235
