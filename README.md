@@ -215,7 +215,7 @@ research/          client dumps, notes, extracted tables
 ## Testing
 
 ```bash
-python3 -m pytest tests/ -q     # full suite (187 passed, 9 skipped, ~1.5 min)
+python3 -m pytest tests/ -q     # full suite (274 passed, ~4.2 min; sim tests run when mono+sim_client are built)
 ```
 
 Every handler ships integration tests that drive a real server over a socket
