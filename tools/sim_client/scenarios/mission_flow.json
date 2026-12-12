@@ -34,6 +34,12 @@
     { "rpc": "complete_mission", "mode": "fb",
       "request": {"missionId": "2001"} },
     { "wait_pushes": 2.0,
-      "see": [ {"tag": "ret_complete_mission"} ] }
+      "see": [ {"tag": "ret_complete_mission"} ] },
+    { "rpc": "chat", "mode": "fb",
+      "request": {"tellId": 99999, "tellName": "", "chatInfo": "hello from mono",
+                  "chattype": 5, "linktype": 0},
+      "note": "private chat to 99999: queued as offline mail + echoed ret_chat(528)" },
+    { "wait_pushes": 1.8,
+      "see": [ {"tag": "ret_chat"} ] }
   ]
 }

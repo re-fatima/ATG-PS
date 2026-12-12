@@ -28,6 +28,23 @@ revival backend + on-device runtime redirect.
   on the unequipped armour that the ORIGINAL `Assembly-CSharp` encoder sends;
   server replies ret_use_item success=0 and the client decodes it — 20 PASS).
 
+## Latest changes (2026-12-10, welfare-flow sim — level reward + sign panels)
+
+- **New `tools/sim_client/scenarios/welfare_flow.json`** — runs WITHOUT world
+  entry (welfare routes only need `_require_char`, so every pushed reply is
+  freshly provoked by the request, no stale world-burst matches): after
+  create, `req_level_reward(674)` → `ret_level_reward` (674) with a 7-level
+  `level_reward` map; `request_sign_week_info` → `ret_request_sign_week_info`
+  (641) `{cur_sign:1, cur_sign_state:True}`; `sign_week` (255) empty body →
+  `ret_sign_week` (643) `{cur_sign:1, cur_sign_state:False}`; `sign_30_day`
+  (254) empty body → `ret_sign_30_day` (642) `{cur_sign:1,..,count:31}`
+  (count = live month-day count). 17 PASS / 0 FAIL.
+- **Sign requests ride empty bodies.** `SignWeekRootLogic`/`SignMonthRootLogic`
+  build `sign_week.request{day}` / `sign_30_day.request{day}` but call
+  `Send<>()` with NO argument, so the wire body is empty (`day` stays local).
+  Server ignores field 0 — correct — and the ret pushes close the wait boxes
+  (255/254). `request_sign_week_info` has an empty request class.
+
 ## Latest changes (2026-12-10, mission-flow sim — sim can now send body-less rpcs)
 
 - **`map_ready` (100) is a body-less frame** — `Protocol.map_ready` exists but
