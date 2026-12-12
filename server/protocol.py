@@ -1144,7 +1144,7 @@ REQUEST_SPECS = {
     UPDATE_PLAYER_MAP_INFO: {0: "i"},           # characterId
     # rank pvp (provisional)
     REQUEST_RANDOM_RANK_PVP_OPPONENT: {},
-    RANK_PVP_PLAYER_ATTACK: {0: "i", 1: "i"},   # damage, opponent hp
+    RANK_PVP_PLAYER_ATTACK: {0: "i", 1: "i"},   # characterId, damage
     RANK_PVP_OTHER_PLAYER_DIE: {},
     REQUEST_RANK_PVP_DATA: {},
     REQUEST_RANK_PVP_HISTORY: {},

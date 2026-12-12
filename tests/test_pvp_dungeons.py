@@ -486,9 +486,10 @@ async def test_rank_pvp_ladder_flow(server):
     start = await _collect_push(c, P.RANK_PVP_START)
     assert start is not None, "rank_pvp_start push after select_pk_character"
 
-    # attack until the server reports the opponent dead
+    # attack until the server reports the opponent dead — the client wire is
+    # {characterId(0), damage(1)}, never damage alone on field 0
     for _ in range(40):
-        resp = await c.rpc(P.RANK_PVP_PLAYER_ATTACK, {0: 60})
+        resp = await c.rpc(P.RANK_PVP_PLAYER_ATTACK, {0: target, 1: 60})
         if resp.body[1] == 0:
             break
     assert resp.body[1] == 0, "opponent hp reaches 0"

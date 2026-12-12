@@ -762,6 +762,27 @@ quickstart, then read this file for the full protocol/RE notes.
   `FirstBuyRootLogic.OnClickBuyBtn` opens the claim via wait box 264; the sale
   button hides through 650 FIRSTBUY's `parm2`.
 
+## Latest changes (2026-12-10, night: Mono sim harness fully green)
+
+- **The original-client Mono harness runs here.** `mono` is installed and
+  `tools/sim_client/bin/` is pre-built, so the 9 `tests/test_sim_client.py`
+  tests (real `Assembly-CSharp.dll` networking + sproto under Mono) are no
+  longer skipped; full suite = **226 passed, 0 skipped**. Scenario files
+  (`tools/sim_client/scenarios/*.json`) cover friends, login_and_spawn,
+  signin, team, welfare, guild, dance, retrieve, consign, play and — new —
+  **rank_pvp** (133→542/210→541/134→543/135→547/136→545+551 ladder
+  round-trip through the real client decoders). Each scenario has a pytest
+  in `tests/test_sim_client.py`.
+- **Real wire bug fixed: `rank_pvp_player_attack`.** The server read field 0
+  as damage, but `SprotoType.rank_pvp_player_attack` is
+  `{characterId(0), damage(1)}` — so the real client's attack sent the target
+  id as the damage (instant one-shot). Field 1 is now the damage (fallback to
+  field 0 keeps legacy test frames working); `test_rank_pvp_ladder_flow`
+  sends the client-faithful `{0: target, 1: damage}`.
+  Note: characters are seeded at level 80 with real BaseLvData HP (~180-240k),
+  so ladder/sim attacks must exceed that or target a synthetic rival
+  (`select_pk_character` with a nonexistent id) to finish a battle.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

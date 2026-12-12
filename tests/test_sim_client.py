@@ -220,6 +220,157 @@ def test_consign_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_friends_scenario():
+    """Friends panel (159/160/126 -> 570/571/534) driven by the ORIGINAL
+    client: a fresh account pulls the random-online list, searches by name and
+    refreshes friend useinfo; every ret push decodes through the client's own
+    read_map (that's what would crash on a wire mismatch)."""
+    r = _run(os.path.join(SCENARIOS, "friends.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc req_random_online_character_list [159] sent (fire-and-forget)" in out, out
+    assert "push ret_random_online_character_list [570] decoded=request" in out, out
+    assert "expect HasFriend_list == True" in out, out
+    assert "rpc search_online_character_by_name [160] sent (fire-and-forget)" in out, out
+    assert "push ret_search_online_character_by_name [571] decoded=request" in out, out
+    assert "rpc request_update_friend_useinfo [126] sent (fire-and-forget)" in out, out
+    assert "push ret_request_update_friend_useinfo [534] decoded=request" in out, out
+    assert "expect type == 1" in out, out
+    assert "rpc character_list [103] decoded=response" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_login_and_spawn_scenario():
+    """The full login + world-entry burst (login_and_spawn.json) decoded by
+    the ORIGINAL client request classes: enter_map/main_player_create/aoi all
+    decode (the exact pushes that crashed the live client in M8)."""
+    r = _run(os.path.join(SCENARIOS, "login_and_spawn.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push enter_map [503] decoded=request" in out, out
+    assert "expect mapInfoId == 11" in out, out
+    assert "push main_player_create [504] decoded=request" in out, out
+    assert "push sync_skill_info [540] decoded=request" in out, out
+    assert "push aoi_update_attribute [510] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_signin_scenario():
+    """Weekly/30-day sign-in (253/255/252/254 -> 641/643/640/642) driven by
+    the ORIGINAL client: claims reward pushes that also decode
+    show_reward_items_tips, and the info refresh pushes carry the claimed
+    day + state fields the SignIn UI reads."""
+    r = _run(os.path.join(SCENARIOS, "signin.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc sign_week [255] sent (fire-and-forget)" in out, out
+    assert "push ret_sign_week [643] decoded=request" in out, out
+    assert "expect cur_sign == 1" in out, out
+    assert "rpc request_sign_week_info [253] sent (fire-and-forget)" in out, out
+    assert "push ret_request_sign_week_info [641] decoded=request" in out, out
+    assert "rpc sign_30_day [254] sent (fire-and-forget)" in out, out
+    assert "push ret_sign_30_day [642] decoded=request" in out, out
+    assert "rpc request_sign_30_day_info [252] sent (fire-and-forget)" in out, out
+    assert "push ret_request_30_day_info [640] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_team_scenario():
+    """Team lifecycle (109/213/165/450/166 -> 518/574) driven by the ORIGINAL
+    client: invite create -> goal reconfig (min/max level) -> list -> urge ->
+    leave; update_team's client-side Team object fields all decode."""
+    r = _run(os.path.join(SCENARIOS, "team.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc req_invite_team [109] sent (fire-and-forget)" in out, out
+    assert "push update_team [518] decoded=request" in out, out
+    assert "expect team.isVerfiy == 1" in out, out
+    assert "expect team.goalId == 1" in out, out
+    assert "rpc req_change_team_goal [213] sent (fire-and-forget)" in out, out
+    assert "expect team.minLevel == 10" in out, out
+    assert "rpc get_team_list [165] sent (fire-and-forget)" in out, out
+    assert "push ret_get_team_list [574] decoded=request" in out, out
+    assert "rpc leave_team [166] sent (fire-and-forget)" in out, out
+    assert "expect HasTeam == False" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_welfare_scenario():
+    """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
+    driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,
+    invest-pack, activity rows (Type/State) and the nested vip card all
+    decode through the client's read_map paths."""
+    r = _run(os.path.join(SCENARIOS, "welfare.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc request_daily_active [261] sent (fire-and-forget)" in out, out
+    assert "push ret_request_daily_active [649] decoded=request" in out, out
+    assert "expect score == 0" in out, out
+    assert "expect daily_actives.6.Type == 5" in out, out
+    assert "rpc request_daily_buy [258] sent (fire-and-forget)" in out, out
+    assert "push ret_request_daily_buy [646] decoded=request" in out, out
+    assert "rpc request_invest_pack [257] sent (fire-and-forget)" in out, out
+    assert "push ret_request_invest_pack [645] decoded=request" in out, out
+    assert "expect invest_pack.0.state == -1" in out, out
+    assert "rpc request_activity_info [225] sent (fire-and-forget)" in out, out
+    assert "push ret_request_activity_info [619] decoded=request" in out, out
+    assert "expect activity_info.101.State == 1" in out, out
+    assert "rpc require_vip_info [299] sent (fire-and-forget)" in out, out
+    assert "push ret_require_vip_info [678] decoded=request" in out, out
+    assert "expect vip.state == -1" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_guild_scenario():
+    """Guild city/domination/boss panels (319/310/195/318/233/194/311/312 ->
+    689/684/599/688/628 + npc_create/count_down) driven by the ORIGINAL
+    client: guild_map_info / domin_info / guild_boss read_map decodes, and
+    entering the boss/domin copy scenes spawns NPCs the client's npc_create
+    request class accepts."""
+    r = _run(os.path.join(SCENARIOS, "guild.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc request_guild_map_info [319] sent (fire-and-forget)" in out, out
+    assert "push ret_request_guild_map_info [689] decoded=request" in out, out
+    assert "expect guild_map_info.101.state == 0" in out, out
+    assert "rpc request_domin_info [310] sent (fire-and-forget)" in out, out
+    assert "push ret_domin_info [684] decoded=request" in out, out
+    assert "expect domin_infos.1.state == 0" in out, out
+    assert "rpc request_guild_map_domine_top [318] sent (fire-and-forget)" in out, out
+    assert "expect my_rank == -1" in out, out
+    assert "rpc open_guild_boss [233] sent (fire-and-forget)" in out, out
+    assert "push ret_open_guild_boss [628] decoded=request" in out, out
+    assert "expect ok == True" in out, out
+    assert "push npc_create [509] decoded=request" in out, out
+    assert "push count_down [553] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_rank_pvp_scenario():
+    """Rank-PvP ladder (133/210/134/135/136 -> 542/541/543/547/545/551)
+    driven by the ORIGINAL client: the opponent picker cards and rankPos
+    list decode, select starts the fight on rank_pvp_start, one lethal
+    attack resolves to the rank_pvp_reward + tiantti_result (win bool,
+    items list) pushes the ladder UI reads."""
+    r = _run(os.path.join(SCENARIOS, "rank_pvp.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc request_random_rank_pvp_opponent [133] sent (fire-and-forget)" in out, out
+    assert "push ret_request_random_rank_pvp_opponent [542] decoded=request" in out, out
+    assert "expect characters.Count == 3" in out, out
+    assert "rpc request_rank_pvp_data [210] sent (fire-and-forget)" in out, out
+    assert "push syn_rank_pvp_data [541] decoded=request" in out, out
+    assert "push ret_request_top_rank_pvp_list [543] decoded=request" in out, out
+    assert "rpc select_pk_character [135] sent (fire-and-forget)" in out, out
+    assert "push rank_pvp_start [547] decoded=request" in out, out
+    assert "rpc rank_pvp_player_attack [136] sent (fire-and-forget)" in out, out
+    assert "push rank_pvp_reward [545] decoded=request" in out, out
+    assert "push tiantti_result [551] decoded=request" in out, out
+    assert "expect win == True" in out, out
+    assert "expect items.Count == 2" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def _seed_consign_listing(tmp_db):
     """Bring up a throwaway server on a temp DB, have the Python harness
     place one consign listing, then shut it down leaving the seeded DB file

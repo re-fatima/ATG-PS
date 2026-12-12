@@ -1038,7 +1038,9 @@ class PvpHandlersMixin:
         if battle is None:
             s.respond(msg, {0: 2})
             return
-        damage = msg.body.get(0, 0)
+        # client wire: {characterId(0), damage(1)} — never read field 0 as the
+        # damage value (that would one-shot the opponent with the target id)
+        damage = msg.body.get(1, msg.body.get(0, 0))
         battle["opp_hp"] = max(0, battle["opp_hp"] - damage)
         s.respond(msg, {0: 0, 1: battle["opp_hp"]})
         if battle["opp_hp"] > 0:

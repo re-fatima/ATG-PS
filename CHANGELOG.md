@@ -6,6 +6,30 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (night) — original-client sim harness fully wired; rank-PvP wire bug fixed
+
+- **Mono harness now runs in this environment** (`mono` installed, pre-built
+  `tools/sim_client/bin/` used). All 9 `tests/test_sim_client.py` tests that
+  were skipped (real `Assembly-CSharp.dll` under Mono) now PASS, so the entire
+  suite is green **without skips**.
+- **Six existing scenario files were not wired into pytest** (friends,
+  login_and_spawn, signin, team, welfare, guild) — now each has a dedicated
+  test asserting the specific original-client decode lines (friend
+  map/list pushes, the spawn burst, sign-in reward + info pushes, team
+  lifecycle pushes, welfare/activity/vip maps, guild city/domin/boss maps).
+- **New `rank_pvp.json` scenario + `test_rank_pvp_scenario`**: the full ladder
+  round-trip (133→542 picker cards + rankPos, 210→541 ladder data,
+  134→543 top list, 135→547 start, 136→545/551 win resolution) driven through
+  the ORIGINAL client request/decode classes.
+- **Real wire bug fixed** (`rank_pvp_player_attack`): the handler read field 0
+  as the damage value, but the client's `SprotoType.rank_pvp_player_attack`
+  is `{characterId(0), damage(1)}`. The real client's attacks used the target
+  id as damage (instantly one-shotting opponents) while 99999-damage sim
+  attacks never killed level-80 rivals. Now field 1 is read (fallback to
+  field 0 for legacy tests). `test_rank_pvp_ladder_flow` updated to send the
+  client-faithful `{0: target, 1: damage}`.
+- **Full pytest suite: 226 passed, 0 skipped** (~5 min incl. Mono runs).
+
 ## 2026-12-10 (evening) — one-way ret_* reply model, full suite green
 
 - **One-way requests are answered ONLY by their ret_*/sync_* push, never an
