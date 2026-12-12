@@ -950,17 +950,23 @@ class PvpHandlersMixin:
         old_map = wp.map_id
         self.server.world.leave(wp)
         wp.map_id = economy.MAIN_CITY_MAP
-        self.server.db.save_position(row["id"], "1", 0, 0, 0, 0)
+        # land at the canonical main-city birth position (never map "1" or
+        # 0,0,0 — both send the client's navmesh to an arbitrary spot).
+        wp.pos = dict(economy.MAIN_CITY_SPAWN)
+        self.server.db.save_position(
+            row["id"], economy.MAIN_CITY_MAP,
+            wp.pos["x"], wp.pos["y"], wp.pos["z"], wp.pos["o"])
         self.server.world.join(wp)
         s.respond(msg, {0: 0})
-        for other in self.server.world.others("1", wp.char_id):
+        for other in self.server.world.others(economy.MAIN_CITY_MAP, wp.char_id):
             s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
-        for npc in self.server.world.npcs_in("1"):
+        for npc in self.server.world.npcs_in(economy.MAIN_CITY_MAP):
             s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast("1", P.AOI_ADD,
+        self.server.world.broadcast(economy.MAIN_CITY_MAP, P.AOI_ADD,
                                     {0: W.encode_aoi_add(wp)},
                                     exclude=wp.char_id)
-        log.info("%s teleported %s -> 1", row["name"], old_map)
+        log.info("%s teleported %s -> %s", row["name"], old_map,
+                 economy.MAIN_CITY_MAP)
 
     async def h_update_player_map_info(self, s: Session, msg) -> None:
         """Answer with a player's current map.
@@ -1045,6 +1051,7 @@ class PvpHandlersMixin:
                                row["sex"], row["profession"])
             wp.potion_index = int(row["potion_index"] or 0)
             wp.weapon_item_id = db.get_equipped(char_id, 0)
+            wp.equip = db.list_equipped_quality(char_id)
             wp.pk_mode = int(row["pk_mode"] or 0)
         wp.map_id = tmap
         wp.pos = dict(tpos)

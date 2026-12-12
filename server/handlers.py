@@ -40,6 +40,27 @@ VERIFY_OK = 0
 VERIFY_NEW_ACCOUNT = 2
 
 
+def entry_spawn(row: dict) -> tuple:
+    """Resolve a saved character row to a valid (map_id, pos).
+
+    The client spawns the main player EXACTLY on the movement position from
+    main_player_create (ObjInitPlayerData.mPos), so a bogus saved spot — the
+    LoadingScene map "1" placeholder, a copy/pvp scene, or the all-zero fresh
+    DB default — must never be sent verbatim: the navmesh would push the
+    player to an arbitrary location on every login. Valid main-city positions
+    are kept; all other saves fall back to the dev server's canonical birth
+    point (server/data/my_player_movement.bin: 70.07, 1.0, 50.33).
+    """
+    map_id = row["map_id"] if row["map_id"] not in (None, "", "1") \
+        else economy.MAIN_CITY_MAP
+    pos = {"x": row["pos_x"], "y": row["pos_y"],
+           "z": row["pos_z"], "o": row["pos_o"]}
+    if map_id != economy.MAIN_CITY_MAP or \
+            pos == {"x": 0, "y": 0, "z": 0, "o": 0}:
+        map_id, pos = economy.MAIN_CITY_MAP, dict(economy.MAIN_CITY_SPAWN)
+    return map_id, pos
+
+
 class Handlers(PvpHandlersMixin, WildHandlersMixin,
                GuildBattleHandlersMixin, WelfareHandlersMixin,
                TeamHandlersMixin):
@@ -756,7 +777,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         chars = [W.encode_character_overview(
             r, tutorial=1 if self.server.db.get_progress(
                 r["id"], "tutorial_done") else 0,
-            power=self.server.db.get_char_data(r["id"]).get("power"))
+            power=self.server.db.get_char_data(r["id"]).get("power"),
+            equip=self.server.db.list_equipped_quality(r["id"]))
             for r in rows]
         s.respond(msg, {0: sproto.encode_object_array(chars)})
 
@@ -797,7 +819,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             power = self.server.db.get_char_data(cur["id"]).get("power")
             overview = W.encode_character_overview(
                 cur, tutorial=1 if self.server.db.get_progress(
-                    cur["id"], "tutorial_done") else 0, power=power)
+                    cur["id"], "tutorial_done") else 0, power=power,
+                equip=self.server.db.list_equipped_quality(cur["id"]))
             s.respond(msg, {0: overview, 1: 0})
             return
         start_level = 80
@@ -836,7 +859,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # character_create.response {character(0), errno(1)} — the client
         # reads .general.profession, .createtime and .attribute_other.level
         # off a character_overview, then immediately sends character_pick.
-        overview = W.encode_character_overview(row, power=power)
+        overview = W.encode_character_overview(
+            row, power=power,
+            equip=self.server.db.list_equipped_quality(row["id"]))
         s.respond(msg, {0: overview, 1: 0})
 
     @staticmethod
@@ -1113,13 +1138,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             if row is not None:
                 wp = W.WorldPlayer(s, row["id"], row["name"], row["level"],
                                    row["sex"], row["profession"])
-                wp.map_id = row["map_id"] if row["map_id"] not in (None, "", "1") \
-                    else economy.MAIN_CITY_MAP
+                wp.map_id, wp.pos = entry_spawn(row)
                 wp.potion_index = int(row["potion_index"] or 0)
                 wp.line_index = 0
-                wp.pos = {"x": row["pos_x"], "y": row["pos_y"],
-                          "z": row["pos_z"], "o": row["pos_o"]}
                 wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
+                wp.equip = self.server.db.list_equipped_quality(row["id"])
                 wp.pk_mode = int(row["pk_mode"] or 0)
                 _t = self.server.db.get_title(row["id"])
                 wp.title_level, wp.title_exp = _t["level"], _t["exp"]
@@ -1171,18 +1194,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # 0 means "never entered the world yet"; fall back to the main city.
         # NEVER default to map "1" — in the client's MapInfoData table that is
         # the LoadingScene placeholder, and entering it hangs the loader.
-        map_id = row["map_id"] if row["map_id"] not in (None, "", "1") \
-            else economy.MAIN_CITY_MAP
+        map_id, pos = entry_spawn(row)
         wp = W.WorldPlayer(s, row["id"], row["name"], row["level"],
                            row["sex"], row["profession"])
         wp.map_id = map_id
         wp.potion_index = int(row["potion_index"] or 0)
         wp.line_index = 0
-        wp.pos = {
-            "x": row["pos_x"], "y": row["pos_y"],
-            "z": row["pos_z"], "o": row["pos_o"],
-        }
+        wp.pos = pos
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
+        wp.equip = self.server.db.list_equipped_quality(row["id"])
         wp.pk_mode = int(row["pk_mode"] or 0)
         _t = self.server.db.get_title(row["id"])
         wp.title_level, wp.title_exp = _t["level"], _t["exp"]
@@ -1226,7 +1246,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             "x": row["pos_x"], "y": row["pos_y"],
             "z": row["pos_z"], "o": row["pos_o"],
         }
+        # A city respawn with an all-zero DB pos must land on the canonical
+        # birth point, not whatever the client's navmesh picks for 0,0,0.
+        if map_id == economy.MAIN_CITY_MAP and \
+                wp.pos == {"x": 0, "y": 0, "z": 0, "o": 0}:
+            wp.pos = dict(economy.MAIN_CITY_SPAWN)
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
+        wp.equip = self.server.db.list_equipped_quality(row["id"])
         wp.pk_mode = int(row["pk_mode"] or 0)
         _t = self.server.db.get_title(row["id"])
         wp.title_level, wp.title_exp = _t["level"], _t["exp"]
@@ -2168,6 +2194,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp = getattr(s, "world_player", None)
         if wp is not None:
             wp.weapon_item_id = weapon_id
+            wp.equip = equip
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             char_id, cur_hp, 0, row["level"], hp, gold, diamond, power,
             weapon_id, W._equip_visual_parts(equip, row["profession"]),

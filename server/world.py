@@ -23,7 +23,8 @@ class WorldPlayer:
     __slots__ = ("conn", "char_id", "name", "level", "sex", "profession",
                  "map_id", "line_index", "pos", "moving", "walk", "dead",
                  "weapon_item_id", "pk_mode", "potion_index",
-                 "title_level", "title_exp", "dance_state", "dance_id")
+                 "title_level", "title_exp", "dance_state", "dance_id",
+                 "equip")
 
     def __init__(self, conn, char_id: int, name: str, level: int = 1,
                  sex: int = 0, profession: int = 0) -> None:
@@ -46,6 +47,7 @@ class WorldPlayer:
         self.title_exp = 0
         self.dance_state = 0
         self.dance_id = ""
+        self.equip = None        # [(slot, item_id, quality)] worn set
 
     def movement_blob(self) -> bytes:
         return P._enc.encode_object({
@@ -276,24 +278,35 @@ def _general_blob(name: str, profession: int, line_index: int = 0,
     })
 
 
-def _visual_blob(profession: int, name: str, weapon_item_id: str = None) -> bytes:
-    """characterVisual blob. The client loads the weapon mesh from the EquipData
-    row of the equipped weapon ITEM id (visual.WeaponId / WeaponItemId), so we
-    send the equipped weapon's item id when known (the captured working-server
-    template carries e.g. "30001"), falling back to the base model id."""
+def _visual_blob(profession: int, name: str, weapon_item_id: str = None,
+                 equip=None) -> bytes:
+    """characterVisual blob. The client loads the head/body/leg/weapon meshes
+    from the EquipData rows named by the part tags (ObjManager.GetHeadId/...),
+    so `equip` ([(slot, item_id, quality)]) overrides the base parts with the
+    worn gear's ModelId rows — the pick screen (FakeObjLogic.InitFakeObject)
+    and in-world characters then show the REAL equipped outfit. The weapon
+    mesh comes from the equipped weapon ITEM id (visual.WeaponId /
+    WeaponItemId), falling back to the base model id."""
     model_id, base = PROFESSION_MODELS.get(profession, PROFESSION_MODELS[0])
-    weapon = str(weapon_item_id) if weapon_item_id else base + "_WQ"
+    parts = {2: base + "_T", 3: base + "_S", 4: base + "_X",
+             5: base + "_WQ"}
+    if equip:
+        parts.update(_equip_visual_parts(equip, profession))
+        # _equip_visual_parts keys 2/3/4/5 -> WeaponId is the model name.
+    weapon = str(weapon_item_id) if weapon_item_id else parts[5]
     return P._enc.encode_object({
         0: name,
         1: model_id,          # ModeId -> CharacterModelData row
-        2: base + "_T",       # HeadId
-        3: base + "_S",       # BodyId
-        4: base + "_X",       # LegId
-        5: weapon,            # WeaponId (item id or model id)
+        2: parts[2],          # HeadId
+        3: parts[3],          # BodyId
+        4: parts[4],          # LegId
+        5: weapon,            # WeaponId (model id or model name)
         10: 0,                # showType: 0 = normal parts, not fashion
-        12: "",               # MountId
+        12: "",               # MountId (decode tag 12; 11 is skipped)
         13: 0,                # mount_state
-        14: weapon,           # WeaponItemId
+        15: weapon,           # WeaponItemId (decode tag 15, NOT 14: the
+                              #   property set_field says 14 but the DECODE
+                              #   switch reads 14 as mount_color — tag drift)
     })
 
 
@@ -440,20 +453,23 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
                               refine: dict = None,
                               pk_mode: int = 0,
                               title_level: int = 0,
-                              title_exp: int = 0) -> bytes:
+                              title_exp: int = 0,
+                              equip=None) -> bytes:
     """SprotoType.character_aoi blob for aoi_add (NOT SprotoType.character!).
 
     aoi_add_handler calls ObjInitPlayerData.InitData(character_aoi), which
     hard-dereferences visual, general, attribute_other, movement and
     runtime.attribute_all — at character_aoi's own wire tags. `weapon_item_id`
     (the equipped weapon's item id) makes the visual blob render the real
-    equipped weapon mesh on the in-world character, not the base model weapon.
+    equipped weapon mesh on the in-world character, not the base model weapon;
+    `equip` ([(slot, item_id, quality)]) additionally paints the worn
+    head/body/leg gear on the in-world model.
     """
     if hp is None:
         hp, _ = _char_stats(level, exp)
     return P._enc.encode_object({
         0: char_id,
-        1: _visual_blob(profession, name, weapon_item_id),
+        1: _visual_blob(profession, name, weapon_item_id, equip),
         2: _general_blob(name, profession, line_index, map_id),
         3: _attribute_other_blob(hp, exp, level, comb_value, refine=refine,
                                  pk_mode=pk_mode, title_level=title_level,
@@ -496,12 +512,15 @@ def encode_character_look(char_id: int, name: str, profession: int,
 
 
 def encode_character_overview(row, visual_profession: int = None,
-                              tutorial: int = 0, power: int = None) -> bytes:
+                              tutorial: int = 0, power: int = None,
+                              equip=None) -> bytes:
     """SprotoType.character_overview for character_list / character_create.
 
     The client dereferences .general.profession, .attribute_other.level,
     .visual and .createtime on this type (CreateRoleRootLogic /
-    ChooseRoleRootLogic), so all four sub-objects must be present.
+    ChooseRoleRootLogic), so all four sub-objects must be present. `equip`
+    ([(slot, item_id, quality)]) makes the visual show the worn outfit on the
+    pick screen (FakeObjLogic renders it from character_overview.visual).
     """
     profession = row["profession"] if visual_profession is None \
         else visual_profession
@@ -510,7 +529,7 @@ def encode_character_overview(row, visual_profession: int = None,
         1: _general_blob(row["name"], profession, tutorial=tutorial),
         2: _attribute_overview_blob(
             row["level"], power if power is not None else 32866),
-        3: _visual_blob(profession, row["name"]),
+        3: _visual_blob(profession, row["name"], equip=equip),
         4: row["created_at"],
         5: 0,                 # forbidden
     })
@@ -523,7 +542,7 @@ def encode_aoi_add(player: WorldPlayer) -> bytes:
         profession=player.profession, line_index=player.line_index,
         map_id=player.map_id, weapon_item_id=player.weapon_item_id,
         pk_mode=player.pk_mode, title_level=player.title_level,
-        title_exp=player.title_exp)
+        title_exp=player.title_exp, equip=player.equip)
     return P._enc.encode_object({0: character})
 
 

@@ -628,6 +628,62 @@ async def _relogin_pick(game_port, account, char_id, name):
     return c
 
 
+def _decode_mpc_movement(body_field) -> dict:
+    """Extract the movement position from a main_player_create response body
+    ({0: character, 1: movement}); character's field 7 is movement."""
+    mpc = sproto.decode_typed(sproto.as_bytes(body_field),
+                              {0: "o", 1: "o"})
+    mv = sproto.decode_typed(sproto.as_bytes(mpc[1]), {0: "o", 1: "o"})
+    pos = sproto.decode_typed(sproto.as_bytes(mv[0]),
+                              {0: "i", 1: "i", 2: "i", 3: "i"})
+    return {"x": pos[0], "y": pos[1], "z": pos[2], "o": pos[3]}
+
+
+@pytest.mark.asyncio
+async def test_login_spawn_position_stable_and_persisted(server):
+    """The client spawns the main player EXACTLY on the movement pos from
+    main_player_create, so an all-zero DB position must resolve to the
+    canonical city birth point (7007,100,5033), never to the navmesh's
+    arbitrary pick for 0,0,0. A valid saved city position is restored."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PosStab")
+
+    # fresh character: DB pos is 0,0,0 -> world entry spawns at the city birth
+    resp = await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    pos = _decode_mpc_movement(resp.body[0])
+    assert (pos["x"], pos["y"], pos["z"]) == (7007, 100, 5033), pos
+
+    # a real saved city position is honored on the next entry
+    srv.db.save_position(char_id, "11", 12345, 100, 6789, 90)
+    resp = await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    pos = _decode_mpc_movement(resp.body[0])
+    assert (pos["x"], pos["y"], pos["z"], pos["o"]) == (12345, 100, 6789, 90)
+
+    # the LoadingScene placeholder (map "1", 0,0,0) — a teleport reset — must
+    # not be sent: city entry falls back to the canonical birth point.
+    srv.db.save_position(char_id, "1", 0, 0, 0, 0)
+    resp = await c.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    pos = _decode_mpc_movement(resp.body[0])
+    assert (pos["x"], pos["y"], pos["z"]) == (7007, 100, 5033), pos
+    await c.close()
+
+
+def test_entry_spawn_rows():
+    """entry_spawn maps saved rows to valid world-entry map+pos."""
+    from server.handlers import entry_spawn
+    base = dict(map_id="11", pos_x=0, pos_y=0, pos_z=0, pos_o=0)
+    # fresh / reset rows fall back to the city birth point
+    assert entry_spawn(dict(base))[1] == dict(economy.MAIN_CITY_SPAWN)
+    assert entry_spawn(dict(base, map_id="1"))[0] == economy.MAIN_CITY_MAP
+    assert entry_spawn(dict(base, map_id=""))[0] == economy.MAIN_CITY_MAP
+    # a copy/pvp scene save returns home, never spawns mid-dungeon
+    m, p = entry_spawn(dict(base, map_id="1401", pos_x=400, pos_z=400))
+    assert m == economy.MAIN_CITY_MAP and p == dict(economy.MAIN_CITY_SPAWN)
+    # a valid city position is preserved
+    m, p = entry_spawn(dict(base, pos_x=9000, pos_z=6000, pos_y=200, pos_o=45))
+    assert m == "11" and p == {"x": 9000, "y": 200, "z": 6000, "o": 45}
+
+
 @pytest.mark.asyncio
 async def test_request_daily_mission_pushes_send_daily_mission(server):
     """request_daily_mission(121) has NO response class — the daily missions

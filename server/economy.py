@@ -23,6 +23,14 @@ from .game_data import WEAPONS as REAL_WEAPONS
 # The main city (scene DSJ_GTA) is map id 11.
 MAIN_CITY_MAP = "11"
 
+# Canonical main-city birth position, in 100th-units, from the dev server's
+# my_player_movement.bin template (x=7007, y=100, z=5033, o=0). The client
+# places the main player EXACTLY on the movement pos from main_player_create
+# (ObjInitPlayerData.mPos = movement.pos / 100), so an all-zero DB position
+# (fresh character or a map-"1" teleport reset) resolves through the navmesh
+# to an arbitrary spot every login. Valid city positions are honored instead.
+MAIN_CITY_SPAWN = {"x": 7007, "y": 100, "z": 5033, "o": 0}
+
 # --- items -----------------------------------------------------------------
 # item_id -> {"name", "type", "slot", "price"(gold), "power"}
 # type: "consumable" | "equipment" | "badge" | "fashion" | "package"

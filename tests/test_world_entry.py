@@ -226,6 +226,37 @@ def test_main_player_visual_shows_equipped_models():
     assert vis2[3] == "XD_G_S"                # tier-7 chest changes the body
 
 
+def test_character_overview_visual_reflects_worn_gear():
+    """The pick screen builds the 3D model from character_overview.visual
+    (FakeObjLogic.InitFakeObject), so the overview must carry the worn
+    head/body/leg/weapon ModelId rows — not the bare base parts. Decodes with
+    the client's characterVisual DECODE switch (14 = mount_color, 15 =
+    WeaponItemId — the property set_field indices disagree)."""
+    row = {"id": 42, "name": "Outfit", "level": 80, "profession": 1,
+           "created_at": 1234}
+    equip = [(0, 20001, 3), (1, 20002, 2), (2, 20003, 4), (3, 20004, 1)]
+    blob = encode_character_overview(row, power=900, equip=equip)
+    ov = sproto.decode_typed(sproto.as_bytes(blob),
+                             {0: "i", 1: "o", 2: "o", 3: "o", 4: "i"})
+    vis = sproto.decode_typed(sproto.as_bytes(ov[3]),
+                              {2: "s", 3: "s", 4: "s", 5: "s", 15: "s"})
+    # Boxer base is QJ_A; worn gear overrides each mesh by slot.
+    assert vis[2] == "QJ_A_T"     # head (slot 1)
+    assert vis[3] == "QJ_A_S"     # body (slot 2)
+    assert vis[4] == "QJ_A_X"     # leg  (slot 3)
+    assert vis[5] == "QJ_A_WQ"    # weapon (slot 0) model name
+    assert vis[15] == "QJ_A_WQ"   # WeaponItemId at DECODE tag 15 (not 14)
+    # without equip the base parts remain
+    blob = encode_character_overview(row, power=900)
+    ov = sproto.decode_typed(sproto.as_bytes(blob),
+                             {0: "i", 1: "o", 2: "o", 3: "o", 4: "i"})
+    vis = sproto.decode_typed(sproto.as_bytes(ov[3]),
+                              {0: "s", 1: "s", 2: "s", 3: "s", 4: "s",
+                               5: "s", 15: "s"})
+    assert vis[1] == "104" and vis[2] == "QJ_A_T" and vis[4] == "QJ_A_X"
+    assert vis[5] == "QJ_A_WQ" and vis[15] == "QJ_A_WQ"
+
+
 def test_aoi_update_attribute_forwards_equipped_visual():
     """aoi_update_attribute carries the equipped part models so equipping in
     the world swaps the mesh (and keeps WeaponItemId for the Equip panel)."""
