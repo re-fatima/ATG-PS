@@ -409,6 +409,7 @@ CHANGE_SHOW_TYPE = 223
 IMPACT_NPC = 298
 RET_RE_NAME = 680           # ret_re_name (see RESPONSE_SPECS)
 RET_WATCH_VIDEO_INFO = 693  # ret_watch_video_info
+SYNC_WATCH_VIDEO_INFO = 692 # push: rewarded-ad counters {cur,max,every}
 
 LOGIN_MAX_COUNT = 578
 RETRIEVE_ACCOUNT = 660
@@ -659,6 +660,7 @@ TAG_NAMES = {
     USE_SKILL_BUFF: "use_skill_buff",
     CAR_CHASE_RESULT: "car_chase_result",
     WATCH_VIDEO_INFO: "watch_video_info",
+    SYNC_WATCH_VIDEO_INFO: "sync_watch_video_info",
     BUY_BIG_PACK: "buy_big_pack",
     REQUEST_BIG_PACK: "request_big_pack",
     REQUEST_SPECIAL_BIG_PACK: "request_special_big_pack",
@@ -1450,6 +1452,7 @@ RESPONSE_SPECS = {
     USE_SKILL_BUFF: {0: "i"},
     CAR_CHASE_RESULT: {0: "i"},
     WATCH_VIDEO_INFO: {0: "i"},
+    SYNC_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i"},  # cur, max, every (world-entry ad counter sync)
     RET_RE_NAME: {0: "s", 1: "i"},       # newName s, state
     RET_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # cur, max, every, state
     BUY_BIG_PACK: {0: "i"},

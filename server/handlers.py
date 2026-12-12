@@ -1075,6 +1075,24 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if not s.closed and not s.world_entered:
             await s.close()
 
+    def _push_video_info(self, s: Session, char_id: int) -> None:
+        """sync_watch_video_info(692) — initialise the rewarded-ad counters.
+
+        The client's menu "watch video" button is disabled until
+        VideoTimes < VideoMaxTimes and stays blank (+0) without the
+        per-ad diamond, so every world entry must re-sync
+        {cur_times, max_times, every_time} or the button is dead.
+        """
+        db = self.server.db
+        v = economy.VIDEO_REWARD
+        cap, diamond = v["daily_cap"], v["diamond_per_ad"]
+        if (db.get_progress(char_id, "ad_day") or 0) != economy.day_key():
+            db.set_progress(char_id, "ad_day", economy.day_key())
+            db.set_progress(char_id, "ad_watched", 0)
+        cur = db.get_progress(char_id, "ad_watched") or 0
+        s.push(P.SYNC_WATCH_VIDEO_INFO,
+               {0: min(cur, cap), 1: cap, 2: diamond})
+
     async def h_map_ready(self, s: Session, msg) -> None:
         # This is the client's answer to enter_map. It does NOT prove the
         # scene finished loading: the v235 client sends map_ready
@@ -1118,6 +1136,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # resend this character's real skill set here (buffered + applied
             # after the scene loads, in order after main_player_create).
             self._sync_skills(s, wp.char_id)
+        self._push_video_info(s, wp.char_id)
         for other in self.server.world.others(wp.map_id, wp.char_id):
             s.push(P.AOI_ADD, {0: W.encode_aoi_add(other)})
         for npc in self.server.world.npcs_in(wp.map_id):

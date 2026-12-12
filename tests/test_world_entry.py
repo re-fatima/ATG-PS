@@ -413,6 +413,14 @@ async def test_real_client_world_entry_flow(server):
     # server delivers the world contents: aoi/npc bursts, and no duplicate
     # main_player_create (the client ignores a second one anyway).
     await c.send_request(P.MAP_READY, {})
+    # the world entry must also seed the rewarded-ad counters (the client's
+    # video button is dead while VideoTimes == VideoMaxTimes and blank
+    # without the per-ad diamond)
+    ad = await c.next_push(P.SYNC_WATCH_VIDEO_INFO, timeout=3.0)
+    assert ad is not None, "map_ready must push sync_watch_video_info"
+    assert ad.body[1] > ad.body[0], \
+        "max_times must exceed used times so the video button enables"
+    assert ad.body[2] > 0, "every_time (diamond per ad) must be set"
     npc = await c.next_push(P.NPC_CREATE, timeout=3.0)
     assert npc is not None, "map npcs must be pushed after map_ready"
     assert sproto.decode_typed(sproto.as_bytes(npc.body[0]),
