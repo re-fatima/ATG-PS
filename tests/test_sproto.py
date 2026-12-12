@@ -142,3 +142,58 @@ def test_decoder_reader_stream():
     assert (ptype, session) == (4, 77)
     body_fields = sproto.decode_fields(payload, dec.pos)
     assert body_fields == {0: 77, 1: "12345", 2: 0}
+
+
+# --- client wire-tag contract: encoders must use the client's DECODE-switch
+# tags, which can skip "unused" wires (old fields removed from the class).
+# Property set_field(N) indices in the decompiled classes may differ from the
+# wire tags — the decode switch is authoritative (see mail_update/guild_info/
+# shop_item). These tests pin each fixed encoder against that switch.
+
+CLIENT_MAIL_UPDATE_SPEC = {0: "i", 1: "i", 3: "s", 4: "i", 5: "i", 6: "i",
+                           7: "s", 8: "i", 9: "i", 11: "i"}
+CLIENT_GUILD_INFO_SPEC = {0: "i", 1: "s", 2: "s", 3: "i", 4: "i", 5: "i",
+                          6: "i", 7: "i", 8: "i", 9: "i", 10: "i", 11: "i",
+                          12: "s", 13: "b", 14: "i", 16: "b", 17: "b",
+                          18: "i", 19: "i", 20: "i", 21: "i", 22: "i"}
+CLIENT_SHOP_ITEM_SPEC = {0: "s", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i",
+                         7: "i", 8: "i", 9: "i"}
+
+
+def test_encode_mail_update_matches_client_decode_switch():
+    from server import protocol as P
+    blob = P.encode_mail_update(123, 5, "Hey", 456, 789, 0, "Pay up",
+                                0, 10, gold=7, diamond=8, expireday=30)
+    d = sproto.decode_typed(sproto.as_bytes(blob), CLIENT_MAIL_UPDATE_SPEC)
+    assert d[0] == 123 and d[1] == 5 and d[3] == "Hey"
+    assert d[5] == 789 and d[7] == "Pay up"
+    assert d[11] == 30            # expireday rides tag 11, not 10
+    assert 2 not in d             # tag 2 is never on the wire
+
+
+def test_encode_guild_info_matches_client_decode_switch():
+    from server import protocol as P
+    blob = P.encode_guild_info(7, "Crew", "Boss", chief_id=9, exp=10,
+                               skill_point=2, level=3, member_num=5,
+                               combo=4, apply_num=1, apply_max=5,
+                               max_player=50, notice="hi",
+                               is_need_appro=True, state=0, job=2,
+                               vice_num=2, elder_num=3, icon=11)
+    d = sproto.decode_typed(sproto.as_bytes(blob), CLIENT_GUILD_INFO_SPEC)
+    assert d[0] == 7 and d[1] == "Crew" and d[2] == "Boss"
+    assert d[13] is True and d[14] > 0
+    assert d[18] == 2 and d[19] == 3       # viceNum/elderNum live at 18/19
+    assert d[20] == 2 and d[21] == 11      # playerJob/icon, NOT declaration 19/20
+    assert d[22] == 0
+    assert 15 not in d                     # wire tag 15 is unused
+
+
+def test_encode_shop_item_matches_client_decode_switch():
+    from server import protocol as P
+    blob = P.encode_shop_item(1001, "20001", price_type=1, price=50,
+                              limit=10, cur_num=6, discount=80, quality=3,
+                              class0=4)
+    d = sproto.decode_typed(sproto.as_bytes(blob), CLIENT_SHOP_ITEM_SPEC)
+    assert d[0] == "1001" and d[1] == "20001"
+    assert d[7] == 6 and d[8] == 80 and d[9] == 4   # curNum/Discount/Class
+    assert 6 not in d                                # wire tag 6 is unused

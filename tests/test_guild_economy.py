@@ -18,12 +18,16 @@ from tests.test_e2e import server  # noqa: F401  (pytest fixture)
 from tests.test_economy import (decode_object_array, fresh_account,
                                 login_and_pick)
 
+# Client decode-switch wire tags (sproto skips unused wires): shop_item has no
+# tag 6 (curNum=7, Discount=8, Class=9); guild_info skips tag 15 (guildBoss=16,
+# guildBattle=17, viceNum=18, elderNum=19, playerJob=20, icon=21,
+# disactiveState=22).
 SHOP_ITEM_SPEC = {0: "s", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i",
-                  6: "i", 7: "i", 8: "i"}
+                  7: "i", 8: "i", 9: "i"}
 GUILD_INFO_SPEC = {0: "i", 1: "s", 2: "s", 3: "i", 4: "i", 5: "i",
                    6: "i", 7: "i", 8: "i", 9: "i", 10: "i", 11: "i",
-                   12: "s", 13: "b", 14: "i", 15: "b", 16: "b",
-                   17: "i", 18: "i", 19: "i", 20: "i", 21: "i"}
+                   12: "s", 13: "b", 14: "i", 16: "b", 17: "b",
+                   18: "i", 19: "i", 20: "i", 21: "i", 22: "i"}
 MEMBER_INFO_SPEC = {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i",
                     6: "i", 7: "i", 8: "i", 9: "i", 10: "i", 11: "i",
                     12: "i"}

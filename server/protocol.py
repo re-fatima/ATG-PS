@@ -2151,12 +2151,13 @@ def encode_shop_item(goods_id, item_id, price_type: int, price: int,
                      class0: int = 0) -> bytes:
     """REAL SprotoType.shop_item layout (ShopTabRootLogic rounds from
     shop_item.ID / ItemID): ID(0 STRING) ItemID(1 STRING) Quality(2)
-    PriceType(3) Price(4) Limit(5) curNum(6) Discount(7) Class(8).
+    PriceType(3) Price(4) Limit(5) curNum(7) Discount(8) Class(9) — wire
+    tag 6 is unused, so curNum..Class use 7..9, not declaration order.
     `price_type` is the client's MONEY_TYPE id (0 cash, 1 gold, 2 diamond,
     3 guild contribute)."""
     return _enc.encode_object({
         0: str(goods_id), 1: str(item_id), 2: quality, 3: price_type,
-        4: price, 5: limit, 6: cur_num, 7: discount, 8: class0,
+        4: price, 5: limit, 7: cur_num, 8: discount, 9: class0,
     })
 
 
@@ -2474,14 +2475,18 @@ def encode_guild_info(guild_id: int, name: str, chief_name: str,
     guildId(0) guildName(1) guildChiefName(2) guildChiefId(3) guildExp(4)
     guildSkillPoint(5) guildLevel(6) guildMemberNum(7) guildCombo(8)
     guildApplyNum(9) guildApplyMaxNum(10) guildMaxPlayer(11) notice(12)
-    isNeedAppro(13) createTime(14) guildBoss(15) guildBattle(16) viceNum(17)
-    elderNum(18) playerJob(19) icon(20) disactiveState(21)."""
+    isNeedAppro(13) createTime(14) guildBoss(16) guildBattle(17) viceNum(18)
+    elderNum(19) playerJob(20) icon(21) disactiveState(22). Wire tag 15 is
+    unused on the wire (an old field was removed): the client's decode
+    switch jumps 14 -> 16, so fields from guildBoss on use 16..22, NOT
+    declaration order 15..21."""
     return _enc.encode_object({
         0: guild_id, 1: name, 2: chief_name, 3: chief_id,
         4: exp, 5: skill_point, 6: level, 7: member_num, 8: combo,
         9: apply_num, 10: apply_max, 11: max_player, 12: notice,
-        13: is_need_appro, 14: int(time.time()), 15: False, 16: False,
-        17: vice_num, 18: elder_num, 19: job, 20: icon, 21: state,
+        13: is_need_appro, 14: int(time.time()),
+        16: False, 17: False,
+        18: vice_num, 19: elder_num, 20: job, 21: icon, 22: state,
     })
 
 
