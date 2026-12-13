@@ -89,6 +89,7 @@ public class ScenarioRunner
             var step = (JObj)stepJv;
             if (step.Has("rpc")) DoRpc(step);
             else if (step.Has("pump")) DoPump(step.Double("pump"));
+            else if (step.Has("drain")) DoDrain();
             else if (step.Has("wait_pushes") || step.Has("see")) DoWaitPushes(step);
             else SimClient.Check(false, "unknown step type: " + step.Serialize());
         }
@@ -264,6 +265,22 @@ public class ScenarioRunner
             SimClient.Check(true, "push " + tagName + " [" + tag + "] decoded=" + obj.GetType().Name);
             ApplyExpectSave(w, obj);
         }
+    }
+
+    static void DoDrain()
+    {
+        // Drop every push buffered so far without asserting on it. Scenarios
+        // that need per-push assertions on a tag the world-entry burst also
+        // emits (update_item 525, aoi_update_attribute 510, mission sync
+        // 519, backpack refreshes 592/604/616/611 …) place {"drain":true}
+        // after the burst so stale pushes can't satisfy a later "see".
+        int n;
+        lock (SimClient.pushLock)
+        {
+            n = SimClient.pushObjs.Count;
+            SimClient.pushObjs.Clear();
+        }
+        SimClient.Check(true, "drained " + n + " buffered pushes");
     }
 
     // ------------------------------------------------------------------

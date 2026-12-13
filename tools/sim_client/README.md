@@ -79,12 +79,21 @@ decoders and the `NetLogic` pump. A step can:
 Examples: `scenarios/login_and_spawn.json` (full login + create + pick +
 world-entry burst, asserts enter_map/mapInfoId==11 and line_index==0),
 `scenarios/play.json` (adds fire-and-forget unlock_function_complete/move/
-chat/download_finish) and `scenarios/retrieve.json` (the daily-retrieve 找回
+chat/download_finish), `scenarios/retrieve.json` (the daily-retrieve 找回
 flow: `request_retrieve_info` → the 658 `retrieve_info` map assertion → a
 perfect-buy `request_retrieve` → the 658 + `show_reward_items_tips` pushes
-decoding through the original client). Run:
+decoding through the original client) and `scenarios/equip_flow.json` (buy a
+body armor, `equip_item` it: the update_item container-1 / indexId=10001 worn
+add and the aoi_update_attribute 510 refresh decode through the client's own
+SprotoType classes). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
+
+One extra step type: `{"drain": true}` drops every push buffered so far
+without asserting on it. The world-entry burst replays ~50 pushes including
+repeated update_item(525)/aoi_update_attribute(510), so a scenario that must
+assert per-push state on one of those tags places `drain` after the burst to
+keep stale pushes from satisfying its `wait_pushes`.
 
 ## Tests
 

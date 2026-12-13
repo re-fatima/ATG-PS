@@ -411,6 +411,28 @@ def test_item_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_equip_flow_scenario():
+    """Equip/unequip state decoded by the ORIGINAL client: buy_shop_item (144)
+    drops the armor into the equipment bag (update_item 525), equip_item (116)
+    pops it (525 no item), returns the previously worn slot-1 piece to the bag
+    (525 item) and adds the piece to the worn container (525 container=1
+    indexId=10001), then refreshes the attribute blob (aoi_update_attribute
+    510). Uses {"drain":true} so the world-entry burst's 525/510 pushes can't
+    satisfy these per-push assertions."""
+    r = _run(os.path.join(SCENARIOS, "equip_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "drained" in out, out
+    assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
+    assert "push update_item [525] decoded=request" in out, out
+    assert "rpc equip_item [116] sent (fire-and-forget)" in out, out
+    assert "expect containertype == 1" in out, out
+    assert "expect indexId == 10001" in out, out
+    assert "push aoi_update_attribute [510] decoded=request" in out, out
+    assert "expect HasCharacter == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_flow_scenario():
     """Level rewards + sign-in (296/253/255/254 -> 674/641/643/642) decoded
     by the ORIGINAL client: the welfare pushes' map/object payloads must parse
