@@ -35,13 +35,15 @@ revival backend + on-device runtime redirect.
   `GetProperty` misses the camelCase `indexId1` names even though they exist in
   the DLL; the full inherit wire is pinned by `test_equip_inhert.py`) and
   `tianti_req_win_count_rewards` (157, `{index}`) all refuse cleanly.
-  `misc_flow.json` now PASSED=106/0 PUSHES=60 after batch 8, and
+  `misc_flow.json` now PASSED=108/0 PUSHES=61 after batch 8, and
   `tools/check_protocol_specs.py` stays at 0 issues / 0 uncovered client
-  types. Batch 8 (106/0): `enter_survive_batttle` (246 — the client typo with
+  types. Batch 8 (108/0): `enter_survive_batttle` (246 — the client typo with
   THREE t's; `FindType("Protocol+enter_survive_battle")` returns null) — the
   server ECHOES `{id(s,0),floor(i,1),type(i,2)}` and spawns the wave
   (npc_create) + COUNT_DOWN; no response class so the reply decodes via the
-  all-string-at-0 request class, then `leave_copy_scene` aborts the 90 s run.
+  all-string-at-0 request class, then `leave_copy_scene` aborts the 90 s run;
+  `enter_scuffle_batttle` (273, also triple-t) — a fresh level-1 char hits the
+  CopySceneData-1201 MinLevel-19 gate and is refused `{ID,floor}` cleanly.
   Earlier batch 7 (102/0): `facebook_link` (5) / `facebook_unlink` (6) — the
   only two `ret_`-less profile RPCs WITH response classes; server no-op acks
   decode `decoded=response` in the ORIGINAL client; `guild_req_list` (152,
@@ -1978,10 +1980,11 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
     `server/handlers.py` map; specs in `server/protocol.py` (field layouts
     from `analysis/*UIRootLogic.cs`). Tests: `tests/test_refine.py`,
     `tests/test_badge_merge.py`, `tests/test_equip_inhert.py`.
-  - `equip_inhert` is a **documented simplification**: it transfers the
-    source's whole stored upgrade `level` onto the target (cost=levels
-    gained, `costCoinsN=1`); the official EXP curve
-    (`EquipData.GetUpgradeLevelByExp`) is NOT replicated.
+  - `equip_inhert(184)` follows the **official EXP curve**: the target gains
+    levels via `EquipData.GetUpgradeLevelByExp(levelUpItem.ItemLevel,
+    levelDownItem.Parm[0])` (`GD.upgrade_levels_from_exp`), the fee is
+    `costCoinsN==1` gold per EXP point consumed, and the source's `parm[0]`
+    EXP carries over (legacy pre-EXP items imply EXP from their level).
   - **Full RPC coverage**: handlers=140; only `ask_confirm(601)` (a
     server→client push the server never emits) is unhandled.
     `facebook_link/unlink(5,6)` ack; `sync_skill_info(540)` ack consumed.

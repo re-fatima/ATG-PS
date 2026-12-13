@@ -1151,6 +1151,7 @@ def test_misc_flow_scenario():
     assert "rpc random_select_team [214] sent (fire-and-forget)" in out, out
     assert "rpc stop_random_select_team [216] sent (fire-and-forget)" in out, out
     assert "rpc enter_survive_batttle [246] sent (fire-and-forget)" in out, out
+    assert "rpc enter_scuffle_batttle [273] sent (fire-and-forget)" in out, out
     assert "rpc facebook_link [5] decoded=response" in out, out
     assert "rpc facebook_unlink [6] decoded=response" in out, out
     assert "rpc guild_req_list [152] sent (fire-and-forget)" in out, out

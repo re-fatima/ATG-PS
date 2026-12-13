@@ -217,6 +217,11 @@
       "request": {} },
     { "pump": 0.5 },
 
+    { "rpc": "enter_scuffle_batttle", "mode": "fb",
+      "note": "enter_scuffle_batttle (273, client typo) {ID(s,0),floor(i,1)}: a fresh level-1 char is below CopySceneData 1201 MinLevel 19, so the server refuses with state 3 ({ID,floor} echoed). Decodes via the request class — tag 0 string.",
+      "request": {"ID": "1201", "floor": 0} },
+    { "pump": 0.5 },
+
     { "rpc": "facebook_link",
       "note": "facebook_link (5) is an RPC with a response class: server no-op acks {state(0), id(1:string)} echoing the account id field — the client's link UI closes on state 0.",
       "request": {"facebook_id": "fb_sim_1", "facebook_token": "tok", "id": "$accountId", "key": "$accountKey", "confirm": 0, "bindType": 1} },
