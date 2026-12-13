@@ -21,6 +21,13 @@ revival backend + on-device runtime redirect.
   applicant's UI stayed stuck until a relogin; the reject already pushed
   `cancel_apply_join_team` 573 to the leader). `test_team_verify_apply_flow`
   asserts both directions.
+- **`notice_guild_battle_rank` (676) now broadcast after a round settle**
+  (`_settle_guild_battle_round`): `broadcast_all {guildId}` to every online
+  player — the client handler sets `PlayerCommonData.ChampionGuildId` and
+  refreshes the champion guild crest on player frames (`RefreshPlayerGuildPic`).
+  Only pushed when a winner exists (a round with no participants leaves the
+  standing champion). `test_guild_battle_round_resolution` asserts both online
+  players receive it with the winner's guild id.
 - **Escort/robbery activity researched — implementable except the convoy spawn
   trigger.** `send_escort_info` (621) `{npcid(i), lineIndex(i), mapInfoId(s)}` +
   `grant_activity_reward` (620) `{type(i,0), state, win(b), items}` (type 1

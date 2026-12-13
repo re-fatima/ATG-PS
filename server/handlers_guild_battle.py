@@ -742,6 +742,13 @@ class GuildBattleHandlersMixin:
                 other = self.server.world.get_player_anywhere(m["char_id"])
                 if other is not None:
                     other.conn.push(P.GUILD_BATTLE_FINISH_INFO, {0: body})
+        # champion-guild broadcast: the client's notice_guild_battle_rank(676)
+        # handler sets PlayerCommonData.ChampionGuildId and refreshes the guild
+        # crest on every player's frame (RefreshPlayerGuildPic), so ALL online
+        # players (not just guild members) must learn the new champion.
+        if winner is not None:
+            self.server.world.broadcast_all(P.NOTICE_GUILD_BATTLE_RANK,
+                                            {0: winner["guild_id"]})
         log.info("guild battle round %s of week %s resolved: winner=%s "
                  "bets paid=%d guilds on board=%d",
                  r, week, winner["name"] if winner else "-", paid,

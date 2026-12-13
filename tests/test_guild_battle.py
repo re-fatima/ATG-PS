@@ -323,6 +323,13 @@ async def test_guild_battle_round_resolution(server):
             rows = decode_object_array(gbsi[0])
             top = sproto.decode_typed(rows[0], {3: "s", 6: "i"})
             assert top[3] == "TeamA" and top[6] == 500
+        # every online player (both guilds) learned the new champion guild via
+        # notice_guild_battle_rank(676) -> Client ChampionGuildId + guild-crest
+        # refresh (RefreshPlayerGuildPic)
+        for c in (a, b):
+            framerank = await c.next_push(P.NOTICE_GUILD_BATTLE_RANK, 3.0)
+            assert framerank is not None
+            assert framerank.body[0] == ga["id"]
         # a second sweep does not re-settle or re-pay
         srv.handlers.settle_guild_battle_if_due(now)
         assert srv.db.get_currency(b_id, economy.CURRENCY_INGOT) == \
