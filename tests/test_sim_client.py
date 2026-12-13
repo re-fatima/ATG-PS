@@ -1150,6 +1150,12 @@ def test_misc_flow_scenario():
     assert "rpc mount_equip [236] sent (fire-and-forget)" in out, out
     assert "rpc random_select_team [214] sent (fire-and-forget)" in out, out
     assert "rpc stop_random_select_team [216] sent (fire-and-forget)" in out, out
+    assert "rpc facebook_link [5] decoded=response" in out, out
+    assert "rpc facebook_unlink [6] decoded=response" in out, out
+    assert "rpc guild_req_list [152] sent (fire-and-forget)" in out, out
+    assert "rpc guild_req_info [153] sent (fire-and-forget)" in out, out
+    assert "rpc search_guild [176] sent (fire-and-forget)" in out, out
+    assert "rpc request_guild_reward [196] sent (fire-and-forget)" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 

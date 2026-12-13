@@ -1,5 +1,5 @@
 {
-  "name": "Misc single-player sweep: refresh_online_misison (309), requests rides, update_guild_dance_time (315), use_dance_sound_box (314), ask_pickup_item (119), equip_inlay (304 noop), fashion equip/unequip (221/222), mount_unequip (237), buy_invest_pack (271), buy_big_pack (272), request_big_pack (260 -> 648), request_special_big_pack (274 -> 656), syn_friend_info (538).",
+  "name": "Misc single-player sweep: facebook link/unlink (5/6), guild browsing (152/153/176 -> 562/563/586, 196 noop), refresh_online_misison (309), update_guild_dance_time (315), use_dance_sound_box (314), ask_pickup_item (119), equip_inlay (304 noop), fashion equip/unequip (221/222), mount flows (236/237), invest/big packs (271/272/260 -> 648, 274 -> 656), syn_friend_info (538), auto-match (214/216), inherits (184/302/305), bar fight (206), tianti rewards (157).",
   "timeout": 25.0,
   "steps": [
     { "rpc": "visitor", "request": {},
@@ -206,6 +206,36 @@
       "note": "stop_random_select_team (216) {id,type1}: unqueues -> sync_random_team_state IDLE push + empty response",
       "request": {"id": "", "type1": 1} },
     { "pump": 0.5 },
+
+    { "rpc": "facebook_link",
+      "note": "facebook_link (5) is an RPC with a response class: server no-op acks {state(0), id(1:string)} echoing the account id field — the client's link UI closes on state 0.",
+      "request": {"facebook_id": "fb_sim_1", "facebook_token": "tok", "id": "$accountId", "key": "$accountKey", "confirm": 0, "bindType": 1} },
+    { "pump": 0.4 },
+
+    { "rpc": "facebook_unlink",
+      "note": "facebook_unlink (6) RPC: server no-op acks {state(0), bindType(1:int)}.",
+      "request": {"id": "$accountId", "key": "$accountKey", "facebook_id": "fb_sim_1", "facebook_token": "tok", "bindType": 1} },
+    { "pump": 0.4 },
+
+    { "rpc": "guild_req_list", "mode": "fb",
+      "note": "guild_req_list (152) {characterId,curPage}: empty world -> ret_guild_req_list(562) PUSH with an empty guild_info object-array + applyGuildId integer-array (decoded via the ret request class).",
+      "request": {"characterId": "$charId", "curPage": 1} },
+    { "pump": 0.5 },
+
+    { "rpc": "guild_req_info", "mode": "fb",
+      "note": "guild_req_info (153) {characterId}: not in a guild -> ret_guild_req_info(563) PUSH {3:false} so the client resets and opens the guild list.",
+      "request": {"characterId": "$charId"} },
+    { "pump": 0.5 },
+
+    { "rpc": "search_guild", "mode": "fb",
+      "note": "search_guild (176) {name,guildId,rank}: no guild matches -> ret_search_guild(586) PUSH {1:0}.",
+      "request": {"name": "NoSuchGuild", "guildId": 0, "rank": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "request_guild_reward", "mode": "fb",
+      "note": "request_guild_reward (196): h_noop today -> SILENT (fresh char has no guild so no ret push either); the session must survive.",
+      "request": {"id": "0"} },
+    { "pump": 0.4 },
 
     { "drain": true },
     { "rpc": "character_list" },

@@ -35,17 +35,24 @@ revival backend + on-device runtime redirect.
   `GetProperty` misses the camelCase `indexId1` names even though they exist in
   the DLL; the full inherit wire is pinned by `test_equip_inhert.py`) and
   `tianti_req_win_count_rewards` (157, `{index}`) all refuse cleanly.
-  `misc_flow.json` now PASSED=90/0 PUSHES=51 after batch 6, and
+  `misc_flow.json` now PASSED=102/0 PUSHES=55 after batch 7, and
   `tools/check_protocol_specs.py` stays at 0 issues / 0 uncovered client
-  types. Batch 6 (90/0): `attribute_inhert` (302, all-int request, NO response
-  class — the `{0:2}` refusal decodes via the request class); `gather_team`
-  (177) has NO server handler — the session tolerates the unhandled tag (no
-  echo, no crash); `mount_equip` (236) pushes `ret_mount_equip` (631) decoded
-  as a map<string,mount> by the ORIGINAL client (empty own-mount list =
-  zero-length stream — must not desync); and the auto-match pair
-  `random_select_team` (214, solo-queue -> MATCHING sync push) /
-  `stop_random_select_team` (216, -> IDLE push) both ack `{}` cleanly. Wired to
-  `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags
+  types. Batch 7 (102/0): `facebook_link` (5) / `facebook_unlink` (6) — the
+  only two `ret_`-less profile RPCs WITH response classes; server no-op acks
+  decode `decoded=response` in the ORIGINAL client; `guild_req_list` (152,
+  empty world -> ret_guild_req_list(562) with an empty guild_info
+  object-array), `guild_req_info` (153, not-in-guild -> ret_guild_req_info(563)
+  `{3:false}`), `search_guild` (176, no match -> ret_search_guild(586)
+  `{1:0}`) — all three fire-and-forget with the ret push decoded via the
+  `request` class; `request_guild_reward` (196, h_noop SILENT, session
+  survives). Earlier batch 6 (90/0): `attribute_inhert` (302, all-int request,
+  NO response class — the `{0:2}` refusal decodes via the request class);
+  `gather_team` (177) has NO server handler — the session tolerates the
+  unhandled tag; `mount_equip` (236) pushes `ret_mount_equip` (631) decoded as
+  a map<string,mount> (empty own-mount list = zero-length stream — must not
+  desync); auto-match `random_select_team` (214) / `stop_random_select_team`
+  (216) both ack `{}` cleanly. Wired to `test_misc_flow_scenario`. Key
+  takeaway: fire-and-forget tags
   whose request field 0 is a STRING must have their status ack mirrored into a
   string (`_ack` already does this) — an int there makes the request-class
   decode read_string throw.
