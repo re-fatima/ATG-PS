@@ -207,6 +207,16 @@
       "request": {"id": "", "type1": 1} },
     { "pump": 0.5 },
 
+    { "rpc": "enter_survive_batttle", "mode": "fb",
+      "note": "enter_survive_batttle (246, client typo with three t's) {id(s,0),floor(i,1),type(i,2)}: server ECHOES the request body and then spawns the wave (npc_create) + COUNT_DOWN. No response class, so the reply decodes via the request class — tag 0 MUST stay a string or read_string throws.",
+      "request": {"id": "101", "floor": 0, "type": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "leave_copy_scene", "mode": "fb",
+      "note": "Leave the survive run so the 90 s end task never fires; clears copy_scene and returns to the open world.",
+      "request": {} },
+    { "pump": 0.5 },
+
     { "rpc": "facebook_link",
       "note": "facebook_link (5) is an RPC with a response class: server no-op acks {state(0), id(1:string)} echoing the account id field — the client's link UI closes on state 0.",
       "request": {"facebook_id": "fb_sim_1", "facebook_token": "tok", "id": "$accountId", "key": "$accountKey", "confirm": 0, "bindType": 1} },
