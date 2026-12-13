@@ -1122,7 +1122,11 @@ def test_misc_flow_scenario():
     request_big_pack (260 -> ret 648 push) and request_special_big_pack
     (274 -> ret 656 push), fashion equip/unequip (221/222) and syn_friend_info
     (538). Each request must decode from the REAL request/response class —
-    a wrong ack shape here desyncs sproto exactly like use_skill_buff."""
+    a wrong ack shape here desyncs sproto exactly like use_skill_buff.
+    Batch 2: start_battle (220, never replied), title_req_level_up (156, gated
+    no-push ack), require_daily_active_reward (265, string status ack),
+    open_multi_tower_reward (283, real one-shot claim -> SHOW_REWARD_ITEMS_TIPS
+    push), copy_swipe_out (232, string status ack via the response class)."""
     r = _run(os.path.join(SCENARIOS, "misc_flow.json"))
     out = r.stdout
     assert "FAILURES=0" in re_summary(out), out
@@ -1130,6 +1134,9 @@ def test_misc_flow_scenario():
     assert "push ret_special_big_pack [656] decoded=request" in out, out
     assert "rpc equip_inlay [304] sent (fire-and-forget)" in out, out
     assert "rpc mount_unequip [237] sent (fire-and-forget)" in out, out
+    assert "rpc start_battle [220] sent (fire-and-forget)" in out, out
+    assert "push show_reward_items_tips [638] decoded=request" in out, out
+    assert "rpc copy_swipe_out [232] sent (fire-and-forget)" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 

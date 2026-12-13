@@ -96,6 +96,32 @@
       "request": {} },
     { "pump": 0.5 },
 
+    { "rpc": "start_battle", "mode": "fb",
+      "note": "Scene managers signal the move-in animation ended (220); never a reply — an echoed session frame WOULD desync (no response class).",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "rpc": "title_req_level_up", "mode": "fb",
+      "note": "Empty-body promotion request; a fresh char has no title honor, so the handler acks {} which -- for a gated failure -- flushes NO ret push (wait box times out).",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "rpc": "require_daily_active_reward", "mode": "fb",
+      "note": "Daily-active tier {ID(str)}; fresh score 0 -> string status ack.",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
+    { "rpc": "open_multi_tower_reward", "mode": "fb",
+      "note": "Multi-tower floor box {index,floor}; floor 1 box 0 grants the real ShowRewardData once and toasts via SHOW_REWARD_ITEMS_TIPS (638) -- no session reply.",
+      "request": {"index": 0, "floor": 1} },
+    { "wait_pushes": 2.0,
+      "see": [ {"tag": "show_reward_items_tips"} ] },
+
+    { "rpc": "copy_swipe_out", "mode": "fb",
+      "note": "Sweep an uncleared copy {copyInfoId(string),reaminItem(bool)}; a fresh char's copies aren't cleared -> string status ack via the response class.",
+      "request": {"copyInfoId": "999", "reaminItem": false} },
+    { "pump": 0.5 },
+
     { "drain": true },
     { "rpc": "character_list" }
   ]

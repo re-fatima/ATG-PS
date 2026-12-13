@@ -17,6 +17,11 @@ revival backend + on-device runtime redirect.
   (271) + `buy_big_pack` (272, string status acks), `request_big_pack` (260 →
   `ret_request_big_pack` 648 push) + `request_special_big_pack` (274 →
   `ret_special_big_pack` 656 push), `syn_friend_info` (538, friend list push).
+  Batch 2 (55/0): `start_battle` (220, never replied — an echoed session frame
+  WOULD desync), `title_req_level_up` (156, gated `{}` ack flushes NO ret push
+  — wait box times out), `require_daily_active_reward` (265, string status
+  ack), `open_multi_tower_reward` (283, real one-shot claim → 638 toast),
+  `copy_swipe_out` (232, string status ack via the response class).
   Wired to `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags whose
   request field 0 is a STRING must have their status ack mirrored into a string
   (`_ack` already does this) — an int there makes the request-class decode
