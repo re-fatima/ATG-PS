@@ -183,6 +183,11 @@
       "request": {"index": 0} },
     { "pump": 0.5 },
 
+    { "rpc": "attribute_inhert", "mode": "fb",
+      "note": "attribute_inhert (302) {index1,index2,attribute_index1,attribute_index2}; NO response class so {0:2} refusal decodes via the all-int request class. A fresh char owns no pieces -> refusal, no update_item pushes.",
+      "request": {"index1": 0, "index2": 0, "attribute_index1": 1, "attribute_index2": 1} },
+    { "pump": 0.5 },
+
     { "rpc": "gather_team", "mode": "fb",
       "note": "gather_team (177) has NO server handler today -> silent, no echo; a fresh char has no team to gather anyway. Verifies the server tolerates an unhandled tag without killing the session." },
     { "pump": 0.4 },

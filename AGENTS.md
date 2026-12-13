@@ -35,13 +35,15 @@ revival backend + on-device runtime redirect.
   `GetProperty` misses the camelCase `indexId1` names even though they exist in
   the DLL; the full inherit wire is pinned by `test_equip_inhert.py`) and
   `tianti_req_win_count_rewards` (157, `{index}`) all refuse cleanly.
-  `misc_flow.json` now PASSED=88/0 PUSHES=50 after batch 6, and
+  `misc_flow.json` now PASSED=90/0 PUSHES=51 after batch 6, and
   `tools/check_protocol_specs.py` stays at 0 issues / 0 uncovered client
-  types. Batch 6 (88/0): `gather_team` (177) has NO server handler — the
-  session tolerates the unhandled tag (no echo, no crash); `mount_equip` (236)
-  pushes `ret_mount_equip` (631) decoded as a map<string,mount> by the ORIGINAL
-  client (empty own-mount list = zero-length stream — must not desync); and the
-  auto-match pair `random_select_team` (214, solo-queue -> MATCHING sync push) /
+  types. Batch 6 (90/0): `attribute_inhert` (302, all-int request, NO response
+  class — the `{0:2}` refusal decodes via the request class); `gather_team`
+  (177) has NO server handler — the session tolerates the unhandled tag (no
+  echo, no crash); `mount_equip` (236) pushes `ret_mount_equip` (631) decoded
+  as a map<string,mount> by the ORIGINAL client (empty own-mount list =
+  zero-length stream — must not desync); and the auto-match pair
+  `random_select_team` (214, solo-queue -> MATCHING sync push) /
   `stop_random_select_team` (216, -> IDLE push) both ack `{}` cleanly. Wired to
   `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags
   whose request field 0 is a STRING must have their status ack mirrored into a

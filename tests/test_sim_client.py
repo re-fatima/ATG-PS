@@ -1145,6 +1145,7 @@ def test_misc_flow_scenario():
     assert "rpc equip_inhert [184] sent (fire-and-forget)" in out, out
     assert "rpc weapon_inhert [305] sent (fire-and-forget)" in out, out
     assert "rpc tianti_req_win_count_rewards [157] sent (fire-and-forget)" in out, out
+    assert "rpc attribute_inhert [302] sent (fire-and-forget)" in out, out
     assert "rpc gather_team [177] sent (fire-and-forget)" in out, out
     assert "rpc mount_equip [236] sent (fire-and-forget)" in out, out
     assert "rpc random_select_team [214] sent (fire-and-forget)" in out, out
