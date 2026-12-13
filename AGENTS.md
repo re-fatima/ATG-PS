@@ -1362,6 +1362,21 @@ quickstart, then read this file for the full protocol/RE notes.
   (logs.Count 0 pre-battle, 1 post-battle) via the ORIGINAL Mono client.
   Full pytest 267 passed; `check_protocol_specs` 0 issues.
 
+## VERIFIED: `check_protocol_specs` INFO rows for one-way-push tags are benign
+
+The audit prints `INFO ... [response] spec={...}` for protocols whose server
+RESPONSE_SPECS differ from the client's REQUEST shape (BUY_BIG_PACK 272,
+SIGN_BAR_FIGHT 282, SEND_MAIL_BOX 284, ENTER_MAP 503...). These are NOT wire
+bugs: the client registers NO response class for those tags (they are
+fire-and-forget `Send<Protocol.x>` RPCs), so a server session-ack on the same
+tag (`s.respond(msg, {0: int|oa})`) is NEVER decoded by the client — NetLogic
+routes a `HasSession` frame with no request-handler to NetSender.GetHandler
+(session), which is null for a fire-and-forget Send, and drops it silently.
+The ONLY frame that must match the client REQUEST shape on these tags is a
+TYPE-ONLY PUSH (no session) — e.g. enter_map(503) rides PUSH_SPECS
+`{0:"s",1:"i",2:"i"}` == the client request class (mapInfoId/line_index/
+line_count). Session-acK replies with `i`/`oa` bodies are safe.
+
 ## Latest changes (2026-12-10, leaderboard via the ORIGINAL client)
 
 - **`scenarios/rank_list.json` verifies the leaderboards end-to-end.** The
