@@ -6,6 +6,25 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — Car shop & mount flow verified against the original Mono client
+
+- New `tools/sim_client/scenarios/mount_flow.json` +
+  `test_mount_flow_scenario`: the ORIGINAL assembly buys North Star, lists its
+  mount_info, selects the default color and rides it — decoding
+  `ret_buy_car_shop` (691), `ret_mount_info` (630) and `ret_mount_use_color`
+  (632) with its own request classes.
+- **Wire bug fixed in `h_buy_car_shop`**: the handler resolved the buy
+  request as the shop GOODS id, but the real client sends the MOUNT id —
+  `PlayerCarRootLogic.OnClickBuyBtn` sets `request.mountId = mCurMountData.ID`
+  (CarData row id, e.g. "1001"); every real purchase was silently rejected
+  (`state:0`). The handler now resolves by `car_id` first, keeping the
+  goods-id match as a harness fallback. Regression tests updated to send the
+  real mount-id wire (`{0:"1001"}` / `{0:"1002"}`) + a goods-id fallback case.
+- **Default color persistence**: a mount's default color
+  (MountData.DefaultColorId) is now persisted as owned/selected at purchase,
+  so the car UI's first color click selects it without charging ingots (the
+  blob already showed it as owned, so the client expected it free).
+
 ## 2026-12-10 (server) — Storage pack flow verified against the original Mono client
 
 - New `tools/sim_client/scenarios/storage_flow.json` +

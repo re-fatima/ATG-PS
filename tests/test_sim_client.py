@@ -524,6 +524,28 @@ def test_rank_list_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_mount_flow_scenario():
+    """Car buy/list/color/ride round-trip through the ORIGINAL client.
+
+    buy_car_shop (323) carries the REAL mount id (PlayerCarRootLogic sets
+    request.mountId = MountData.ID, e.g. "1001"); the server must resolve it
+    against the car shop's car_id and answer with the ret_buy_car_shop (691)
+    push. request_mount_info (235) -> ret_mount_info (630), mount_use_color
+    (241) -> ret_mount_use_color (632, default color selected free), and
+    change_mount_state (267) all decode with the client's own classes.
+    """
+    r = _run(os.path.join(SCENARIOS, "mount_flow.json"))
+    out = r.stdout
+    assert "rpc buy_car_shop [323] sent (fire-and-forget)" in out, out
+    assert "ret_buy_car_shop [691] decoded=request" in out, out
+    assert "expect mountId == 1001" in out, out
+    assert "expect state == 1" in out, out
+    assert "ret_mount_info [630] decoded=request" in out, out
+    assert "expect mount_info.1001.state == 2" in out, out  # riding after equip
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_badge_flow_scenario():
     """Badge buy -> equip_badge -> sync_badgepack_item -> unequip, all
     decoded by the ORIGINAL client. The badge buy rides the legacy goods

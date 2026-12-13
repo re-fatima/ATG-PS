@@ -93,10 +93,15 @@ skill_up_flow.json` (skill_level_up 130 -> sync_skill_info 540 skill_dict map
 continue_tower_copy 205 -> the npc_create spawn), `scenarios/badge_flow.json`
 (buy badge -> equip_badge 197 -> sync_badgepack 604 -> unequip 198),
 `scenarios/shop_real_flow.json` (the real APK Tool/Equip shops listed through
-the ORIGINAL client) and `scenarios/rank_list.json` (the leaderboard:
+the ORIGINAL client), `scenarios/rank_list.json` (the leaderboard:
 PlayerRankInfoRootLogic fire-and-forgets `request_top_rank_list` 191 and the
 server's `ret_top_rank_list` 598 push decodes through the client's own
-`sort_items`/`sortType` request class). Run:
+`sort_items`/`sortType` request class) and `scenarios/mount_flow.json` (the
+car shop: `buy_car_shop` 323 carries the REAL mount id `PlayerCarRootLogic`
+sends — `request.mountId = MountData.ID`, e.g. "1001" — the 691
+`ret_buy_car_shop`/630 `ret_mount_info`/632 `ret_mount_use_color` pushes all
+decode, the default color is owned free and `change_mount_state` 267 flips
+the mount to riding). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 
@@ -110,7 +115,7 @@ keep stale pushes from satisfying its `wait_pushes`.
 
     python3 -m pytest tests/test_sim_client.py -v
 
-Five tests wrap the scenarios, the golden-wire capture and the generic runner
+36 tests wrap the scenarios, the golden-wire capture and the generic runner
 (skipped if mono is absent). The broader suite: `python3 -m pytest tests/ -q`.
 
 ## Extending protocol coverage

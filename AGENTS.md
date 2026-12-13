@@ -1433,6 +1433,23 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
 - **HEAD** (2026-12-10): "sim: tower climb flow decoded by the original Mono
   client".
 
+## Latest changes (2026-12-10, car shop + mount flow original-client verified)
+
+- **`buy_car_shop(323)` wire bug fixed.** `h_buy_car_shop` looked the request
+  up as a shop GOODS id, but the real client sends the MOUNT id:
+  `PlayerCarRootLogic.OnClickBuyBtn` sets `request.mountId = mCurMountData.ID`
+  (CarData row ID, e.g. "1001" for North Star). Every real purchase returned
+  `ret_buy_car_shop(691) {mountId:"", state:0}`. Handler now resolves by
+  `car_id` first (goods-id kept as harness fallback). `mount_flow.json` +
+  `test_mount_flow_scenario` run the whole buy→list→color→ride cycle through
+  the ORIGINAL Mono client: 691/630/632 all decode; `change_mount_state(267)`
+  flips the ret_mount_info mount `state` 1→2. Default color
+  (MountData.DefaultColorId) is persisted owned/selected at purchase so the
+  first color click selects it free (matches the blob the client already saw).
+- Car shop = `economy.SHOPS[9]`, cars 1001-1007 (NeedShow=1 CarData rows);
+  currency 1 gold for 1001-1005, diamond for 1006/1007. Colors charge
+  ColorData.PriceType/PriceCost (PriceType 1 = ingot).
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

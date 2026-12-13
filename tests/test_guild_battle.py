@@ -77,11 +77,19 @@ async def test_real_cars_in_car_shop(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "CarFan")
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
-    # Thunder (goods 902 -> CarData 1002); ret_buy_car_shop {mountId, state}
-    resp = await c.rpc(P.BUY_CAR_SHOP, {0: "902"})
+    # the ORIGINAL client sends the MOUNT id (PlayerCarRootLogic sets
+    # request.mountId = MountData.ID => "1002"), not the shop goods id.
+    # ret_buy_car_shop {mountId, state}
+    resp = await c.rpc(P.BUY_CAR_SHOP, {0: "1002"})
     assert resp.body[0] == "1002"
     assert resp.body[1] == 1   # state 1 = bought
     assert srv.db.get_character(char_id)["car_id"] == 1002
+    # the default color (MountData.DefaultColorId) is owned from purchase
+    assert srv.db.get_car_colors(char_id)["1002"] == {
+        "owned": ["9"], "select": "9"}
+    # goods-id resolution is kept as a fallback for harness sends (goods 902)
+    resp = await c.rpc(P.BUY_CAR_SHOP, {0: "902"})
+    assert resp.body[0] == "1002" and resp.body[1] == 1
     # all 7 shop cars are real CarData vehicles (1008 is the variant model)
     goods = economy.SHOPS[9]["goods"]
     car_ids = {g["car_id"] for g in goods}

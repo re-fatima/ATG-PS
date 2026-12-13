@@ -5227,11 +5227,15 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         if row is None:
             s.respond(msg, {0: 1})
             return
-        # mountId arrives as a string (SprotoType.buy_car_shop)
-        goods_id = self._int(msg.body.get(0))
+        # mountId arrives as a string (SprotoType.buy_car_shop) and is the
+        # MOUNT id, not the shop goods id: PlayerCarRootLogic.OnClickBuyBtn
+        # sets `request.mountId = mCurMountData.ID` (CarData row id, e.g.
+        # "1001"). Resolve by car id first; keep the goods-id match as a
+        # fallback so harness tests sending 901..907 still work.
+        mount_id = str(msg.body.get(0) or "")
         good = None
         for g in economy.SHOPS.get(9, {"goods": []})["goods"]:
-            if g["goods_id"] == goods_id:
+            if str(g["car_id"]) == mount_id or str(g["goods_id"]) == mount_id:
                 good = g
         empty = str(good["car_id"]) if good else ""
         if good is None:
@@ -5243,4 +5247,14 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
             return
         db.add_currency(row["id"], good["currency"], -good["price"])
         db.buy_car(row["id"], good["car_id"])
+        # a mount's DEFAULT color is always owned (MountData.DefaultColorId);
+        # persist it at purchase so the car UI's first color click selects it
+        # without being charged (the blob already shows it as owned).
+        md = economy.mount_data(good["car_id"]) or {}
+        default = str(md.get("DefaultColorId") or "")
+        if default:
+            state_map = db.get_car_colors(row["id"])
+            state_map[str(good["car_id"])] = {
+                "owned": [default], "select": default}
+            db.set_car_colors(row["id"], state_map)
         s.push(P.RET_BUY_CAR_SHOP, {0: empty, 1: 1})

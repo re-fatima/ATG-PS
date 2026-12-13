@@ -878,10 +878,14 @@ async def test_buy_car_and_use_mount(server):
     c, char_id = await login_and_pick(game_port, "Driver")
     srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 100000)
 
-    resp = await c.push_rpc(P.BUY_CAR_SHOP, {0: "901"}, P.RET_BUY_CAR_SHOP)
+    # the original client sends the MOUNT id (North Star = CarData 1001)
+    resp = await c.push_rpc(P.BUY_CAR_SHOP, {0: "1001"}, P.RET_BUY_CAR_SHOP)
     assert resp.body[1] == 1
-    # goods 901 is the real North Star voucher exchanging into CarData 1001
+    # CarData 1001 (goods 901) — the char now owns North Star
     assert srv.db.get_character(char_id)["car_id"] == 1001
+    # default color 1 is owned from purchase (MountData.DefaultColorId)
+    assert srv.db.get_car_colors(char_id)["1001"] == {
+        "owned": ["1"], "select": "1"}
 
     # request_mount_info is answered by a ret_mount_info(630) PUSH whose
     # elements are the full SprotoType.mount shape (ID/state/colors/select)
