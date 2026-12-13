@@ -954,9 +954,11 @@ async def test_map_and_line_helpers(server):
     counts = resp.body[2]
     assert counts[0] == 1 and counts[1] == 1
 
-    # enter_new_map to map "2"
-    resp = await a.rpc(P.ENTER_NEW_MAP, {0: "2"})
-    assert resp.body[0] == 0
+    # enter_new_map to map "1" (must be a REAL MapInfoData id — "2" is
+    # not defined in the APK's table, so the server refuses it silently)
+    resp = await a.rpc(P.ENTER_NEW_MAP, {0: "1"})
+    assert resp.body == {}, "fire-and-forget 106: an {0:0} ack would decode "\
+        "as the STRING mapInfoId field and desync the client"
     assert a_id not in [p.char_id for p in
                         srv.world.maps.get("11", {}).values()]
     resp = await a.rpc(P.ENTER_TELEPORT_POINT, {0: 1})

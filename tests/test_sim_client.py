@@ -1069,6 +1069,46 @@ def test_abandon_mission_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_combat_flow_scenario():
+    """Combat-reporter sweep: accept_damge (111) sends List<acceptdamge>
+    {id,damage,skillId,effinfoId,cri} fire-and-forget and the server
+    rebroadcasts it as show_damage_board (511); impact_npc (298) is sent with
+    an EMPTY body (rpcReq has one `type` field, never set) and acks cleanly;
+    tutorial_finish (306) and change_show_type (223) sends return {0:0}
+    pushes that decode from the request classes."""
+    r = _run(os.path.join(SCENARIOS, "combat_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push show_damage_board [511] decoded=request" in out, out
+    assert "rpc impact_npc [298] sent (fire-and-forget)" in out, out
+    assert "push tutorial_finish [306] decoded=request" in out, out
+    assert "push change_show_type [223] decoded=request" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_panel_flow_scenario():
+    """Panels & status sweep: update_game_server (7) sync-decodes its
+    game_server[] response; change_skill_index (316, request field `index`,
+    no response class -> {0:0} rides back as a request push); request_level_pack
+    (256) pushes ret_request_level_pack (644); level claims stay silent below
+    their gates; heart_beat (218) echo decodes as its response; the {} acks of
+    update_client_state/game_check/refresh_online_state/start_download decode
+    as request pushes."""
+    r = _run(os.path.join(SCENARIOS, "panel_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc update_game_server [7] decoded=response" in out, out
+    assert "push change_skill_index [316] decoded=request" in out, out
+    assert "push ret_request_level_pack [644] decoded=request" in out, out
+    assert "expect time == 100" in out, out
+    for tag in {"update_client_state": 280, "game_check": 308,
+                "refresh_online_state": 281, "start_download": 269}.items():
+        assert "push %s [%d] decoded=request" % tag in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded

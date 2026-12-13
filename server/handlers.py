@@ -3695,7 +3695,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {0: 1})
             return
-        self.server.db.set_char_data(row["id"], {"skill_index": int(msg.body.get(0, 0))})
+        # set_char_data REPLACES the whole JSON blob, so merge into the
+        # existing data (a bare {"skill_index": ...} write would wipe the
+        # char's title/refine/equip_quality/welfare state on every plan
+        # toggle).
+        data = self.server.db.get_char_data(row["id"])
+        data["skill_index"] = int(msg.body.get(0, 0))
+        self.server.db.set_char_data(row["id"], data)
         s.respond(msg, {0: 0})
 
     # ------------------------------------------------------------------

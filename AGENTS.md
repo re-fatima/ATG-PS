@@ -5,6 +5,32 @@ revival backend + on-device runtime redirect.
 
 ## Latest changes (2026-12-13, teleport/new_map + potion/rename/badge_merge + container sweeps)
 
+## Latest changes (2026-12-13, combat/panel sweep + change_skill_index data-loss fix)
+
+- **`change_skill_index` (316) wiped the char's stored data**: it called
+  `set_char_data(char_id, {"skill_index": ...})` and `set_char_data` REPLACES
+  the whole JSON blob — every plan toggle deleted title/refine/equip_quality/
+  welfare. Now merges into existing data first; regression test in
+  `tests/test_skills.py`. Watch out for this call pattern elsewhere — partial
+  `set_char_data` writers are a data-loss bug class.
+- **2 new sim scenarios, PASSED vs the original Mono client** (covered
+  handled tags 150 → 162):
+  - `combat_flow.json`: `accept_damge` (111, `List<acceptdamge>`
+    {id,damage,skillId,effinfoId,cri}) → server rebroadcasts as
+    `show_damage_board` (511); `impact_npc` (298) is sent with an EMPTY body
+    (its single `type` field is never set by ObjRagdollNPC); `tutorial_finish`
+    (306), `change_show_type` (223) `{0:0}` acks decode from the request
+    classes (no response class).
+  - `panel_flow.json`: `update_game_server` (7, sync server list);
+    `change_skill_index` request field is `index`; `request_level_pack` (256)
+    → `ret_request_level_pack` (644); `require_level_reward`/`receive_level_reward`
+    (262/297) are SILENT until their gates are met; `heart_beat` (218) echo
+    decodes as its response class; `update_client_state` (280), `game_check`
+    (308), `refresh_online_state` (281), `start_download` (269) `{}` acks
+    decode as request pushes.
+- **`test_map_and_line_helpers` updated**: `enter_new_map` (106) replies an
+  EMPTY body (the removed {0:0} ack decodes as the STRING mapInfoId field and
+  desyncs the client); test map is `"1"` (real MapInfoData id), not `"2"`.
 - **`enter_new_map` (106) wire desync FIXED**: the client sends it
   FIRE-AND-FORGET (`Send<T>` — TeleportPoint/TeleportPointNew/
   ActivityTipsRootLogic/TutorialCarSceneManager, no response class). The

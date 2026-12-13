@@ -121,10 +121,15 @@ async def test_change_skill_index_persists(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "PlanBear")
     await c.drain(0.4)
+    # pre-existing char_data must survive the plan toggle (set_char_data
+    # REPLACES the whole JSON blob — a bare {"skill_index": ...} write would
+    # wipe title/refine/equip_quality on every flip).
+    srv.db.set_title(char_id, 3, 50)
     resp = await c.rpc(P.CHANGE_SKILL_INDEX, {0: 1})
     assert resp.body[0] == 0
     data = srv.db.get_char_data(char_id)
     assert int(data.get("skill_index", 0)) == 1
+    assert data.get("title") == {"level": 3, "exp": 50}
     await c.close()
 
 

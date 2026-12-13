@@ -6,6 +6,33 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — combat/panel sweep + change_skill_index data-loss fix
+
+- **BUG FIXED: `change_skill_index` (316) wiped the character's stored data.**
+  `h_change_skill_index` wrote `set_char_data(char_id, {"skill_index": ...})`
+  but `set_char_data` REPLACES the whole JSON blob — every skill-plan toggle
+  deleted `title`/`refine`/`equip_quality`/welfare state. Now merges into the
+  existing data first. Regression: `test_change_skill_index_persists` seeds a
+  title and asserts it survives the toggle.
+- **New sims (`tools/sim_client/scenarios/...`) all PASSED vs the original
+  Mono client**, bringing covered handled tags from 150 to 162:
+  - `combat_flow.json` — `accept_damge` (111, `List<acceptdamge>`
+    {id,damage,skillId,effinfoId,cri}) rebroadcast as `show_damage_board`
+    (511); `impact_npc` (298) sent with an EMPTY body (the request's single
+    `type` field is never set by `ObjRagdollNPC`); `tutorial_finish` (306)
+    and `change_show_type` (223) `{0:0}` acks decode from the request classes.
+    PASSED=29 FAILURES=0.
+  - `panel_flow.json` — `update_game_server` (7, sync server list),
+    `change_skill_index` (316 fb, request field is `index`), `request_level_pack`
+    (256 → ret_request_level_pack 644), `require_level_reward`/`receive_level_reward`
+    (262/297, silent below level gates), `heart_beat` (218, echo decodes as its
+    response class), `update_client_state` (280), `game_check` (308),
+    `refresh_online_state` (281), `start_download` (269). PASSED=39 FAILURES=0.
+- **Fixed pre-existing `test_map_and_line_helpers`**: it expected an `{0:0}`
+  reply from `enter_new_map` (106) — that is exactly the client-desyncing ack
+  removed in the 87f0321 fix (field 0 is the STRING mapInfoId). Now asserts an
+  EMPTY body and switches to map `"1"` (map `"2"` is not a real MapInfoData id).
+
 ## 2026-12-13 (server) — ask_character_info full character_look + 4 sweep scenarios
 
 - **WIRE BUG FIXED: `ask_character_info` (142) replied with a friend_info
