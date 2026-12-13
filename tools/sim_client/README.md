@@ -109,10 +109,13 @@ aoi_update_attribute 510 repaint decodes with `character.attribute_other.pkMode`
 `request_line_state` 219 is answered with an `update_line_state` 568 push
 `{mapInfoId, line_count, line_states}` — the old tag-0 counts blob desynced
 mapInfoId and the line switcher never refreshed; `change_scene_line` 155 then
-moves the player), and `scenarios/first_buy.json` (welfare first-buy: state
+moves the player), `scenarios/first_buy.json` (welfare first-buy: state
 0 → IAP `check_purchase` 266 of `new_user_pack_999` → state 1 → the one-shot
 `require_first_buy_reward` 264 pays `ret_commercail_reward` 650 type 2
-FIRSTBUY parm2=id → state 2). Run:
+FIRSTBUY parm2=id → state 2), and `scenarios/enemy_revenge.json` (enemy
+revenge: `update_player_map_info` 324 decodes {state, mapid, pos} — state 0
+for the type-10 town so Trace/Warp stay locked — then `gather_other_player`
+321 fires session-less). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 

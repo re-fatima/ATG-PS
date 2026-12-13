@@ -65,6 +65,24 @@ listed per commit.
   (state 2). Regression tests: `test_first_buy_scenario` and
   `test_game_systems.py::test_first_buy_state_progression`.
 
+## 2026-12-10 (server) — Enemy revenge (update_player_map_info 324 / gather_other_player 321) state semantics fixed + verified
+
+- `update_player_map_info(324)` is sent WITH a callback (EnemyItemLogic
+  OnClickRevengeBtn) and the response `{state(0), mapid(1 string), pos(2
+  position)}` gates the revenge UI: EnemyRevengeRootLogic unlocks Trace/Warp
+  on `state == 1` and shows #{103318} "not in big world" otherwise. The
+  server now returns state 1 ONLY when the target is on a `MAPTYPE.BIG_WORLD`
+  (MapInfoData Type=1) map — it previously always answered 0, so the revenge
+  buttons stayed locked for every enemy.
+- `gather_other_player(321)` (session-less, no response class) consumes the
+  warp tool (5025) and warps the caller to the enemy via fresh enter_map +
+  main_player_create; it now ALSO mirrors the client's own BIG_WORLD gate
+  (a nobody-to-town warp is refused, tool kept).
+- `economy.is_big_world_map(map_id)` added (reuses MapInfoData). Regression
+  tests: `tests/test_gather_other_player.py` (5, incl. non-big-world denial +
+  state semantics) and `test_enemy_revenge_scenario` — the ORIGINAL client
+  decodes the 324 response (`state 0, mapid 11`) and fires a clean 321.
+
 ## 2026-12-10 (server) — PK mode (request_change_pk_mode 226) verified against the original Mono client
 
 - New `tools/sim_client/scenarios/pk_flow.json` + `test_pk_flow_scenario`: the

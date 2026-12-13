@@ -1476,6 +1476,18 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   (`line_index` int) is session-less; the server moves the world player and
   repopulates AOI on both lines. `enter_map(503)` carries `config.LINE_COUNT`
   so `PlayerData.LineCount` matches.
+- **Enemy revenge original-client verified** (`scenarios/enemy_revenge.json`):
+  `update_player_map_info(324)` is sent WITH a callback (EnemyItemLogic
+  OnClickRevengeBtn → Ret_Ask_Character_info) and the response
+  `{state(0), mapid(1 string), pos(2 position)}` unlocks the revenge UI only
+  when `state == 1` (EnemyRevengeRootLogic Trace/Warp gate; otherwise
+  #{103318}). The server returns state 1 ONLY for `MAPTYPE.BIG_WORLD`
+  (MapInfoData Type=1) targets — it used to answer 0 always. `gather_other_player(321)`
+  is session-less (no response class): consumes the warp tool (5025) and
+  warps the caller to the enemy with a fresh enter_map + main_player_create,
+  mirroring the client's BIG_WORLD gate (economy.is_big_world_map). Note: the
+  recreate town (map 11) is MapInfoData Type 10 (TUTORIAL_CAR), so revenge to
+  the town is locked by the CLIENT itself.
 - **First-buy original-client verified** (`scenarios/first_buy.json`):
   `request_first_buy(259)` is session-less → `ret_request_first_buy(647)` PUSH
   `{ID(s,0), state(i,1)}`; state = 0 (not purchased) / 1 (eligible after the

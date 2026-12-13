@@ -314,6 +314,14 @@ def map_info(map_id) -> dict | None:
             return r
     return None
 
+
+def is_big_world_map(map_id) -> bool:
+    """MAPTYPE.BIG_WORLD = 1: the only maps the enemy-revenge Trace/Warp
+    client buttons accept (EnemyRevengeRootLogic gates on MapType ==
+    MAPTYPE.BIG_WORLD before auto-move or consuming the warp tool)."""
+    info = map_info(map_id)
+    return info is not None and str(info.get("Type")) == "1"
+
 # guild shop (SHOP_TYPE.GUILD_SHOP tab, bought with guild contribution — the
 # real ShopData Shop=3 rows). Most goods cost GUILD_CONTRIBUTE (PriceType 3);
 # the exp-packs 5011/5012/5013 cost DIAMOND (PriceType 2) and are level-gated.

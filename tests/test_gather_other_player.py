@@ -120,6 +120,66 @@ async def test_gather_other_player_requires_tool(server):
 
 
 @pytest.mark.asyncio
+async def test_gather_other_player_non_big_world_denied(server):
+    """The client's OnClickWarpBtn only enables warping when the enemy is on
+    a MAPTYPE.BIG_WORLD map (EnemyRevengeRootLogic gates on MapType ==
+    BIG_WORLD). A target still in the main city (type 10 tutorial) must be
+    refused server-side too: no teleport, tool kept."""
+    srv, gate_port, game_port = server
+    caller, caller_id = await login_and_pick(game_port, "RevengeCity")
+
+    t_acc = fresh_account(srv)
+    target, target_id = await _make_player(game_port, "VictimCity",
+                                           account=t_acc)
+    # target stays on the main city (map "11", the recreate-town type 10)
+    await target.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})
+    await target.drain(0.4)
+    srv.db.add_item(caller_id, economy.ENEMY_WARP_TOOL_ITEM, 1)
+
+    caller.pushes.clear()
+    await caller.send_request(P.GATHER_OTHER_PLAYER, {0: target_id})
+    em = await caller.next_push(P.ENTER_MAP, timeout=1.5)
+    assert em is None, "warp to a non-big-world target must not teleport"
+    assert srv.db.get_item_count(caller_id,
+                                 economy.ENEMY_WARP_TOOL_ITEM) == 1
+    assert srv.db.get_character(caller_id)["map_id"] == "11"
+    await caller.close()
+    await target.close()
+
+
+@pytest.mark.asyncio
+async def test_update_player_map_info_state(server):
+    """update_player_map_info (324, with a callback) returns {state, mapid,
+    pos}; state must be 1 only when the target is on a BIG_WORLD map — the
+    client's Trace/Warp buttons unlock on state == 1 and show #{103318}
+    otherwise."""
+    srv, gate_port, game_port = server
+    caller, caller_id = await login_and_pick(game_port, "RevengeState")
+    acc_b = fresh_account(srv)
+    target, target_id = await _make_player(game_port, "VictimState",
+                                           account=acc_b)
+
+    # main city -> state 0 (not a big-world map)
+    resp = await caller.rpc(P.UPDATE_PLAYER_MAP_INFO, {0: target_id})
+    assert int(resp.body[0]) == 0
+    assert sproto.as_str(resp.body[1]) == "11"
+
+    # move the target to a big-world map (DSJ_zhuCheng type 1) -> state 1
+    srv.db.save_position(target_id, "101", 500, 0, 800, 0)
+    await target.rpc(P.ENTER_MAP, {0: "101", 1: 0, 2: 1})
+    await target.drain(0.4)
+    resp = await caller.rpc(P.UPDATE_PLAYER_MAP_INFO, {0: target_id})
+    assert int(resp.body[0]) == 1
+    assert sproto.as_str(resp.body[1]) == "101"
+    # the response carries a position object {x,y,z,o}
+    pos = sproto.decode_typed(sproto.as_bytes(resp.body[2]),
+                              {0: "i", 1: "i", 2: "i", 3: "i"})
+    assert pos[0] == 500 and pos[2] == 800
+    await caller.close()
+    await target.close()
+
+
+@pytest.mark.asyncio
 async def test_gather_other_player_unknown_target(server):
     srv, gate_port, game_port = server
     caller, caller_id = await login_and_pick(game_port, "RevengeThree")

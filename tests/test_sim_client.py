@@ -546,6 +546,23 @@ def test_first_buy_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_enemy_revenge_scenario():
+    """Enemy-revenge via the ORIGINAL client: update_player_map_info (324)
+    is sent WITH a callback (EnemyItemLogic.OnClickRevengeBtn -> Ret_Ask_
+    Character_info) and decodes {state, mapid, pos} through the client's
+    response class; gather_other_player (321) fires session-less (Enemy
+    RevengeRootLogic.OnClickWarpBtn). A self-query on the main city (type 10,
+    not MAPTYPE.BIG_WORLD) must report state 0 so the Trace/Warp buttons stay
+    locked — no decode exception, connection healthy afterwards."""
+    r = _run(os.path.join(SCENARIOS, "enemy_revenge.json"))
+    out = r.stdout
+    assert "expect state == 0" in out and "expect mapid == 11" in out, out
+    assert "rpc gather_other_player [321] sent (fire-and-forget)" in out, out
+    assert "decode exception" not in out, out
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_line_state_scenario():
     """Map-line counts + line switch through the ORIGINAL client.
 

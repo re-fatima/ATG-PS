@@ -1018,7 +1018,11 @@ class PvpHandlersMixin:
             map_id = tbl["map_id"] if tbl and tbl["map_id"] \
                 else economy.MAIN_CITY_MAP
             pos = {"x": 0, "y": 0, "z": 0, "o": 0}
-        s.respond(msg, {0: 0, 1: str(map_id),
+        # state 1 = locatable: the enemy must be on a BIG_WORLD map for the
+        # client's Trace/Warp buttons to unlock (EnemyRevengeRootLogic shows
+        # #{103318} "not in big world" for any other map type)
+        state = 1 if economy.is_big_world_map(map_id) else 0
+        s.respond(msg, {0: state, 1: str(map_id),
                         2: P.encode_position(**pos)})
 
     async def h_gather_other_player(self, s: Session, msg) -> None:
@@ -1062,9 +1066,11 @@ class PvpHandlersMixin:
                 else economy.MAIN_CITY_MAP
             tpos = {"x": trow["pos_x"], "y": trow["pos_y"],
                     "z": trow["pos_z"], "o": trow["pos_o"]}
-        # never warp to a map the client's MapInfoData cannot resolve
-        if economy.map_info(tmap) is None:
-            log.info("char %s warp to %s denied: map %s unknown",
+        # never warp to a map the client's MapInfoData cannot resolve, nor to a
+        # non-BIG_WORLD map (the client's own OnClickWarpBtn gate; mirror it so
+        # a nobody-to-map-11 warp stays consistent with the Trace/Warp buttons)
+        if economy.map_info(tmap) is None or not economy.is_big_world_map(tmap):
+            log.info("char %s warp to %s denied: map %s not warpable",
                      row["name"], target_id, tmap)
             return
         db.add_item(char_id, economy.ENEMY_WARP_TOOL_ITEM, -1)
