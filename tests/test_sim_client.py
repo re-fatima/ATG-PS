@@ -492,6 +492,21 @@ def test_pack_open_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_tower_flow_scenario():
+    """Tower climb through the ORIGINAL client: request_tower_copy_info
+    (202) -> the ret_request_tower_copy_info (606) tower_info object push,
+    and continue_tower_copy (205) -> the npc_create spawn, all decoded by the
+    client's own classes."""
+    r = _run(os.path.join(SCENARIOS, "tower_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push ret_request_tower_copy_info [606] decoded=request" in out, out
+    assert "expect HasTower_info == True" in out, out
+    assert "rpc continue_tower_copy [205] sent (fire-and-forget)" in out, out
+    assert "expect HasNpc_attribute == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_flow_scenario():
     """Level rewards + sign-in (296/253/255/254 -> 674/641/643/642) decoded
     by the ORIGINAL client: the welfare pushes' map/object payloads must parse
