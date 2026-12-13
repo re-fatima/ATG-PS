@@ -6,6 +6,36 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — attribute-inhert + consign-sale swept through the original client
+
+- **`inherit_flow.json` sim (PASSED=31 FAILURES=0).** `attribute_inhert`
+  (302) is FIRE-AND-FORGET on the real client: `EquipInhertRootLogic.
+  OnClickInhertBtn` calls `Send<Protocol.attribute_inhert>(req)` with NO
+  RpcRspHandler and `Protocol.cs` registers 302 with `SetRequest` but NO
+  `SetResponse`, so the frame is a session-less TYPE push (`index1`/`index2`/
+  `attribute_index1`/`attribute_index2`) and the result rides the
+  `update_item` (525) pushes for the worn source (EQUIPPACK containertype 1,
+  indexId `10000+slot`) + bag target (containertype 0, `gameitem.
+  HasRandom_attri` true). Index semantics confirmed: the server rolls random
+  attrs at 0-based `index`, the client's UI shows `index-1` and sends
+  `CurSelectIndex+1`, so the wire value equals the server's stored index.
+- **`consign_sale_flow.json` sim (PASSED=50 FAILURES=0).** `consign_sale_item`
+  (186) happy path through the ORIGINAL client (`ConsignSellLogic.ClickSell`:
+  fire-and-forget, `itemType = ItemData.ItemType` = 2 for equip):
+  listing commits → `ret_consign_sale_item` (593, `success==0`, no gameitem
+  when the stack fully leaves) → shows in `ret_consign_ask_my_items` (595,
+  map keyed by listing id, `consign_items.1.itemId = "3"`) and the market
+  browse `ret_consign_ask_items_info` (596) → `consign_cancel_sale` (187)
+  returns it (594). Sink: after the 3000-cash Body Armor buy the 1000-cash
+  commission is still affordable.
+- Both scenarios decode through the client's own `read_map`/`read_obj` paths
+  (`HasGameitem`/`HasRandom_attri`/numeric-key map expects) with zero wire
+  failures. Tests: `test_inherit_flow_scenario`,
+  `test_consign_sale_flow_scenario` in `tests/test_sim_client.py`.
+- Runner note: DoRpc ignores a co-located `see` (if/else-if dispatch) — the
+  follow-up `wait_pushes` must be its own step; same-tag waits share one push,
+  so repeat-tag expects are split across steps.
+
 ## 2026-12-13 (server) — open-world NPC kill swept through the original client
 
 - **`kill_npc_flow.json` sim (PASSED=26 FAILURES=0).** `attack_local_npc`

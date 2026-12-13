@@ -919,6 +919,47 @@ def test_kill_npc_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_inherit_flow_scenario():
+    """Attribute-inhert (302) through the ORIGINAL client. The real client is
+    FIRE-AND-FORGET here: EquipInhertRootLogic.OnClickInhertBtn calls
+    Send<Protocol.attribute_inhert> with NO RpcRspHandler, and Protocol.cs
+    registers 302 with SetRequest but NO SetResponse — so the frame is a
+    session-less TYPE push and the result rides the update_item (525)
+    pushes for the worn source + bag target. index1=leftitem.IndexId (worn
+    10000+slot), index2=rightitem.IndexId, attribute_index1/2 are the
+    client's CurSelectIndex+1 (the server rolls attrs at 0-based index 0)."""
+    r = _run(os.path.join(SCENARIOS, "inherit_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc attribute_inhert [302] sent (fire-and-forget)" in out, out
+    assert "saved armorIdx = 1" in out, out
+    assert "expect containertype == 1" in out, out
+    assert "expect indexId == 10001" in out, out
+    assert "expect gameitem.HasRandom_attri == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_consign_sale_flow_scenario():
+    """consign_sale_item (186) FIRE-AND-FORGET happy path through the ORIGINAL
+    client (ConsignSellLogic.ClickSell: Send<Protocol.consign_sale_item> with
+    no RpcRspHandler, itemType = ItemData.ItemType). The listing commits,
+    ret_consign_sale_item (593) rides back with success 0 (no gameitem when
+    the stack fully leaves), shows up in ret_consign_ask_my_items (595) and
+    the market browse ret_consign_ask_items_info (596), then
+    consign_cancel_sale (187) returns it (594)."""
+    r = _run(os.path.join(SCENARIOS, "consign_sale_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc consign_sale_item [186] sent (fire-and-forget)" in out, out
+    assert "push ret_consign_sale_item [593] decoded=request" in out, out
+    assert "expect success == 0" in out, out
+    assert "expect HasGameitem == False" in out, out
+    assert "saved listingId = 1" in out, out
+    assert "expect consign_items.1.itemId == 3" in out, out
+    assert "expect id == 1" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded

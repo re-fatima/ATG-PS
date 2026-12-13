@@ -1658,6 +1658,38 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   (FIRSTBUY) state 0 parm2=id: ret_commercail_reward_handler closes the wait
   box, FirstBuyRootLogic.UpdateInfo, hides the sale button. Claim is one-shot.
 
+## Latest changes (2026-12-13, inhert + consign sweeps)
+
+- **`tools/sim_client/scenarios/inherit_flow.json` (PASSED=31 FAILURES=0).**
+  `attribute_inhert` (302) is FIRE-AND-FORGET on the real client:
+  `EquipInhertRootLogic.OnClickInhertBtn` sends `Send<attribute_inhert>`
+  with NO RpcRspHandler and Protocol.cs registers 302 with `SetRequest` but
+  NO `SetResponse` → session-less TYPE frame; the result rides the
+  `update_item` (525) pushes for the worn source (containertype 1/EQUIPPACK,
+  indexId 10000+slot) and bag target (containertype 0, `gameitem.
+  HasRandom_attri`). `weapon_inhert` (305) shares `_handle_inhert_move`
+  verbatim (family check via slot==0 + `WeaponInherit` fee). Random-attr
+  index semantics: server rolls 0-based `index`; the client's UI shows
+  `index-1` and sends `CurSelectIndex+1`, so the wire value equals the
+  stored index (both 0-based wire and 1-based wire would work — don't
+  "fix" it to 1-based). `s.respond({0:0})` on the session-less frame emits
+  an ignored 302 push (validated harmless; client has no 302 handler).
+- **`tools/sim_client/scenarios/consign_sale_flow.json` (PASSED=50
+  FAILURES=0).** `consign_sale_item` (186) happy path through the ORIGINAL
+  client (`ConsignSellLogic.ClickSell`, also fire-and-forget, `itemType =
+  ItemData.ItemType` = 2 for equip): list → `ret_consign_sale_item` (593;
+  fully-sold stack → NO gameitem) → `ret_consign_ask_my_items` (595, map
+  keyed by listing id) → market browse `ret_consign_ask_items_info` (596)
+  → `consign_cancel_sale` (187) returns the stack (594). Fresh char: 5000
+  cash buys Body Armor (3000) leaving 2000 ≥ 1000 commission (timeType 0).
+- **Sim runner quirks (verified):** DoRpc ignores a co-located `see`
+  (if/else-if dispatch) — put the follow-up `wait_pushes` in its OWN step;
+  DoWaitPushes keys `seen` by tag so two same-tag wants share ONE push —
+  split repeat-tag expects across steps; the gameitem wire property is
+  `HasRandom_attri` (NOT HasRandomAttri); numeric-key map expects work
+  (`consign_items.1.itemId`). Tests: `test_inherit_flow_scenario`,
+  `test_consign_sale_flow_scenario` in tests/test_sim_client.py.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235
