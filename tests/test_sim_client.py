@@ -524,6 +524,21 @@ def test_rank_list_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_pk_flow_scenario():
+    """PK-mode toggle (request_change_pk_mode 226) through the ORIGINAL
+    client. The request (Sent via OuXiangKuangLogic/DialogUI-taking the PK btn)
+    carries `pk` and the server repaints every nearby + the requesting session
+    with an aoi_update_attribute(510) push whose attribute_other.pkMode (tag
+    16) the client's own class decodes."""
+    r = _run(os.path.join(SCENARIOS, "pk_flow.json"))
+    out = r.stdout
+    assert "rpc request_change_pk_mode [226] sent (fire-and-forget)" in out, out
+    assert "expect character.attribute_other.pkMode == 1" in out, out
+    assert "expect character.attribute_other.pkMode == 3" in out, out
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_mount_flow_scenario():
     """Car buy/list/color/ride round-trip through the ORIGINAL client.
 

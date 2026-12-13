@@ -42,7 +42,7 @@ not implemented / no evidence.
 | Skill use / skill level-up | ✔ server | Skills persisted per char (`skills` table); client plays the effect |
 | Damage (accept_damge) | ✔ server | Takes `0:oa` damage list; popups broadcast `show_damage_board`(511) object array (NetReceiver wires ONLY 511; sim-verified via `damage_board.json`) |
 | PvP (rank/real) | ✔ server | `handlers_pvp.py`; history in `pvp_history`. Ladder: 133 → ret 542 picker cards (`character_look` list), 135 `select_pk_character` starts the fight, 210 pushes `syn_rank_pvp_data` (8-field), 551 `tiantti_result` rides `{win, items, rankPos1/2, bestRankPos}` |
-| PK mode | ✔ server | `change_pk_mode(226)`; `characters.pk_mode` + `attribute_other.pkMode` repaint |
+| PK mode | ✔ server + original client | `request_change_pk_mode(226)` — session-less `Send<Protocol.request_change_pk_mode>` from DialogUILogic/TouXiangKuangLogic carrying `pk` (0 peace, 1 all, 2 guild, 3 team); `characters.pk_mode` persisted (`set_pk_mode` clamps 0..3) and the server repaints the requesting + nearby sessions with an aoi_update_attribute(510) push whose `attribute_other.pkMode` (tag 16) decodes through the client. `scenarios/pk_flow.json` (pk 1 → pk 3) |
 | In-world PvP | ✔ server | `local_character_attack(128)`; CampTool-gated damage, authoritative HP sync + relife push |
 | Leaderboard | ✔ server | `request_top_rank_list(191)`→598; FIGHT/LEVEL/GUILD/LADDER/TOWER/CAR/SEX from real DB state (combat value, level, guild member count, pvp_score, cleared tower floors, best car-chase time (asc), sex-mini score) |
 | Quick-use potion | ✔ server | `change_potion(185)` → `character.potionIndex` (tag 12) persisted |

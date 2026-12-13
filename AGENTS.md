@@ -1462,6 +1462,11 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   when a callback `RpcRspHandler` is registered; one-way sends carry no
   session and the response branch (`ProcessPack`) drops frames with no
   matching open session — responses to fire-and-forget requests are harmless.
+- **PK mode original-client verified** (`scenarios/pk_flow.json`): the client
+  sends `request_change_pk_mode(226)` session-less (`pk` 0..3 from
+  DialogUILogic/TouXiangKuangLogic) and the server replies by pushing an
+  `aoi_update_attribute(510)` repaint (`attribute_other` tag 16 = pkMode) to
+  the requester + nearby sessions; no echoed-session frame.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 

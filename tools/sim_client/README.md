@@ -102,7 +102,10 @@ sends — `request.mountId = MountData.ID`, e.g. "1001" — the 691
 `ret_buy_car_shop`/630 `ret_mount_info`/632 `ret_mount_use_color` pushes all
 decode, the default color is owned free, `change_mount_state` 267 flips the
 mount to riding, and `use_mount`/`unuse_mount` (238/239, session-less) get on
-and off with ret_mount_info state 2 → 1). Run:
+and off with ret_mount_info state 2 → 1), and `scenarios/pk_flow.json` (PK
+mode: the session-less `request_change_pk_mode` 226 toggles 0/1/3 and the
+server's aoi_update_attribute 510 repaint decodes with
+`character.attribute_other.pkMode`). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 

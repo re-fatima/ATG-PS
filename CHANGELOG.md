@@ -32,6 +32,18 @@ listed per commit.
   client; verified the two RPCs carry no session in NetLogic/NetSender and the
   server's responded `{0:0}` frame is silently dropped (no client crash).
 
+## 2026-12-10 (server) — PK mode (request_change_pk_mode 226) verified against the original Mono client
+
+- New `tools/sim_client/scenarios/pk_flow.json` + `test_pk_flow_scenario`: the
+  ORIGINAL assembly toggles PK mode 1 then 3 and decodes the server's
+  `aoi_update_attribute`(510) repaint with its own class
+  (`character.attribute_other.pkMode`, tag 16). 25 checks, 0 failures.
+- Confirmed the request is session-less: DialogUILogic/TouXiangKuangLogic send
+  `Send<Protocol.request_change_pk_mode>` with no callback; `h_request_change_pk_mode`
+  persists `characters.pk_mode` (clamped 0..3) and pushes the 510 to the
+  requesting + nearby sessions (no echoed-session reply). Regression test
+  `tests/test_game_systems.py::test_request_change_pk_mode` pins the clamp.
+
 ## 2026-12-10 (server) — Storage pack flow verified against the original Mono client
 
 - New `tools/sim_client/scenarios/storage_flow.json` +

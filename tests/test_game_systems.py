@@ -905,3 +905,20 @@ async def test_buy_car_and_use_mount(server):
     row = srv.db.get_character(char_id)
     assert row["using_car"] == 0 and row["car_id"] == 1001
     await c.close()
+
+
+@pytest.mark.asyncio
+async def test_request_change_pk_mode(server):
+    """PK-mode toggle persists and clamps to 0..3 (peace/all/guild/team).
+
+    request_change_pk_mode(226) is a session-less fire-and-forget
+    (DialogUILogic/TouXiangKuangLogic `Send<Protocol.request_change_pk_mode>`
+    without a callback); the server repaints the flag via a 510 push instead.
+    """
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PkMaster")
+    for raw, want in ((1, 1), (2, 2), (3, 3), (99, 3), (-5, 0)):
+        await c.send_fb(P.REQUEST_CHANGE_PK_MODE, {0: raw})
+        await asyncio.sleep(0.05)
+        assert srv.db.get_character(char_id)["pk_mode"] == want
+    await c.close()
