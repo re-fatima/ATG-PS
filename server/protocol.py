@@ -1524,7 +1524,7 @@ RESPONSE_SPECS = {
     NOTIFY_COPY_START_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # end_time,type,wave_time,curWave
     COMB_VALUE_UP_TIP: {0: "i", 1: "i"},   # gear-up overlay {current, next}
     COPY_SWIPE_OUT: {0: "s", 1: "b"},
-    USE_SKILL_BUFF: {0: "i"},
+    USE_SKILL_BUFF: {},          # request-only: an int ack on List<buff> desyncs
     CAR_CHASE_RESULT: {0: "b", 1: "i", 2: "s"},
     WATCH_VIDEO_INFO: {0: "i"},
     SYNC_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i"},  # cur, max, every (world-entry ad counter sync)

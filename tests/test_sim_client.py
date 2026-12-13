@@ -770,7 +770,11 @@ def test_guild_battle_scenario():
     assert "expect state == 0" in out, out
     assert "rpc req_guild_battle_info [285] sent (fire-and-forget)" in out, out
     assert "push ret_guild_battle_info [662] decoded=request" in out, out
-    assert "expect battle_info.state == 0" in out, out
+    # battle_info.state is schedule-derived (0 outside the window, 3/5 in a
+    # live round), so the scenario saves it from the FIRST query and expects
+    # the SAME value on the state re-query — consistency, no wall-clock coupling.
+    assert "saved gmbState" in out, out
+    assert "expect battle_info.state ==" in out, out
     assert "rpc set_guild_battle_member [289] sent (fire-and-forget)" in out, out
     assert "push ret_set_guild_battle_member [666] decoded=request" in out, out
     assert "rpc req_guild_battle_member [288] sent (fire-and-forget)" in out, out
@@ -1105,6 +1109,27 @@ def test_panel_flow_scenario():
     for tag in {"update_client_state": 280, "game_check": 308,
                 "refresh_online_state": 281, "start_download": 269}.items():
         assert "push %s [%d] decoded=request" % tag in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_social_flow_scenario():
+    """Side-channel sweep against the REAL Mono client: use_skill_buff (209,
+    List<buff> request, NO response class) must be acked with an EMPTY body —
+    an int ack decoded on the array slot throws 'invalid array value' and
+    desyncs sproto; car_chase_result (193) replies state=false; ask_copyscenes
+    (145) is answered through the sync_copyscenes_info (555) push alias;
+    del_friend is confirmed with ret_del_friend (535); the {0:N} acks of
+    update_sex_mini_score (277), enter_empty_scene (451) and the retrieve_account
+    (660) refusal decode as request pushes. No pump decode exceptions."""
+    r = _run(os.path.join(SCENARIOS, "social_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "tag=209 decoded=request {HasBuffs=False}" in out, out
+    assert "tag=555 decoded=request" in out, out        # sync_copyscenes_info
+    assert "tag=193 decoded=request" in out, out        # car_chase_result
+    assert "tag=535 decoded=request" in out, out        # ret_del_friend
+    assert "tag=660 decoded=request {id=1 HasId=True}" in out, out
     assert "pump decode exception" not in out, out
     assert r.returncode == 0, (out + r.stderr)
 

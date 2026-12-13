@@ -325,15 +325,16 @@ async def test_copy_swipe_out(server):
 
 @pytest.mark.asyncio
 async def test_use_skill_buff(server):
-    """use_skill_buff accepts a buff list {serverId, effinfoId}."""
+    """use_skill_buff accepts a buff list {serverId, effinfoId} and acks with
+    an EMPTY body (no response class; {0:0} on the List<buff> slot desyncs)."""
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Bufmeister")
     buff_blob = sproto.encode_object({0: 123, 1: "eff_001"})
     resp = await c.rpc(P.USE_SKILL_BUFF,
                        {0: sproto.encode_object_array([buff_blob])})
-    assert resp.body[0] == 0
+    assert resp.body == {}
     resp = await c.rpc(P.USE_SKILL_BUFF, {0: sproto.encode_object_array([])})
-    assert resp.body[0] == 0
+    assert resp.body == {}
     await c.close()
 
 
@@ -970,6 +971,27 @@ async def test_map_and_line_helpers(server):
     assert resp.body[0] == 0 and resp.body[1] == "11"
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_use_skill_buff_empty_ack(server):
+    """use_skill_buff (209) has NO response class and its request field 0 is
+    List<buff> — an int ack decoded there throws 'invalid array value' and
+    desyncs the client (caught by the real Mono sim in social_flow.json).
+    The server must ack with an EMPTY body."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "BuffReporter")
+    try:
+        await c.drain(0.4)
+        buff = sproto.encode_object({0: char_id, 1: "30001"})
+        resp = await c.rpc(P.USE_SKILL_BUFF,
+                           {0: sproto.encode_object_array([buff])})
+        assert resp.body == {}, "empty ack; {0:0} would read as List<buff>"
+        # a malformed (non-list) payload also gets the empty ack, not an int
+        resp = await c.rpc(P.USE_SKILL_BUFF, {0: "bogus"})
+        assert resp.body == {}
+    finally:
+        await c.close()
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,30 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
-## Latest changes (2026-12-13, teleport/new_map + potion/rename/badge_merge + container sweeps)
+## Latest changes (2026-12-13, social/side-channel sweep through the Mono client)
+
+- **`use_skill_buff` (209) ack desynced the client — FIXED.** It has NO
+  response class and its request field 0 is `List<buff>`; the old `{0:0}`
+  ack was decoded as that array slot and threw `invalid array value` in
+  `SprotoTypeDeserialize.read_array_size` (the sim CATCHES this class of bug;
+  the Python tests alone cannot, since the server-side session decode is more
+  lenient). `h_use_skill_buff` now acks an EMPTY body (`{}`), `RESPONSE_SPECS`
+  is `{}`, and malformed buff entries are skipped so the ack is never dropped.
+  Regression: `tests/test_pvp_dungeons.py::test_use_skill_buff_empty_ack`
+  plus the `social_flow.json` sim scenario (wired to `test_social_flow_scenario`).
+- **`social_flow.json` sim scenario (PASSED=39/0 vs the ORIGINAL client)**:
+  `use_skill_buff` (209, empty ack → `{HasBuffs=False}`), `update_sex_mini_score`
+  (277, `{0:0}` ack decodes as request id=0), `play_social_dance` (275,
+  broadcast-only), `car_chase_result` (193, `{state:false}` reply decodes from
+  the request class), `ask_copyscenes_info` (145 → answered via the
+  `sync_copyscenes_info` (555) RESPONSE_ALIAS push carrying the 60-entry
+  copyscene_info[] array), `enter_empty_scene` (451), `del_friend` (125 →
+  `ret_del_friend` (535)), `retrieve_account` (660, `{0:1}` refusal decodes as
+  request id), `add_friend` (124, request decode only — the sim is single-player,
+  so the self-friendship is refused silently; the 2-player push decode stays in
+  the Python `test_friends_flow`). Note: `h_character_create` REUSES the
+  account's existing character, so a scenario cannot mint a second char for a
+  friend target.
 
 ## Latest changes (2026-12-13, combat/panel sweep + change_skill_index data-loss fix)
 

@@ -461,13 +461,23 @@ class PvpHandlersMixin:
         row = self._require_char(s)
         buffs = msg.body.get(0)
         if row is None or not isinstance(buffs, list):
-            s.respond(msg, {0: 1})
+            # no response class: any reply is decoded as use_skill_buff.request
+            # whose field 0 is List<buff> — an int ack there throws
+            # "invalid array value" and desyncs the client. Empty body only.
+            s.respond(msg, {})
             return
         applied = []
         for blob in buffs:
-            b = sproto.decode_typed(sproto.as_bytes(blob), {0: "i", 1: "s"})
-            applied.append((b.get(0, 0), b.get(1, "")))
-        s.respond(msg, {0: 0})
+            try:
+                b = sproto.decode_typed(sproto.as_bytes(blob),
+                                        {0: "i", 1: "s"})
+                applied.append((b.get(0, 0), b.get(1, "")))
+            except sproto.SprotoError:
+                # malformed buff entry (e.g. a string coerced into the
+                # object-array slot): the whole request must still be acked
+                # with the EMPTY body, never dropped
+                continue
+        s.respond(msg, {})
         if applied:
             log.info("char %s applied %d buff(s): %s", row["name"],
                      len(applied), applied[:5])
