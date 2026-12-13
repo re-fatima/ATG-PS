@@ -122,6 +122,27 @@
       "request": {"copyInfoId": "999", "reaminItem": false} },
     { "pump": 0.5 },
 
+    { "rpc": "get_team_list", "mode": "fb",
+      "note": "Team search {goalId(string)}; answered by the ret_get_team_list (574) PUSH (empty teams object-array for a fresh char).",
+      "request": {"goalId": "1"} },
+    { "wait_pushes": 2.0,
+      "see": [ {"tag": "ret_get_team_list"} ] },
+
+    { "rpc": "leave_team", "mode": "fb",
+      "note": "leave_team {teamid,characterId}; a fresh char has no team -> handler returns silently, no reply.",
+      "request": {"teamid": 0, "characterId": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "update_team_setting", "mode": "fb",
+      "note": "update_team_setting {isVerfiy}; no team/not leader -> silent return.",
+      "request": {"isVerfiy": 1} },
+    { "pump": 0.5 },
+
+    { "rpc": "urge_team_leader", "mode": "fb",
+      "note": "urge_team_leader {}; urges the leader — no team -> silent.",
+      "request": {} },
+    { "pump": 0.5 },
+
     { "drain": true },
     { "rpc": "character_list" }
   ]

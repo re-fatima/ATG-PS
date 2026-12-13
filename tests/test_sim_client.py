@@ -1137,6 +1137,8 @@ def test_misc_flow_scenario():
     assert "rpc start_battle [220] sent (fire-and-forget)" in out, out
     assert "push show_reward_items_tips [638] decoded=request" in out, out
     assert "rpc copy_swipe_out [232] sent (fire-and-forget)" in out, out
+    assert "push ret_get_team_list [574] decoded=request" in out, out
+    assert "rpc leave_team [166] sent (fire-and-forget)" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 
