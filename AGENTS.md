@@ -22,6 +22,11 @@ revival backend + on-device runtime redirect.
   — wait box times out), `require_daily_active_reward` (265, string status
   ack), `open_multi_tower_reward` (283, real one-shot claim → 638 toast),
   `copy_swipe_out` (232, string status ack via the response class).
+  Batch 3 (63/0): team-info RPCs — `get_team_list` (165) answered by the
+  `ret_get_team_list` (574) PUSH (empty teams object-array for a fresh char);
+  `leave_team` (166)/`update_team_setting` (163)/`urge_team_leader` (450) return
+  silently for a no-team char. `misc_flow.json` now PASSED=63/0 PUSHES=36, and
+  `tools/check_protocol_specs.py` stays at 0 issues / 0 uncovered client types.
   Wired to `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags whose
   request field 0 is a STRING must have their status ack mirrored into a string
   (`_ack` already does this) — an int there makes the request-class decode
