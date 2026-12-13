@@ -1362,6 +1362,18 @@ quickstart, then read this file for the full protocol/RE notes.
   (logs.Count 0 pre-battle, 1 post-battle) via the ORIGINAL Mono client.
   Full pytest 267 passed; `check_protocol_specs` 0 issues.
 
+## Latest changes (2026-12-10, leaderboard via the ORIGINAL client)
+
+- **`scenarios/rank_list.json` verifies the leaderboards end-to-end.** The
+  client's PlayerRankInfoRootLogic.OnClickRankType uses
+  `Send<Protocol.request_top_rank_list>` — FIRE-AND-FORGET, the protocol
+  registers NO response (`Protocol.cs: SetProtocol<request_top_rank_list>(191)
+  + SetRequest`, no `SetResponse`). So the server's `h_request_top_rank_list`
+  replying with a type-only `ret_top_rank_list(598)` push is EXACTLY right;
+  a session echo would hang the client. The push decodes through the client's
+  own request class (`sort_items` object list + `sortType`); FIGHT/LEVEL
+  boards carry the fresh character, LADDER a well-formed empty list.
+
 ## Latest changes (2026-12-10, storagepack flow through the ORIGINAL client)
 
 - **Storage round-trip verified via `scenarios/storage_flow.json`.** The client

@@ -22,6 +22,16 @@ listed per commit.
 - `run_sim_client.py`: a failing scenario now dumps the server's last 8 KB of
   stderr (server terminated first so the stdout pipe drains).
 
+## 2026-12-10 (server) — Leaderboard (ret_top_rank_list 598) verified against the original Mono client
+
+- New `tools/sim_client/scenarios/rank_list.json` + `test_rank_list_scenario`:
+  the ORIGINAL assembly fire-and-forgets `request_top_rank_list` (191, the
+  protocol registers NO response — PlayerRankInfoRootLogic.OnClickRankType
+  uses `Send<Protocol.request_top_rank_list>`); the server's type-only
+  `ret_top_rank_list` (598) push decodes through the client's own
+  `sort_items`/`sortType` request class. FIGHT/LEVEL boards carry the fresh
+  character; LADDER is a well-formed empty list.
+
 ## 2026-12-10 (server) — Damage board verified against the original Mono client
 
 - New `tools/sim_client/scenarios/damage_board.json` + `test_damage_board_scenario`

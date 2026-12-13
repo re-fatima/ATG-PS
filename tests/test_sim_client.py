@@ -507,6 +507,23 @@ def test_storage_flow_scenario():
     assert "gameitems=<dict 1>" in out, out  # storage held the item after put
 
 
+def test_rank_list_scenario():
+    """Leaderboard round-trip through the ORIGINAL client.
+
+    PlayerRankInfoRootLogic.OnClickRankType fire-and-forgets
+    request_top_rank_list (191, no response registered in the Protocol) and
+    the server answers with a type-only ret_top_rank_list (598) push whose
+    sort_items/list + sortType/0/1 layout the client's own request class
+    decodes (FIELD FIGHT level boards carry the fresh character; LADDER is a
+    well-formed empty list).
+    """
+    r = _run(os.path.join(SCENARIOS, "rank_list.json"))
+    out = r.stdout
+    assert "ret_top_rank_list [598] decoded=request" in out, out
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_badge_flow_scenario():
     """Badge buy -> equip_badge -> sync_badgepack_item -> unequip, all
     decoded by the ORIGINAL client. The badge buy rides the legacy goods

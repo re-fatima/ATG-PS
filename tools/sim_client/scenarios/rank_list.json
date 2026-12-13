@@ -1,0 +1,57 @@
+{
+  "name": "rank_list",
+  "timeout": 12.0,
+  "steps": [
+    {"rpc": "visitor", "request": {},
+     "save":  [{"path": "id", "var": "accountId"},
+               {"path": "key", "var": "accountKey"}],
+     "expect": {"state": 0}},
+    {"rpc": "verfiy", "request": {"id": "$accountId", "key": "$accountKey",
+                                  "versionCode": "1.012.017"},
+     "save":  [{"path": "session", "var": "sessionId"}],
+     "expect": {"state": 0, "dataVersionCode": "235"}},
+    {"rpc": "login", "request": {"session": "$sessionId", "id": "$accountId",
+                                 "logintype": 1, "version": "1.012.017",
+                                 "unityVersion": "Unity4.7", "serverId": 1,
+                                 "time": "$now"}},
+    {"rpc": "character_list"},
+    {"rpc": "character_create", "request": {"character": {"name": "BoardKing",
+                                                          "profession": 2}},
+     "save":  [{"path": "character.id", "var": "charId"}],
+     "expect": {"errno": 0}},
+    {"rpc": "character_pick", "request": {"id": "$charId"},
+     "expect": {"errno": 1}},
+    {"wait_pushes": 4.0,
+     "see": [{"tag": "enter_map"},
+             {"tag": "main_player_create"}]},
+    {"rpc": "map_ready", "mode": "fb", "request": {}},
+    {"pump": 2.0},
+    {"drain": true},
+
+    {"rpc": "request_top_rank_list", "mode": "fb",
+     "request": {"sortType": 1}},
+    {"wait_pushes": 4.0,
+     "see": [{"tag": "ret_top_rank_list",
+              "expect": {"HasSort_items": true, "sortType": 1,
+                         "sort_items.Count": 1}}]},
+
+    {"drain": true},
+
+    {"rpc": "request_top_rank_list", "mode": "fb",
+     "request": {"sortType": 2}},
+    {"wait_pushes": 4.0,
+     "see": [{"tag": "ret_top_rank_list",
+              "expect": {"HasSort_items": true, "sortType": 2,
+                         "sort_items.Count": 1}}]},
+
+    {"drain": true},
+
+    {"rpc": "request_top_rank_list", "mode": "fb",
+     "request": {"sortType": 3}},
+    {"wait_pushes": 4.0,
+     "see": [{"tag": "ret_top_rank_list",
+              "expect": {"HasSort_items": true, "sortType": 3}}]},
+
+    {"rpc": "character_list"}
+  ]
+}

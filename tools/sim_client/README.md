@@ -91,9 +91,12 @@ skill_up_flow.json` (skill_level_up 130 -> sync_skill_info 540 skill_dict map
 + change_skill_position 192), `scenarios/tower_flow.json`
 (request_tower_copy_info 202 -> the 606 tower_info push, then
 continue_tower_copy 205 -> the npc_create spawn), `scenarios/badge_flow.json`
-(buy badge -> equip_badge 197 -> sync_badgepack 604 -> unequip 198) and
+(buy badge -> equip_badge 197 -> sync_badgepack 604 -> unequip 198),
 `scenarios/shop_real_flow.json` (the real APK Tool/Equip shops listed through
-the ORIGINAL client). Run:
+the ORIGINAL client) and `scenarios/rank_list.json` (the leaderboard:
+PlayerRankInfoRootLogic fire-and-forgets `request_top_rank_list` 191 and the
+server's `ret_top_rank_list` 598 push decodes through the client's own
+`sort_items`/`sortType` request class). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 
