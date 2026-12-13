@@ -3618,12 +3618,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if wp is None:
             return
         wp.dead = False
-        # aoi_relife_player.request {character(0)}: the handler reads
-        # character.id + character.movement.pos, so ship a minimal character
-        # blob (id(0) + movement(7)) — the reviving client's ObjMainPlayer
-        # and every observer's ObjOtherPlayer OnRelife to their max HP.
+        # aoi_relife_player.request {character(0)} decodes a nested
+        # character_relife object whose layout differs from `character`:
+        # id(0), attribute_other(1), MOVEMENT(2). The reviving client's
+        # ObjOtherPlayer/ObjMainPlayer handlers read character.movement.pos
+        # to place the relived body, so tag 2 (not 7) must carry the blob —
+        # tag 7 would decode as unknown data and null out movement.
         char_blob = sproto.encode_object(
-            {0: wp.char_id, 7: wp.movement_blob()})
+            {0: wp.char_id, 2: wp.movement_blob()})
         self.server.world.broadcast(
             wp.map_id, P.AOI_RELIFE_PLAYER, {0: char_blob})
 

@@ -882,16 +882,20 @@ async def test_relife_player_broadcasts_aoi_character(server):
     b.pushes.clear()
     a.pushes.clear()
 
-    # B revives in place
+    # B revives in place. aoi_relife_player.request carries a nested
+    # character_relife object whose layout is id(0), attribute_other(1),
+    # movement(2) — NOT the full `character` type (movement at 7); the
+    # client's aoi_relife_player_handler reads character.movement.pos, so
+    # the blob must carry movement at tag 2.
     await b.send_request(P.RELIFE_PLAYER, {})
     upb = await b.next_push(P.AOI_RELIFE_PLAYER, timeout=2.0)
     upa = await a.next_push(P.AOI_RELIFE_PLAYER, timeout=2.0)
     for up in (upa, upb):
         assert up is not None
         char = sproto.decode_typed(sproto.as_bytes(up.body[0]),
-                                   {0: "i", 7: "o"})
+                                   {0: "i", 2: "o"})
         assert char[0] == b_id
-        move = sproto.decode_typed(sproto.as_bytes(char[7]), {0: "o"})
+        move = sproto.decode_typed(sproto.as_bytes(char[2]), {0: "o"})
         assert move[0] is not None     # movement.pos present
     assert srv.db.get_hp(b_id)[0] == max_hp
     await a.close()

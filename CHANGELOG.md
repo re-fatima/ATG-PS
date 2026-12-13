@@ -39,6 +39,14 @@ listed per commit.
   re-delivery and the `send_mail_box`(284) GM form all decode with zero
   failures. Confirmed there is no mailbox-fetch RPC — the inbox is built
   purely from 531 pushes.
+- **FIXED wire bug: `aoi_relife_player`(512) push nulled client movement.**
+  `h_relife_player` shipped the nested revive blob as a `character`
+  (`{id(0), movement(7)}`), but `aoi_relife_player.request` decodes it as
+  `character_relife` where movement rides **tag 2**. Field 7 was read as
+  unknown data → `character.movement` null → the client's revival placement
+  silently broke. Blob now uses `{id(0), movement(2)}`; swept via the
+  ORIGINAL client in `relife_flow.json`/`test_relife_flow_scenario`
+  (`character.movement.HasPos == true`).
 
 ## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
 

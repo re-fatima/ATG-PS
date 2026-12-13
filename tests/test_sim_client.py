@@ -830,6 +830,23 @@ def test_mail_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_relife_flow_scenario():
+    """In-place revival driven by the ORIGINAL client. relife_player(132)
+    sends {isInplace} fire-and-forget; the server broadcasts
+    aoi_relife_player(512) whose nested character_relife object is DECODED
+    by the client (not the `character` sproto — movement rides tag 2, not
+    7). Handlers read character.movement.pos to place the revived body, so
+    the push must carry movement at 2 or the client sees a null movement."""
+    r = _run(os.path.join(SCENARIOS, "relife_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc relife_player [132] sent (fire-and-forget)" in out, out
+    assert "push aoi_relife_player [512] decoded=request" in out, out
+    assert "expect character.id == 1" in out, out
+    assert "expect character.movement.HasPos == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_rank_pvp_scenario():
     """Rank-PvP ladder (133/210/134/135/136 -> 542/541/543/547/545/551)
     driven by the ORIGINAL client: the opponent picker cards and rankPos

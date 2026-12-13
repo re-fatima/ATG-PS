@@ -57,6 +57,21 @@ revival backend + on-device runtime redirect.
   (the inbox's only init path — there is NO mailbox-fetch RPC), and the GM
   report form `send_mail_box`(284) is sent string-shaped. Mail persists
   across the offline re-delivery (readTime/mailState mirror the read flag).
+- **FIXED (wire bug): `aoi_relife_player` push nulled movement on the
+  client.** `h_relife_player` shipped the revive blob as a *`character`*
+  (`{id(0), movement(7)}`) but `aoi_relife_player.request` decodes the
+  nested object as **`character_relife`** — a DIFFERENT sproto type where
+  `movement` rides **tag 2** (id 0, attribute_other 1, movement 2). Field 7
+  read as unknown data → `request.character.movement` was null → the
+  handling code dereferenced `movement.pos` and the revival silently failed
+  on every client. Blob now ships `{id(0), movement(2)}`. Verified through
+  the ORIGINAL Mono client (`tools/sim_client/scenarios/relife_flow.json`,
+  `test_relife_flow_scenario`: `character.id == charId` AND
+  `character.movement.HasPos == true`), plus
+  `test_world_entry::test_relife_player_broadcasts_aoi_character` decodes
+  the blob at tag 2. Lesson: PUSH NESTED OBJECTS WITH THE SPROTO TYPE THE
+  CLIENT HANDLER DECLARES — push/request class ≠ the `character` type by
+  default.
 
 ## Previous: (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
 
