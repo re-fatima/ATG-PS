@@ -874,20 +874,29 @@ class PvpHandlersMixin:
     # map/line helpers (multi-line maps + teleport points)
     # ------------------------------------------------------------------
     async def h_enter_new_map(self, s: Session, msg) -> None:
-        """enter_new_map {map_id(0)} — switch maps without a full relogin."""
+        """enter_new_map {map_id(0)} — switch maps without a full relogin.
+
+        TeleportPoint.cs/TeleportPointNew.cs send this FIRE-AND-FORGET
+        (Send<T>, no response class). A reply on tag 106 would be decoded as
+        enter_new_map.request whose field 0 is a STRING — an int {0:0} ack
+        desyncs the client (sproto "invalid pos."). The state change is
+        delivered purely by the follow-up aoi/npc pushes, so no reply."""
         wp = s.world_player
         row = self._require_char(s)
         if wp is None or row is None:
-            s.respond(msg, {0: 1})
+            s.respond(msg, {})
             return
         map_id = str(msg.body.get(0, economy.MAIN_CITY_MAP))
+        if map_id not in GD.map_ids():
+            s.respond(msg, {})
+            return
         old_map = wp.map_id
         self.server.world.leave(wp)
         wp.map_id = map_id
         self.server.db.save_position(row["id"], map_id, wp.pos["x"],
                                      wp.pos["y"], wp.pos["z"], wp.pos["o"])
         self.server.world.join(wp)
-        s.respond(msg, {0: 0})
+        s.respond(msg, {})
         for other in self.server.world.others(map_id, wp.char_id):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):

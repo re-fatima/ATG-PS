@@ -3,6 +3,35 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-13, teleport/new_map + potion/rename/badge_merge + container sweeps)
+
+- **`enter_new_map` (106) wire desync FIXED**: the client sends it
+  FIRE-AND-FORGET (`Send<T>` — TeleportPoint/TeleportPointNew/
+  ActivityTipsRootLogic/TutorialCarSceneManager, no response class). The
+  server used to reply `{0:0}` pushed on tag 106, which the client decodes as
+  `enter_new_map.request` whose field 0 is the STRING `mapInfoId` — sproto
+  threw `invalid pos.` on every teleport (caught by the sim's "pump decode
+  exception"). `h_enter_new_map` now replies EMPTY (the world change is
+  delivered purely by aoi_add/npc_create pushes) and refuses unknown maps
+  silently. Same pattern review: 155/251 reply `{0:int}` which decodes
+  cleanly as the request's int field 0; a reply frame is harmful only when
+  the ack's field-0 kind mismatches the request's field-0 kind.
+- **Buy/sell update_item container routing** (`_bag_container`,
+  handlers.py): `update_item_handler` looks an index up in EXACTLY the
+  container named by `containertype`, and the client keeps four separate
+  backpacks (equip 0 / item 2 / badge 3 / fashion 5). Shop buys/sells were
+  pushing every non-equipment item as ITEM_BACKPACK (2), silently dropping
+  the fresh badge/fashion update (only the full SYNC_* rescue hid it).
+- **New sims (all vs the ORIGINAL Mono client):** `potion_flow.json`
+  (change_potion 185 fb; consumables land ITEM_BACKPACK=2),
+  `rename_flow.json` (re_name 301 fb → ret_re_name 680 {name,state=1}),
+  `badge_merge_flow.json` (badge_merge 199 — session-with-callback; fresh
+  char can't afford the 4x+100k merge so the wire is validated via state=2),
+  `trip_flow.json` (enter_new_map 106 map hops + change_scene_line 155 +
+  invalid map refusal). Committed 0b97716 + 5d (see git log).
+- **Sweep inventory so far:** kill_npc, attribute_inhert, consign_sale,
+  potion, rename, badge_merge, trip. ~86 handlers remaining of the ~93
+  originally unswept (AGENTS.md start-of-pass list).
 ## Latest changes (2026-12-13, kill/copy/enhance/download sweeps through the Mono client)
 
 - **Open-world kill swept.** `tools/sim_client/scenarios/kill_npc_flow.json`

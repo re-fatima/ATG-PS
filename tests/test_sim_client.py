@@ -1005,6 +1005,22 @@ def test_badge_merge_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_trip_flow_scenario():
+    """enter_new_map (106) through the ORIGINAL client: TeleportPoint.cs sends
+    {mapInfoId STRING} FIRE-AND-FORGET (Send<T>, no response class). A {0:0}
+    ack pushed back on 106 desyncs the client (field 0 is a string; sproto
+    throws "invalid pos."), so the world switch must be reply-less. Also
+    sweeps change_scene_line (155) and the invalid-map refusal."""
+    r = _run(os.path.join(SCENARIOS, "trip_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc enter_new_map [106] sent (fire-and-forget)" in out, out
+    assert "rpc change_scene_line [155] sent (fire-and-forget)" in out, out
+    assert "push npc_create [509] decoded=request" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded

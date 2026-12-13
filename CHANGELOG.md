@@ -6,6 +6,22 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — enter_new_map wire desync fixed + trip_flow sim
+
+- **`trip_flow.json` sim (PASSED=27 FAILURES=0).** `enter_new_map` (106)
+  through the ORIGINAL client: `TeleportPoint.cs` / `TeleportPointNew.cs` /
+  `ActivityTipsRootLogic.cs` / `TutorialCarSceneManager.cs` all send it
+  FIRE-AND-FORGET (`Send<T>`, no response class).
+- **WIRE BUG FIXED: `{0:0}` ack on 106 desynced the client.** The server
+  replied to the one-way enter_new_map with `{0:0}` pushed back on tag 106,
+  which the client decodes as `enter_new_map.request` whose field 0 is a
+  STRING (`mapInfoId`) — sproto threw `invalid pos.` on every teleport.
+  `h_enter_new_map` now replies empty (the world switch is delivered purely
+  by the follow-up aoi_add/npc_create pushes) and refuses unknown maps
+  silently. Sweeps the reply-less scene_line switch (155, field `line_index`)
+  and the invalid-map refusal.
+- Tests: `test_trip_flow_scenario` in tests/test_sim_client.py.
+
 ## 2026-12-13 (server) — potion/rename/badge_merge swept; buy-container wire fix
 
 - **`potion_flow.json` sim (PASSED=25 FAILURES=0).** `change_potion` (185)
