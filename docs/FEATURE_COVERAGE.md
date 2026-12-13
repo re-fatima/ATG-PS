@@ -208,6 +208,48 @@ client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
   spawning one would be a guess. Revisit when a live multi-client capture
   exists.
 
+### Push tags the server (still) never emits — disposition
+
+Every server-defined push tag was re-audited against its `*_handler.cs` and
+the only `Send<>` call sites in the decompiled client. Tags a multi-player or
+live-only server would send, with no single-client testable trigger, no
+captured wire, or purely client-local effect, are left un-emitted rather than
+guessed:
+
+- **`hit_action` (514)** — attack-VFX relay to onlookers (`{targetid,
+  senderId, effinfoId}`). `h_local_character_attack` already broadcasts the
+  authoritative HP (`aoi_update_attribute`) + damage board; WHICH effinfo a
+  swing maps to needs a multi-player capture. Cosmetic relay, no captured
+  frame.
+- **`mail_delete` (532)** — the client's mailbox-local eviction notice; mail
+  here persists until read/deleted client-side. No server expiry model.
+- **`update_team_member` (575)** — partial member updates during a live team
+  copy (HP/level sync to the `MissionTeamTipLogic` / `TeamUIRootNewLogic`
+  widgets). Membership changes already ride full `update_team` (518); the
+  server has no ongoing team-copy session to push HP deltas from.
+- **`ask_confirm` (601)** — server→client confirm-prompt dialog; the original
+  backend never generates prompts on any mapped flow, so emitting one would be
+  pretending.
+- **`send_dialog_notify` (653)** — server-side dialog-box push (same family as
+  601). No original usage.
+- **`bar_fight_notify` (659)** — a global "the brawl begins" pop when the
+  bar-fight EVENT window opens. Bar fights here start on-demand per signed
+  player (solo wave brawl in the missing-bar-scene assets); the time-event
+  broadcast would need the bar scene + synchronized start.
+- **`notice_copy_scene_info` (683)** — client-side map-transition state
+  machine; no server model.
+- **`notice_guild_battle_rank` (676)** — *emitted now* (see above).
+- **`sample_copy_result` (613) / `sample_activity_result` (685)** — legacy
+  end-of-run result pushes; `copy_scene_result` (552) already carries the
+  live run's rewards.
+- **`send_escort_info` (621) / `grant_activity_reward` (620)** — escort/
+  robbery convoy, blocked on the spawn-trigger evidence gap (above).
+- **`show_player_damage_board` (687)** — `DAMAGEBOARD_TYPE.PLAYER_HP_UP`
+  (+heal) floating text; cosmetic. Healing already rides `aoi_update_attribute`.
+
+As in the rest of this registry, un-emitted = no honest evidence to send it,
+not "forgot to wire it"; re-evaluate when a live multi-client capture exists.
+
 This registry is the honest boundary: anything not listed here that carries a
 `ReqSpec`/`RespSpec` has a handler with tests derived from the decompiled
 classes in `analysis/SprotoType/`.
