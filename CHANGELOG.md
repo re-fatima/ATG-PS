@@ -6,6 +6,29 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (revival sweep) — push-tag wire-fidelity shippings
+
+- **`rank_pvp_create_zombie_user` (544) emitted for the ladder fight.**
+  `select_pk_character` (135) pushed only the empty `rank_pvp_start` (547);
+  the client handler needs a FULL `SprotoType.character` for the opponent
+  (`ObjInitPlayerData.InitData` -> `CreateZombiePlayer` + the
+  `PVPBeforeStartRoot` pre-battle page with name/profession-pic/combValue).
+  The server now pushes 544 with the picked card's character blob before 547.
+  `encode_character_blob` gained a `comb_value`; candidate cards carry
+  `profession`/`level`. Verified by the Mono `rank_pvp.json` scenario
+  (`HasCharacter: true` decoded by the REAL Mono `character` decoder) and
+  `test_rank_pvp_ladder_flow`.
+- **`notice_guild_battle_rank` (676) broadcast after a round settle.**
+  `_settle_guild_battle_round` now `broadcast_all {guildId}` to every online
+  player — the client handler sets `PlayerCommonData.ChampionGuildId` and
+  refreshes the champion crest on all player frames. Asserts:
+  `test_guild_battle_round_resolution`.
+- **`apply_join_state` (576) on the team leader's approve/reject verdict** so
+  the applicant's pending badge clears (`RemoveApplyTeam`); **`update_queue_rank`
+  (577) on the solo auto-match queue** — both via `server/handlers_team.py`,
+  covered by `test_team_verify_apply_flow` / the Mono `team.json` scenario.
+- **Full suite: 328 passed** (Python + Mono-sim scenarios) in ~8 min.
+
 ## 2026-12-13 (server) — combat/panel sweep + change_skill_index data-loss fix
 
 - **BUG FIXED: `change_skill_index` (316) wiped the character's stored data.**
