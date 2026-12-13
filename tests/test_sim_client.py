@@ -773,6 +773,41 @@ def test_guild_battle_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_guild_inner_scenario():
+    """Inner guild panels (notice 169, member info 170, log 174, donate 175,
+    skill 212/151, star 293/294, shop 171/172 -> 581/584/585/609/564/671/
+    672/582/583) driven by the ORIGINAL client after a real guild_create:
+    every ret_* map/obj/list push decodes through the client's request
+    classes, including the empty-ret forms (update star / buy / donate when
+    the fresh character lacks funds)."""
+    r = _run(os.path.join(SCENARIOS, "guild_inner.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc guild_create [146] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_create [567] decoded=request" in out, out
+    assert "tag=563 decoded=request" in out, out   # ret_guild_req_info (not in a see-window)
+    assert "rpc req_guild_notice [169] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_member_info [581] decoded=request" in out, out
+    assert "rpc guild_log [174] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_log [584] decoded=request" in out, out
+    assert "rpc req_guild_skill [212] sent (fire-and-forget)" in out, out
+    assert "push ret_req_guild_skill [609] decoded=request" in out, out
+    assert "rpc guild_skill_level [151] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_skill_level [564] decoded=request" in out, out
+    assert "rpc req_guild_star [293] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_star [671] decoded=request" in out, out
+    assert "rpc update_guild_star [294] sent (fire-and-forget)" in out, out
+    assert "push ret_update_guild_star [672] decoded=request" in out, out
+    assert "rpc req_open_guild_shop [171] sent (fire-and-forget)" in out, out
+    assert "push ret_open_guild_shop [582] decoded=request" in out, out
+    assert "expect type == 3" in out, out
+    assert "rpc req_buy_guild_goods [172] sent (fire-and-forget)" in out, out
+    assert "push ret_buy_guild_goods [583] decoded=request" in out, out
+    assert "rpc guild_donate [175] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_donate [585] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_rank_pvp_scenario():
     """Rank-PvP ladder (133/210/134/135/136 -> 542/541/543/547/545/551)
     driven by the ORIGINAL client: the opponent picker cards and rankPos

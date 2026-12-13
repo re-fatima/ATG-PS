@@ -24,6 +24,14 @@ listed per commit.
 - **Disposed the 8 no-response-spec tags** (177/206 client-never-sent;
   545/547/548/549/578/670 server pushes decoded via the client request class)
   — `RESP=None` is correct, documented in AGENTS.md.
+- **Inner-guild panels swept through the ORIGINAL client**
+  (`tools/sim_client/scenarios/guild_inner.json` +
+  `test_guild_inner_scenario`): notice(169)/member-info(170→581)/log(174→584)/
+  donate(175→585)/skill(212→609,151→564)/star(293→671,294→672)/shop(171→582,
+  172→583) all decode with zero failures. Also pinned down that
+  `ret_open_guild_shop`(582) is the ONLY catalog transport — the client
+  never sends `req_open_guild_shop`/`req_buy_guild_goods` (registered, no
+  call sites).
 
 ## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
 

@@ -33,6 +33,21 @@ revival backend + on-device runtime redirect.
   eight have only a `request` class (no `response`), so `RESP=None` is the
   correct spec; the sim harness already drives 545/547 (`rank_pvp.json`) and
   670 (idle push only when a round is live).
+- **Inner-guild panels verified through the ORIGINAL client**
+  (`tools/sim_client/scenarios/guild_inner.json`,
+  `test_guild_inner_scenario`): after `guild_create` the notice (169),
+  member info (170→581 dict map), log (174→584 string list), donate
+  (175→585), skill list (212→609 dict map of 7), skill level (151→564),
+  star chart (293→671 dict map of 102), star update (294→672 empty map when
+  unaffordable), shop open (171→582 type+12-row dict), shop buy
+  (172→583 itemId/buyCount/cost/leftNum) all decode with zero failures. This
+  also confirmed: `ret_guild_req_info`(563) rides `_push_guild_info` after
+  every member-visible mutation; `ret_open_guild_shop` is the only way the
+  client gets the catalog (`req_open_guild_shop`/`req_buy_guild_goods` have
+  NO call sites in the decompiled client — they're registered but never
+  sent, so field-0 semantics of `req_buy_guild_goods` can't be confirmed
+  from a caller; the server keys it by goods_id and the ret echoes the shop
+  item id).
 
 ## Previous: (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
 
