@@ -82,10 +82,13 @@ world-entry burst, asserts enter_map/mapInfoId==11 and line_index==0),
 chat/download_finish), `scenarios/retrieve.json` (the daily-retrieve 找回
 flow: `request_retrieve_info` → the 658 `retrieve_info` map assertion → a
 perfect-buy `request_retrieve` → the 658 + `show_reward_items_tips` pushes
-decoding through the original client) and `scenarios/equip_flow.json` (buy a
+decoding through the original client), `scenarios/equip_flow.json` (buy a
 body armor, `equip_item` it: the update_item container-1 / indexId=10001 worn
 add and the aoi_update_attribute 510 refresh decode through the client's own
-SprotoType classes). Run:
+SprotoType classes), `scenarios/appraise_flow.json` (equip_appraise 303:
+the appraised gameitem.random_attri map decodes) and `scenarios/
+skill_up_flow.json` (skill_level_up 130 -> sync_skill_info 540 skill_dict map
++ change_skill_position 192). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 

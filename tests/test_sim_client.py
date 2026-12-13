@@ -433,6 +433,50 @@ def test_equip_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_appraise_flow_scenario():
+    """equip_appraise (303) through the ORIGINAL client: a freshly bought body
+    armor rolls its random stats, is flagged appraised (appraise=1) and is
+    pushed back as update_item(525) whose gameitem.random_attri map must
+    decode through the client's own read_map path (the same wire class that
+    crashed the client pre-M8)."""
+    r = _run(os.path.join(SCENARIOS, "appraise_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc equip_appraise [303] sent (fire-and-forget)" in out, out
+    assert "push update_item [525] decoded=request" in out, out
+    assert "expect gameitem.HasAppraise == True" in out, out
+    assert "expect gameitem.appraise == 1" in out, out
+    assert "expect gameitem.HasRandom_attri == True" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_skill_up_flow_scenario():
+    """Skill progression through the ORIGINAL client: skill_level_up (130)
+    spends gold and the server re-pushes sync_skill_info (540) whose
+    skill_dict map<string, skill_info> must decode through the client's own
+    read_map path; change_skill_position (192) persists the bar slot."""
+    r = _run(os.path.join(SCENARIOS, "skill_up_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc skill_level_up [130] sent (fire-and-forget)" in out, out
+    assert "push sync_skill_info [540] decoded=request" in out, out
+    assert "expect HasSkill_dict == True" in out, out
+    assert "rpc change_skill_position [192] sent (fire-and-forget)" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_refine_flow_scenario():
+    """equip_refine (183) response decoded by the ORIGINAL client: a fresh
+    character lacks the 100k gold fee, so the server replies state=2 with the
+    current part/level and the client's refiner keeps the level."""
+    r = _run(os.path.join(SCENARIOS, "refine_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc equip_refine [183] decoded=response" in out, out
+    assert "expect state == 2" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_flow_scenario():
     """Level rewards + sign-in (296/253/255/254 -> 674/641/643/642) decoded
     by the ORIGINAL client: the welfare pushes' map/object payloads must parse
