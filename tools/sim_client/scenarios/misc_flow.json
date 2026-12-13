@@ -183,6 +183,25 @@
       "request": {"index": 0} },
     { "pump": 0.5 },
 
+    { "rpc": "gather_team", "mode": "fb",
+      "note": "gather_team (177) has NO server handler today -> silent, no echo; a fresh char has no team to gather anyway. Verifies the server tolerates an unhandled tag without killing the session." },
+    { "pump": 0.4 },
+
+    { "rpc": "mount_equip", "mode": "fb",
+      "note": "mount_equip (236) ID \"0\": ret_mount_equip(631) PUSH {mount_info=empty-object-array, ID} is decoded by the ORIGINAL client request class (map<string,mount>) — a fresh char owns no mounts so it must not desync.",
+      "request": {"ID": "0"} },
+    { "pump": 0.5 },
+
+    { "rpc": "random_select_team", "mode": "fb",
+      "note": "random_select_team (214) {id,type1}: fresh char queues solo -> sync_random_team_state MATCHING push + empty response",
+      "request": {"id": "", "type1": 1} },
+    { "pump": 0.5 },
+
+    { "rpc": "stop_random_select_team", "mode": "fb",
+      "note": "stop_random_select_team (216) {id,type1}: unqueues -> sync_random_team_state IDLE push + empty response",
+      "request": {"id": "", "type1": 1} },
+    { "pump": 0.5 },
+
     { "drain": true },
     { "rpc": "character_list" },
     { "rpc": "leave_game", "mode": "fb",
