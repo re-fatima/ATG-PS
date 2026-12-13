@@ -3,7 +3,38 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
-## Latest changes (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
+## Latest changes (2026-12-13, guild-battle wire sweep + 8-tag disposition)
+
+- **Guild-battle flow swept through the ORIGINAL client**
+  (`tools/sim_client/scenarios/guild_battle.json`): a real `guild_create`
+  (146→567) then the whole weekly-war UI — `req_guild_battle_info`(285→662),
+  `set_guild_battle_member`(289→666), `req_guild_battle_member`(288→665),
+  `guild_battle_guess`(290→669), `req_guild_battle_rank`(287→663),
+  `req_guild_score_info`(291→667), `req_guild_battle_state`(295→673),
+  `enter_guild_battle`(286→677) — all decode with zero failures through the
+  Mono client (`PASSED=43 FAILURES=0 PUSHES=27`; `test_guild_battle_scenario`).
+- **Error-wire bug fixed (same class as the request-only int/string acks).**
+  The no-guild/no-permission failure paths replied `{0:<int>}` on the
+  request tag, which `RESPONSE_ALIASES` deferred **onto the ret_* push** —
+  but `ret_guild_battle_info`/`_state`/`_score_info` field 0 is an OBJECT
+  and `ret_guild_battle_member`/`_rank` is an obj-LIST, so the real client
+  read the error int as a length-prefixed blob and desynced. Now the failure
+  paths push real objects / empty obj-lists:
+  - `RET_GUILD_BATTLE_INFO`/`_STATE`: `{0: encode_guild_battle_info(errno,…)}` (helper `_err_battle_info`)
+  - `RET_GUILD_SCORE_INFO`: `{0: encode_guild_battle_score_info([])}`
+  - `RET_GUILD_BATTLE_MEMBER`/`_RANK`: `{0: encode_object_array([])}`
+  Regression: `test_guild_battle_errors_are_wire_safe`.
+- **The 8 no-response-spec tags are DISPOSED (all correct, no spec needed).**
+  `gather_team`(177), `request_bar_fight`(206): client registers the request
+  class but never sends it (protocol.py comments). `rank_pvp_reward`(545),
+  `rank_pvp_start`(547), `real_pvp_state`(548), `real_pvp_start`(549),
+  `login_max_count`(578), `guild_battle_start`(670): server → client PUSHES
+  decoded with the client's *request* class (no reply ever comes back). All
+  eight have only a `request` class (no `response`), so `RESP=None` is the
+  correct spec; the sim harness already drives 545/547 (`rank_pvp.json`) and
+  670 (idle push only when a round is live).
+
+## Previous: (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
 
 - **Every flow now verified through the original Mono client.** All 36
   `tools/sim_client/scenarios/*.json` (appraise/badge/chat/consign/copy/

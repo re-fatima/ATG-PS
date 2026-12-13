@@ -1,0 +1,160 @@
+{
+    "name": "guild_battle",
+    "timeout": 12.0,
+    "steps": [
+        {
+            "rpc": "visitor",
+            "request": {},
+            "save": [
+                { "path": "id", "var": "accountId" },
+                { "path": "key", "var": "accountKey" }
+            ],
+            "expect": { "state": 0 }
+        },
+        {
+            "rpc": "verfiy",
+            "request": {
+                "id": "$accountId",
+                "key": "$accountKey",
+                "versionCode": "1.012.017"
+            },
+            "save": [ { "path": "session", "var": "sessionId" } ],
+            "expect": { "state": 0, "dataVersionCode": "235" }
+        },
+        {
+            "rpc": "login",
+            "request": {
+                "session": "$sessionId",
+                "id": "$accountId",
+                "logintype": 1,
+                "version": "1.012.017",
+                "unityVersion": "Unity4.7",
+                "serverId": 1
+            },
+            "expect": { "dataVersionCode": "235" }
+        },
+        { "rpc": "character_list" },
+        {
+            "rpc": "character_create",
+            "request": { "character": { "name": "MonoBattle", "profession": 1 } },
+            "save": [ { "path": "character.id", "var": "charId" } ],
+            "expect": { "errno": 0 }
+        },
+        {
+            "rpc": "character_pick",
+            "request": { "id": "$charId" },
+            "expect": { "errno": 1 }
+        },
+        {
+            "wait_pushes": 5.0,
+            "see": [
+                { "tag": "enter_map", "expect": { "mapInfoId": 11 } },
+                { "tag": "main_player_create" },
+                { "tag": "sync_skill_info" }
+            ]
+        },
+        { "rpc": "map_ready", "mode": "fb", "request": {} },
+        { "pump": 1.0 },
+        {
+            "rpc": "guild_create",
+            "mode": "fb",
+            "request": { "guildName": "SimBattleGuild", "Icon": 1, "notice": "hello", "costType": 0 }
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [
+                {
+                    "tag": "ret_guild_create",
+                    "save": [ { "path": "guild_info.guildId", "var": "guildId" } ],
+                    "expect": { "state": 0, "guild_info.guildName": "SimBattleGuild" }
+                }
+            ]
+        },
+        {
+            "rpc": "req_guild_battle_info",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [
+                {
+                    "tag": "ret_guild_battle_info",
+                    "expect": { "battle_info.state": 0, "battle_info.ID": "1501" }
+                }
+            ]
+        },
+        {
+            "rpc": "set_guild_battle_member",
+            "mode": "fb",
+            "request": { "list": [ "$charId" ] }
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [
+                { "tag": "ret_set_guild_battle_member", "expect": { "state": 0 } }
+            ]
+        },
+        {
+            "rpc": "req_guild_battle_member",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [ { "tag": "ret_guild_battle_member" } ]
+        },
+        {
+            "rpc": "guild_battle_guess",
+            "mode": "fb",
+            "request": { "guildId": "$guildId" }
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [ { "tag": "ret_guild_battle_guess" } ]
+        },
+        {
+            "rpc": "req_guild_battle_rank",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [ { "tag": "ret_guild_battle_rank" } ]
+        },
+        {
+            "rpc": "req_guild_score_info",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [ { "tag": "ret_guild_score_info" } ]
+        },
+        {
+            "rpc": "req_guild_battle_state",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [
+                { "tag": "ret_guild_battle_state", "expect": { "battle_info.state": 0 } }
+            ]
+        },
+        {
+            "rpc": "enter_guild_battle",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [ { "tag": "ret_enter_guild_battle" } ]
+        },
+        {
+            "rpc": "character_list",
+            "mode": "fb",
+            "request": {}
+        }
+    ]
+}

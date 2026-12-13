@@ -6,6 +6,25 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — guild-battle wire sweep; error acks keep ret_* shapes
+
+- **Guild-battle flow driven by the ORIGINAL client**
+  (`tools/sim_client/scenarios/guild_battle.json` + `test_guild_battle_scenario`):
+  `guild_create`(146→567) then the whole weekly-war UI (285/289/288/290/287/
+  291/295/286 → 662/666/665/669/663/667/673/677) decode through the Mono
+  client with zero failures.
+- **Fix: guild-battle ERROR acks must match the ret_* wire shape.** The
+  no-guild/out-of-permission paths used `s.respond(msg,{0:<int>})`, which the
+  `RESPONSE_ALIASES` deferral turned into a `ret_*` PUSH with an int where the
+  ret class needs an OBJECT (`ret_guild_battle_info`/`_state`/`_score_info`)
+  or an obj-LIST (`ret_guild_battle_member`/`_rank`) — the real client read
+  the int as a length and desynced. Failure paths now push
+  `encode_guild_battle_info(errno,…)`, `encode_guild_battle_score_info([])`
+  or `encode_object_array([])`. Regression `test_guild_battle_errors_are_wire_safe`.
+- **Disposed the 8 no-response-spec tags** (177/206 client-never-sent;
+  545/547/548/549/578/670 server pushes decoded via the client request class)
+  — `RESP=None` is correct, documented in AGENTS.md.
+
 ## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
 
 - **Exhaustive audit** of every `s.respond(msg, {0: <int>})` at a tag that

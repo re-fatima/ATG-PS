@@ -89,17 +89,23 @@ class GuildBattleHandlersMixin:
             state, now + _next_round_time(now) if rnd >= 0 else now,
             battle_id=battle_id, guild_id=guild["id"] if guild else 0)
 
+    def _err_battle_info(self, state: int) -> bytes:
+        """ret_*_guild_battle_info's field 0 is a guild_battle_info OBJECT —
+        an int error there made the client read a length-prefixed blob from
+        an integer and desync. Send a real object with the error in state."""
+        return P.encode_guild_battle_info(state, int(time.time()))
+
     async def h_req_guild_battle_info(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
         if row is None or g is None:
-            s.respond(msg, {0: 2})
+            s.push(P.RET_GUILD_BATTLE_INFO, {0: self._err_battle_info(2)})
             return
         s.push(P.RET_GUILD_BATTLE_INFO, {0: self._battle_info_blob(s, g)})
 
     async def h_req_guild_battle_state(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            s.push(P.RET_GUILD_BATTLE_STATE, {0: self._err_battle_info(1)})
             return
         g = self.server.db.get_guild_by_member(row["id"])
         s.push(P.RET_GUILD_BATTLE_STATE, {0: self._battle_info_blob(s, g)})
@@ -135,11 +141,11 @@ class GuildBattleHandlersMixin:
 
     async def h_req_guild_battle_member(self, s: Session, msg) -> None:
         row, g = self._require_guild(s)
-        if row is None:
-            s.respond(msg, {0: 1})
-            return
-        if g is None:
-            s.respond(msg, {0: 2})
+        if row is None or g is None:
+            # ret_guild_battle_member's field 0 is obj_list<guild_member_info>
+            # — an int error makes read_obj_list() desync. Send an empty list.
+            s.push(P.RET_GUILD_BATTLE_MEMBER,
+                   {0: sproto.encode_object_array([])})
             return
         week = _week_index(int(time.time()))
         members = self.server.db.list_guild_battle_members(g["id"], week)
@@ -203,7 +209,10 @@ class GuildBattleHandlersMixin:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            # ret_guild_battle_rank's field 0 is obj_list<guild_info> — an
+            # int error makes read_obj_list() desync. Send an empty list.
+            s.push(P.RET_GUILD_BATTLE_RANK,
+                   {0: sproto.encode_object_array([])})
             return
         week = _week_index(int(time.time()))
         ranked = db.top_guild_battle_scores(week)
@@ -223,11 +232,11 @@ class GuildBattleHandlersMixin:
     async def h_req_guild_score_info(self, s: Session, msg) -> None:
         db = self.server.db
         row, g = self._require_guild(s)
-        if row is None:
-            s.respond(msg, {0: 1})
-            return
-        if g is None:
-            s.respond(msg, {0: 2, 1: 0})
+        if row is None or g is None:
+            # ret_guild_score_info's field 0 is a guild_battle_score_info
+            # OBJECT — an int would desync the client reader. Send empty.
+            s.push(P.RET_GUILD_SCORE_INFO,
+                   {0: P.encode_guild_battle_score_info([])})
             return
         week = _week_index(int(time.time()))
         score = db.get_guild_battle_score(g["id"], week)

@@ -737,6 +737,42 @@ def test_guild_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_guild_battle_scenario():
+    """Weekly guild-vs-guild war (285/289/288/290/287/291/295/286 ->
+    662/666/665/669/663/667/673/677), driven by the ORIGINAL client after a
+    real guild_create: signup, member lookup, betting, ranks, score info,
+    state and (outside the window) a state=2 enter reply all decode through
+    the ret_* request classes. Covers the error-wire fix: ret_guild_battle_info
+    / _state / _score_info carry OBJECTS and _member/_rank carry obj-lists —
+    never the bare ints that desynced the client reader."""
+    r = _run(os.path.join(SCENARIOS, "guild_battle.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc guild_create [146] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_create [567] decoded=request" in out, out
+    assert "expect state == 0" in out, out
+    assert "rpc req_guild_battle_info [285] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_battle_info [662] decoded=request" in out, out
+    assert "expect battle_info.state == 0" in out, out
+    assert "rpc set_guild_battle_member [289] sent (fire-and-forget)" in out, out
+    assert "push ret_set_guild_battle_member [666] decoded=request" in out, out
+    assert "rpc req_guild_battle_member [288] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_battle_member [665] decoded=request" in out, out
+    assert "rpc guild_battle_guess [290] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_battle_guess [669] decoded=request" in out, out
+    assert "rpc req_guild_battle_rank [287] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_battle_rank [663] decoded=request" in out, out
+    assert "rpc req_guild_score_info [291] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_score_info [667] decoded=request" in out, out
+    assert "rpc req_guild_battle_state [295] sent (fire-and-forget)" in out, out
+    assert "push ret_guild_battle_state [673] decoded=request" in out, out
+    assert "rpc enter_guild_battle [286] sent (fire-and-forget)" in out, out
+    assert "push ret_enter_guild_battle [677] decoded=request" in out, out
+    # outside the weekly window the enter reply carries state=2 (an int,
+    # decodable either way); inside a live round it is 0 — both decode.
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_rank_pvp_scenario():
     """Rank-PvP ladder (133/210/134/135/136 -> 542/541/543/547/545/551)
     driven by the ORIGINAL client: the opponent picker cards and rankPos

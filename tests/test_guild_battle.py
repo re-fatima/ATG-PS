@@ -163,6 +163,47 @@ async def test_guild_battle_full_flow(server):
 
 
 @pytest.mark.asyncio
+async def test_guild_battle_errors_are_wire_safe(server):
+    """No-guild error replies must stay on the ret_* wire shape.
+
+    The client decodes ret_guild_battle_info/state (662/673) as a
+    GUILD_BATTLE_INFO OBJECT, ret_guild_score_info (667) as a
+    GUILD_BATTLE_SCORE_INFO OBJECT, and ret_guild_battle_member/rank
+    (665/663) as an obj-list. Replying {0:<int>} on those tags made the real
+    client read a length-prefixed blob from an integer and desync — the same
+    primary bug class as the request-only string acks.
+    """
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "SoloBattle")
+    try:
+        # no guild: req_guild_battle_info -> ret(662) must carry a real object
+        resp = await c.rpc(P.REQ_GUILD_BATTLE_INFO, {})
+        gbi = sproto.decode_typed(resp.body[0], {0: "i", 4: "i", 5: "s"})
+        assert gbi[0] == 2            # state: error (not in a guild)
+        assert isinstance(gbi[5], str)   # ID rides a string, not an int
+        # req_guild_battle_state -> ret(673) object with the round-derived
+        # state (never an int error: the wire shape must stay an object)
+        from server.handlers_guild_battle import _current_round
+        rnd = _current_round(int(time.time()))
+        expected = 0 if rnd < 0 else 2 * rnd + 1
+        resp = await c.rpc(P.REQ_GUILD_BATTLE_STATE, {})
+        gbi = sproto.decode_typed(resp.body[0], {0: "i", 5: "s"})
+        assert gbi[0] == expected
+        # req_guild_battle_member -> ret(665) empty obj-list (never an int)
+        resp = await c.rpc(P.REQ_GUILD_BATTLE_MEMBER, {})
+        assert decode_object_array(resp.body[0]) == []
+        # req_guild_battle_rank -> ret(663) empty obj-list
+        resp = await c.rpc(P.REQ_GUILD_BATTLE_RANK, {})
+        assert decode_object_array(resp.body[0]) == []
+        # req_guild_score_info -> ret(667) real score-info object
+        resp = await c.rpc(P.REQ_GUILD_SCORE_INFO, {})
+        gbsi = sproto.decode_typed(resp.body[0], {0: "oa", 1: "i"})
+        assert gbsi[1] == 0
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_guild_battle_entry_scores_once_per_round(server):
     srv, gate_port, game_port = server
     a, a_id = await login_and_pick(game_port, "GBFighter")
