@@ -524,6 +524,28 @@ def test_rank_list_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_first_buy_scenario():
+    """Welfare first-buy panel through the ORIGINAL client: the opened panel
+    (request_first_buy 259, session-less) is answered with ret_request_first_buy
+    647 {ID, state}; an IAP purchase (check_purchase 266) flips state to 1
+    (claimable, ret_commercail_reward 650 type=3 BIGSALE); require_first_buy_reward
+    264 {ID} pays out and pushes 650 type=2 FIRSTBUY, parm2=id (the client's
+    ret_commercail_reward_handler closes the wait box and FirstBuyRootLogic.
+    UpdateInfo), and re-opening now reports state 2 (claimed)."""
+    r = _run(os.path.join(SCENARIOS, "first_buy.json"))
+    out = r.stdout
+    assert "rpc request_first_buy [259] sent (fire-and-forget)" in out, out
+    assert "rpc check_purchase [266] sent (fire-and-forget)" in out, out
+    # state: fresh 0 -> after IAP 1 (claimable) -> after claim 2 (claimed)
+    positions = [out.index("expect state == 0", out.index("ID == 1")),
+                 out.index("expect state == 1"),
+                 out.index("expect state == 2")]
+    assert positions[0] < positions[1] < positions[2], out
+    assert "expect parm2 == 1" in out, out
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_line_state_scenario():
     """Map-line counts + line switch through the ORIGINAL client.
 

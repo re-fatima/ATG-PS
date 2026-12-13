@@ -1476,6 +1476,14 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   (`line_index` int) is session-less; the server moves the world player and
   repopulates AOI on both lines. `enter_map(503)` carries `config.LINE_COUNT`
   so `PlayerData.LineCount` matches.
+- **First-buy original-client verified** (`scenarios/first_buy.json`):
+  `request_first_buy(259)` is session-less → `ret_request_first_buy(647)` PUSH
+  `{ID(s,0), state(i,1)}`; state = 0 (not purchased) / 1 (eligible after the
+  first-buy `BigPackageData` IAP SKU via `check_purchase(266)`) / 2 (claimed —
+  the old handler never reported 2). `require_first_buy_reward(264)` `{ID}`
+  pays the `FirstBuyData` set and pushes `ret_commercail_reward(650)` type 2
+  (FIRSTBUY) state 0 parm2=id: ret_commercail_reward_handler closes the wait
+  box, FirstBuyRootLogic.UpdateInfo, hides the sale button. Claim is one-shot.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 

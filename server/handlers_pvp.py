@@ -768,7 +768,13 @@ class PvpHandlersMixin:
         fbd = economy.first_buy_data()
         if fbd is None:
             return
-        state = 1 if db.get_progress(row["id"], "firstbuy_eligible") else 0
+        char_id = row["id"]
+        if db.get_progress(char_id, "firstbuy_claimed"):
+            state = 2
+        elif db.get_progress(char_id, "firstbuy_eligible"):
+            state = 1
+        else:
+            state = 0
         s.push_raw(P.RET_REQUEST_FIRST_BUY,
                    sproto.encode_object({0: fbd["id"], 1: state}))
 

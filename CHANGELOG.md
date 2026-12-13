@@ -51,6 +51,20 @@ listed per commit.
   `test_line_state_scenario`, `tests/test_game_systems.py::test_request_line_state_wire`,
   `::test_change_scene_line_moves_world_player`.
 
+## 2026-12-10 (server) — First-buy (request_first_buy 259 / require_first_buy_reward 264) state machine verified
+
+- `ret_request_first_buy (647)` now reports all THREE panel states: 0 (not
+  purchased), 1 (eligible to claim after the first-buy pack IAP), 2 (claimed —
+  was colliding with the claimable state after `require_first_buy_reward`).
+- `tools/sim_client/scenarios/first_buy.json` (43 checks, 0 failures) drives
+  the ORIGINAL client: fresh open (state 0) → `check_purchase(266)`
+  `new_user_pack_999` (650 type 3 BIGSALE grants + eligibility) → re-open
+  (state 1) → `require_first_buy_reward {ID:"1"}` → `ret_commercail_reward(650)`
+  type 2 FIRSTBUY state 0 parm2="1" (ret_commercail_reward_handler closes the
+  wait box, FirstBuyRootLogic.UpdateInfo, hides the sale button) → re-open
+  (state 2). Regression tests: `test_first_buy_scenario` and
+  `test_game_systems.py::test_first_buy_state_progression`.
+
 ## 2026-12-10 (server) — PK mode (request_change_pk_mode 226) verified against the original Mono client
 
 - New `tools/sim_client/scenarios/pk_flow.json` + `test_pk_flow_scenario`: the

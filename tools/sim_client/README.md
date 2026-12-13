@@ -105,11 +105,14 @@ mount to riding, and `use_mount`/`unuse_mount` (238/239, session-less) get on
 and off with ret_mount_info state 2 → 1), `scenarios/pk_flow.json` (PK mode:
 the session-less `request_change_pk_mode` 226 toggles 0/1/3 and the server's
 aoi_update_attribute 510 repaint decodes with `character.attribute_other.pkMode`),
-and `scenarios/line_state.json` (map lines: the session-less empty
+`scenarios/line_state.json` (map lines: the session-less empty
 `request_line_state` 219 is answered with an `update_line_state` 568 push
 `{mapInfoId, line_count, line_states}` — the old tag-0 counts blob desynced
 mapInfoId and the line switcher never refreshed; `change_scene_line` 155 then
-moves the player). Run:
+moves the player), and `scenarios/first_buy.json` (welfare first-buy: state
+0 → IAP `check_purchase` 266 of `new_user_pack_999` → state 1 → the one-shot
+`require_first_buy_reward` 264 pays `ret_commercail_reward` 650 type 2
+FIRSTBUY parm2=id → state 2). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 

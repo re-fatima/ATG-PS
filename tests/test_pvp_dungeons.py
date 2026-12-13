@@ -585,6 +585,12 @@ async def test_first_buy_request_and_claim(server):
     ret = await c.next_push(P.RET_COMMERCAIL_REWARD)
     assert ret.body[7] == 1, "first-buy reward is one-shot"
     assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) == pre
+
+    # the panel now reads "claimed" (state 2) so FirstBuyRootLogic shows the
+    # non-buyable label and FunctionBtnRootLogic hides the sale button
+    await c.send_request(P.REQUEST_FIRST_BUY)
+    ret = await c.next_push(P.RET_REQUEST_FIRST_BUY)
+    assert ret.body[1] == 2, "first-buy reports claimed after the claim"
     await c.close()
 
 @pytest.mark.asyncio
