@@ -899,4 +899,9 @@ async def test_buy_car_and_use_mount(server):
     resp = await c.rpc(P.USE_MOUNT, {0: 1001})
     assert resp.body[0] == 0
     assert srv.db.get_character(char_id)["using_car"] == 1001
+    # unuse_mount (239) gets OFF the mount but keeps ownership
+    resp = await c.rpc(P.UNUSE_MOUNT, {0: 1001})
+    assert resp.body[0] == 0
+    row = srv.db.get_character(char_id)
+    assert row["using_car"] == 0 and row["car_id"] == 1001
     await c.close()

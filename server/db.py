@@ -1942,6 +1942,12 @@ class Database:
             (car_id, car_id if car_id is not None else 0, char_id))
         self._conn.commit()
 
+    def clear_using_car(self, char_id: int) -> None:
+        """Get off the mount without losing ownership (unuse_mount 239)."""
+        self._conn.execute(
+            "UPDATE characters SET using_car = 0 WHERE id = ?", (char_id,))
+        self._conn.commit()
+
     # -- mount colors ---------------------------------------------------
     def get_car_colors(self, char_id: int) -> dict:
         """Per-mount color state:

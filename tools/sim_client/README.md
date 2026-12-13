@@ -100,8 +100,9 @@ server's `ret_top_rank_list` 598 push decodes through the client's own
 car shop: `buy_car_shop` 323 carries the REAL mount id `PlayerCarRootLogic`
 sends — `request.mountId = MountData.ID`, e.g. "1001" — the 691
 `ret_buy_car_shop`/630 `ret_mount_info`/632 `ret_mount_use_color` pushes all
-decode, the default color is owned free and `change_mount_state` 267 flips
-the mount to riding). Run:
+decode, the default color is owned free, `change_mount_state` 267 flips the
+mount to riding, and `use_mount`/`unuse_mount` (238/239, session-less) get on
+and off with ret_mount_info state 2 → 1). Run:
 `run_sim_client.py --scenario-file <file.json>`. The embedded JSON parser is
 dependency-free so the SAME file also runs inside Unity batchmode.
 

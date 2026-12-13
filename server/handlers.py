@@ -5217,9 +5217,13 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         if row is None:
             s.respond(msg, {0: 1})
             return
-        car = db.list_cars(row["id"])
-        db.set_using_car(row["id"], car[0]["car_id"] if car else None)
+        # get off the mount but KEEP ownership (using_car -> 0, car_id intact)
+        db.clear_using_car(row["id"])
         s.respond(msg, {0: 0})
+        wp = s.world_player
+        if wp is not None:
+            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
+                                           W.encode_aoi_add(wp))
 
     async def h_buy_car_shop(self, s: Session, msg) -> None:
         db = self.server.db

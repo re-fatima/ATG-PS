@@ -66,6 +66,17 @@
                          "mount_info.1001.state": 2}}]},
     {"drain": true},
 
+    {"rpc": "use_mount", "mode": "fb", "request": {}},
+    {"rpc": "unuse_mount", "mode": "fb", "request": {}},
+    {"pump": 1.0},
+
+    {"rpc": "request_mount_info", "mode": "fb", "request": {}},
+    {"wait_pushes": 3.0,
+     "see": [{"tag": "ret_mount_info",
+              "expect": {"HasMount_info": true,
+                         "mount_info.1001.state": 1}}]},
+    {"drain": true},
+
     {"rpc": "character_list"}
   ]
 }

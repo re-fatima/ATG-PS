@@ -24,6 +24,13 @@ listed per commit.
   (MountData.DefaultColorId) is now persisted as owned/selected at purchase,
   so the car UI's first color click selects it without charging ingots (the
   blob already showed it as owned, so the client expected it free).
+- **`unuse_mount(239)` get-off bug fixed**: the handler reused `set_using_car`,
+  which kept `using_car == car_id` (and `set_using_car(None)` would even drop
+  ownership), so the player could never dismount. New `db.clear_using_car`
+  clears only `using_car`. `mount_flow.json` now rides (`use_mount(238)`,
+  session-less `Send<Protocol.use_mount>()`) and dismounts through the ORIGINAL
+  client; verified the two RPCs carry no session in NetLogic/NetSender and the
+  server's responded `{0:0}` frame is silently dropped (no client crash).
 
 ## 2026-12-10 (server) — Storage pack flow verified against the original Mono client
 

@@ -1449,6 +1449,19 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
 - Car shop = `economy.SHOPS[9]`, cars 1001-1007 (NeedShow=1 CarData rows);
   currency 1 gold for 1001-1005, diamond for 1006/1007. Colors charge
   ColorData.PriceType/PriceCost (PriceType 1 = ingot).
+- **`unuse_mount(239)` get-off bug fixed**: the handler used `set_using_car`,
+  which rewrote `car_id = using_car`, so the player could never stop riding
+  (and `set_using_car(None)` would even erase ownership). Added
+  `db.clear_using_car` — clears `using_car` to 0 while keeping `car_id`.
+  `mount_flow.json` now rides (`use_mount(238)`, empty body, fire-and-forget)
+  and gets off, asserting ret_mount_info `state` flips 2 → 1 through the
+  ORIGINAL client; both RPCs are session-less `Send<Protocol.use_mount>()` in
+  `ObjMainPlayer` (no response class → the server's echoed-session `{0:0}`
+  frame is silently dropped by `NetSender.GetHandler`, verified no crash).
+- Client RPC send path (`analysis/NetSender.cs`): a session is attached ONLY
+  when a callback `RpcRspHandler` is registered; one-way sends carry no
+  session and the response branch (`ProcessPack`) drops frames with no
+  matching open session — responses to fire-and-forget requests are harmless.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
