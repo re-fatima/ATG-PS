@@ -1925,8 +1925,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
         s.respond(msg, {0: 0})
         left = self.server.db.get_item_count(char_id, item_id)
-        container = 0 if economy.ITEMS.get(item_id, {}).get("type") == "equipment" \
-            else P.CONTAINER_ITEM_BACKPACK
+        container = self._bag_container(item_id)
         if left > 0:
             s.push(P.UPDATE_ITEM, P.encode_update_item(
                 container, index_id,
@@ -1942,6 +1941,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     _CONSIGN_COMMISSION = (1000, 1500, 2000)  # cash per listing, client commisions[]
     _CONSIGN_PAGE = 10
+
+    def _bag_container(self, item_id: int) -> int:
+        """ITEM_CONTAINER_TYPE for a bag update_item: the four backpack
+        containers (equip 0, item 2, badge 3, fashion 5) are separate in the
+        client's PlayerData, and update_item looks the index up in exactly the
+        container named by containertype — a badge/fashion pushed as "item
+        backpack" is silently dropped."""
+        itype = economy.ITEMS.get(item_id, {}).get("type")
+        if itype == "equipment":
+            return P.CONTAINER_EQUIP_BACKPACK
+        if itype == "badge":
+            return P.CONTAINER_BADGE_BACKPACK
+        if itype == "fashion":
+            return P.CONTAINER_FASHION_BACKPACK
+        return P.CONTAINER_ITEM_BACKPACK
 
     def _consign_expired(self, listing: dict, now: int) -> bool:
         dur = (1 << int(listing["time_type"])) * 12 * 3600
@@ -2200,9 +2214,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 db.add_guild_member_contribute(g["id"], char_id, -total)
         new_count = db.add_item(char_id, good["item_id"], good["count"] * count)
         idx = db.get_item_index(char_id, good["item_id"])
-        idef = economy.ITEMS.get(good["item_id"], {})
-        container = 0 if idef.get("type") == "equipment" \
-            else P.CONTAINER_ITEM_BACKPACK
+        container = self._bag_container(good["item_id"])
         s.push(P.UPDATE_ITEM, P.encode_update_item(
             container, idx,
             P.encode_gameitem(idx, good["item_id"], stack=new_count)))

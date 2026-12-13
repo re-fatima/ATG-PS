@@ -960,6 +960,51 @@ def test_consign_sale_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_potion_flow_scenario():
+    """change_potion (185) through the ORIGINAL client
+    (PotionLogic.ClickSelectItem: fire-and-forget, indexId of the chosen
+    potion). Consumables land in ITEM_BACKPACK (containertype 2), which the
+    quick-use list is drawn from."""
+    r = _run(os.path.join(SCENARIOS, "potion_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc change_potion [185] sent (fire-and-forget)" in out, out
+    assert "saved potionIdx = 1" in out, out
+    assert "expect containertype == 2" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_rename_flow_scenario():
+    """re_name (301) through the ORIGINAL client
+    (ReNameRootLogic.ClickRenameBtn: fire-and-forget, name string); the
+    confirm rides ret_re_name (680) {name, state=1}."""
+    r = _run(os.path.join(SCENARIOS, "rename_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc re_name [301] sent (fire-and-forget)" in out, out
+    assert "push ret_re_name [680] decoded=request" in out, out
+    assert "expect name == MonoFired" in out, out
+    assert "expect state == 1" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_badge_merge_flow_scenario():
+    """badge_merge (199) through the ORIGINAL client: the only session-based
+    flow worn this pass (BadgeMergeRootLogic sends with a response callback).
+    A fresh char can't afford 4x + 100000 cash, so the request+response wire
+    is validated via the state=2 (unmergeable) branch. Also pins the
+    container fix: badge buys now push update_item to BADGE_BACKPACK (3),
+    not ITEM_BACKPACK (2) — update_item looks the index up in exactly the
+    named container."""
+    r = _run(os.path.join(SCENARIOS, "badge_merge_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc badge_merge [199] decoded=response" in out, out
+    assert "expect state == 2" in out, out
+    assert "expect containertype == 3" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded

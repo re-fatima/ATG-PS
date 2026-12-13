@@ -6,6 +6,32 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — potion/rename/badge_merge swept; buy-container wire fix
+
+- **`potion_flow.json` sim (PASSED=25 FAILURES=0).** `change_potion` (185)
+  fire-and-forget (`PotionLogic.ClickSelectItem` sends the selected potion's
+  `IndexId`); consumable buys land in ITEM_BACKPACK (containertype 2), the
+  container `PotionLogic.GetTargetPotionItemLevel` reads the quick-use list
+  from.
+- **`rename_flow.json` sim (PASSED=23 FAILURES=0).** `re_name` (301)
+  fire-and-forget (`ReNameRootLogic`); `ret_re_name` (680) `{name, state=1}`
+  decodes through the original client.
+- **`badge_merge_flow.json` sim (PASSED=26 FAILURES=0).** `badge_merge` (199)
+  is the session-with-callback flow (`Send<badge_merge>(req, BadgeMergeResponse)`
+  — one of the few we still send with a session); a fresh char cannot afford
+  the 4x+100000-cash ladder merge so the request+response wire is validated
+  through the state=2 (unmergeable) branch.
+- **Container-routing fix (`_bag_container`, handlers.py).** `update_item`
+  looks an index up in EXACTLY the container named by `containertype`
+  (`update_item_handler` → `PlayerData.GetItemContainer(type)`), and the
+  client keeps four separate backpacks (equip 0 / item 2 / badge 3 / fashion
+  5). Shop buys and sells were pushing every non-equipment item as ITEM_BACKPACK
+  (2), so a bought badge/fashion's update_item was silently dropped (only the
+  full SYNC_* full-sync rescued it). `_bag_container` now routes bag
+  update_items by ItemData type; tests: shop badge buy expect containertype 3.
+- Tests: `test_potion_flow_scenario`, `test_rename_flow_scenario`,
+  `test_badge_merge_flow_scenario` in tests/test_sim_client.py.
+
 ## 2026-12-13 (server) — attribute-inhert + consign-sale swept through the original client
 
 - **`inherit_flow.json` sim (PASSED=31 FAILURES=0).** `attribute_inhert`

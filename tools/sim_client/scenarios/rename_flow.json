@@ -1,0 +1,43 @@
+{
+  "name": "re_name (301): ReNameRootLogic sends the new name FIRE-AND-FORGET (Send<T>, no handler; the wait box closes on the ret_re_name push)",
+  "timeout": 14.0,
+  "steps": [
+    { "rpc": "visitor", "request": {},
+      "save":  [{"path": "id", "var": "accountId"},
+                {"path": "key", "var": "accountKey"}],
+      "expect": {"state": 0} },
+    { "rpc": "verfiy",
+      "request": {"id": "$accountId", "key": "$accountKey", "versionCode": "1.012.017"},
+      "save":  [{"path": "session", "var": "sessionId"}],
+      "expect": {"state": 0, "dataVersionCode": "235"} },
+    { "rpc": "login",
+      "request": {"session": "$sessionId", "id": "$accountId", "logintype": 1,
+                  "version": "1.012.017", "unityVersion": "Unity4.7",
+                  "serverId": 1, "time": "$now"} },
+    { "rpc": "character_list" },
+    { "rpc": "character_create",
+      "request": {"character": {"name": "MonoRename", "profession": 1}},
+      "save":  [{"path": "character.id", "var": "charId"}],
+      "expect": {"errno": 0} },
+    { "rpc": "character_pick", "request": {"id": "$charId"},
+      "expect": {"errno": 1} },
+    { "wait_pushes": 4.0,
+      "see": [ {"tag": "enter_map", "expect": {"mapInfoId": 11}},
+               {"tag": "main_player_create"} ] },
+    { "rpc": "map_ready", "mode": "fb", "request": {} },
+    { "wait_pushes": 4.0,
+      "see": [ {"tag": "npc_create"} ] },
+    { "drain": true },
+
+    { "rpc": "re_name", "mode": "fb",
+      "note": "ReNameRootLogic.ClickRenameBtn checks the name then sends it; the rename is confirmed by the ret_re_name(680) push.",
+      "request": {"name": "MonoFired"} },
+    { "wait_pushes": 2.0,
+      "note": "ret_re_name {name, state}; state 1 = success.",
+      "see": [ {"tag": "ret_re_name",
+                "expect": {"name": "MonoFired", "state": 1}} ] },
+
+    { "drain": true },
+    { "rpc": "character_list" }
+  ]
+}
