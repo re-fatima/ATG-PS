@@ -25,6 +25,7 @@ import random
 import time
 import uuid
 
+from . import config
 from . import economy
 from . import game_data as GD
 from . import protocol as P
@@ -939,13 +940,26 @@ class PvpHandlersMixin:
         log.info("%s changed line %s -> %s", row["name"], old_line, new_line)
 
     async def h_request_line_state(self, s: Session, msg) -> None:
-        """update_line_state: player counts per line of the requested map."""
-        map_id = str(msg.body.get(0, economy.MAIN_CITY_MAP))
-        counts = [0, 0, 0]
+        """request_line_state(219, empty body) -> update_line_state(568) push.
+
+        MapUIRootLogic/NewMapUIRootLogic send this on the map UI; the client
+        decodes the reply with update_line_state.request {mapInfoId(s,0),
+        line_count(i,1), line_states(il,2)} and MapLineInfoLogic builds the
+        line switcher from it (update_line_state_handler gates on
+        RunningMapIdStr == mapInfoId).
+        """
+        wp = s.world_player
+        map_id = str(wp.map_id) if wp is not None else economy.MAIN_CITY_MAP
+        n = config.LINE_COUNT
+        counts = [0] * n
         for p in self.server.world.maps.get(map_id, {}).values():
-            idx = p.line_index if p.line_index < 3 else 2
-            counts[idx] += 1
-        s.respond(msg, {0: sproto.encode_integer_array(counts)})
+            idx = p.line_index
+            counts[max(0, min(idx, n - 1))] += 1
+        s.push(P.UPDATE_LINE_STATE, {
+            0: map_id,
+            1: n,
+            2: sproto.encode_integer_array(counts),
+        })
 
     async def h_enter_teleport_point(self, s: Session, msg) -> None:
         """enter_teleport_point — send the player back to the home map."""

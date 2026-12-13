@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+from server import config
 from server import economy
 from server import game_data as GD
 from server import protocol as P
@@ -904,6 +905,41 @@ async def test_buy_car_and_use_mount(server):
     assert resp.body[0] == 0
     row = srv.db.get_character(char_id)
     assert row["using_car"] == 0 and row["car_id"] == 1001
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_request_line_state_wire(server):
+    """request_line_state(219, empty) must be answered with an
+    update_line_state(568) PUSH {mapInfoId(s,0), line_count(i,1),
+    line_states(il,2)} — the client (update_line_state_handler) gates on
+    RunningMapIdStr == mapInfoId, so a counts-blob at tag 0 (the old wire)
+    desynced the list and the line switcher never refreshed."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "LineWrangler")
+    await c.send_fb(P.REQUEST_LINE_STATE, {})
+    push = await c.next_push(P.UPDATE_LINE_STATE)
+    assert push is not None, "server must push update_line_state(568)"
+    # push body is the raw request body (session-less)
+    assert sproto.as_str(push.body[0]) == "11"          # mapInfoId
+    assert int(push.body[1]) == config.LINE_COUNT
+    # line_states: per-line population; the only player sits on line 0
+    assert push.body[2] == [1] + [0] * (config.LINE_COUNT - 1)
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_change_scene_line_moves_world_player(server):
+    """change_scene_line(155, session-less) relocates the world player to the
+    requested line; the flag survives and the other-line AOI burst fires."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "LineHopper")
+    wp = srv.world.get("11", char_id)
+    assert wp is not None and wp.line_index == 0
+    await c.send_fb(P.CHANGE_SCENE_LINE, {0: 2})
+    await asyncio.sleep(0.05)
+    assert srv.world.get("11", char_id).line_index == 2
+    assert srv.world.get("11", char_id).map_id == "11"
     await c.close()
 
 

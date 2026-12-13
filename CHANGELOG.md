@@ -32,6 +32,25 @@ listed per commit.
   client; verified the two RPCs carry no session in NetLogic/NetSender and the
   server's responded `{0:0}` frame is silently dropped (no client crash).
 
+## 2026-12-10 (server) — Map lines (update_line_state 568) wire bug fixed + verified
+
+- **Real client confirmed `update_line_state(568)` is the reply shape.** The map
+  UI opens with a session-less `request_line_state(219, EMPTY body)` and
+  expects a `update_line_state` PUSH `{mapInfoId(s,0), line_count(i,1),
+  line_states(il,2)}` — update_line_state_handler gates on
+  `RunningMapIdStr == mapInfoId`. The old handler answered with the counts blob
+  at TAG 0, which the client read as the mapInfoId STRING (garbage) and the
+  line switcher never refreshed. Specs: `REQUEST_LINE_STATE: {}`,
+  `UPDATE_LINE_STATE: {0:"s",1:"i",2:"ia"}`; `tools/check_protocol_specs.py` 0.
+- **`config.LINE_COUNT` (default 3)** now rides enter_map so PlayerData.LineCount
+  matches the line push; `change_scene_line(155)` moves the world player and
+  repopulates AOI on both lines.
+- `tools/sim_client/scenarios/line_state.json` (31 checks, 0 failures): the
+  ORIGINAL assembly sends request_line_state, decodes update_line_state with its
+  own class, then switches lines. Regression tests:
+  `test_line_state_scenario`, `tests/test_game_systems.py::test_request_line_state_wire`,
+  `::test_change_scene_line_moves_world_player`.
+
 ## 2026-12-10 (server) — PK mode (request_change_pk_mode 226) verified against the original Mono client
 
 - New `tools/sim_client/scenarios/pk_flow.json` + `test_pk_flow_scenario`: the

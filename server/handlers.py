@@ -1152,7 +1152,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.world_player = wp
         s.world_entered = True
         if from_db:
-            s.push(P.ENTER_MAP, {0: wp.map_id, 1: wp.line_index, 2: 1})
+            s.push(P.ENTER_MAP,
+                   {0: wp.map_id, 1: wp.line_index, 2: config.LINE_COUNT})
             self._push_main_player_create(s, wp)
             # The gate's post-pick skill sync is dropped on the game reconnect,
             # and the spawn blob carries the template's (gunner) skills, so
@@ -1215,7 +1216,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.ENTER_MAP, {
             0: map_id,          # mapInfoId (string)
             1: 0,               # line_index
-            2: 1,               # line_count
+            2: config.LINE_COUNT,
         })
         # main_player_create follows enter_map: the client buffers it while
         # the scene loads and spawns the player from it (releases the 90% cap).

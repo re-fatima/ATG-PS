@@ -1261,7 +1261,7 @@ REQUEST_SPECS = {
     REQUEST_BATTLE_INFO: {},               # empty request (2s poll)
     ENTER_NEW_MAP: {0: "s"},                    # map id
     CHANGE_SCENE_LINE: {0: "i"},
-    REQUEST_LINE_STATE: {0: "s"},
+    REQUEST_LINE_STATE: {},             # empty: MapUIRootLogic sends no body
     ENTER_TELEPORT_POINT: {0: "i", 1: "i", 2: "i", 3: "i"},  # x, y, z, index
     GATHER_OTHER_PLAYER: {0: "i"},              # characterId (fire-and-forget)
     UPDATE_PLAYER_MAP_INFO: {0: "i"},           # characterId
@@ -1510,7 +1510,7 @@ RESPONSE_SPECS = {
     RET_SLOT_INFO: {0: "o", 1: "oa", 2: "oa"},   # slot_info, slot_datas, slot_items
     RET_SPIN_SLOT: {0: "o", 1: "oa"},  # slot_info, slot_items
     RET_SLOT_SUM_REWARD: {0: "oa", 1: "i"},  # items, sumNum
-    UPDATE_LINE_STATE: {0: "ia"},
+    UPDATE_LINE_STATE: {0: "s", 1: "i", 2: "ia"},  # mapInfoId, line_count, line_states
     SYNC_COPYSCENES_INFO: {0: "oa"},
     # world / npc push shapes (nested objects ride the request classes)
     AOI_ADD: {0: "o"},              # character_aoi

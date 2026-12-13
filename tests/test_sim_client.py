@@ -524,6 +524,27 @@ def test_rank_list_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_line_state_scenario():
+    """Map-line counts + line switch through the ORIGINAL client.
+
+    The map UI opens with a session-less `request_line_state` (219, EMPTY
+    body) and the server's `update_line_state` (568) push decodes through
+    update_line_state.request {mapInfoId(s,0), line_count(i,1),
+    line_states(il,2)}. Regression: the old handler answered with the counts
+    blob at tag 0, which the client read as the mapInfoId STRING (garbage) and
+    update_line_state_handler gated on RunningMapIdStr == mapInfoId -> the
+    line switcher never updated. change_scene_line (155) fires session-less
+    and leaves the connection healthy."""
+    r = _run(os.path.join(SCENARIOS, "line_state.json"))
+    out = r.stdout
+    assert "rpc request_line_state [219] sent (fire-and-forget)" in out, out
+    assert "expect mapInfoId == 11" in out, out
+    assert "expect line_count == 3" in out, out
+    assert "rpc change_scene_line [155] sent (fire-and-forget)" in out, out
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_pk_flow_scenario():
     """PK-mode toggle (request_change_pk_mode 226) through the ORIGINAL
     client. The request (Sent via OuXiangKuangLogic/DialogUI-taking the PK btn)

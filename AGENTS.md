@@ -1467,6 +1467,15 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   DialogUILogic/TouXiangKuangLogic) and the server replies by pushing an
   `aoi_update_attribute(510)` repaint (`attribute_other` tag 16 = pkMode) to
   the requester + nearby sessions; no echoed-session frame.
+- **Map lines / line switch original-client verified** (`scenarios/line_state.json`):
+  `request_line_state(219)` is session-less with an EMPTY body; the reply is a
+  `update_line_state(568)` PUSH `{mapInfoId(string,0), line_count(int,1),
+  line_states(int list,2)}` (update_line_state_handler gates on
+  `RunningMapIdStr == mapInfoId`). Putting the counts blob at tag 0 desyncs the
+  mapInfoId string and the switcher never refreshes. `change_scene_line(155)`
+  (`line_index` int) is session-less; the server moves the world player and
+  repopulates AOI on both lines. `enter_map(503)` carries `config.LINE_COUNT`
+  so `PlayerData.LineCount` matches.
 
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 

@@ -47,6 +47,11 @@ MAX_LEVEL = int(os.environ.get("ATG_MAX_LEVEL", "80"))
 # and the session is dropped. Mirror of the original server's login gate.
 MAX_ONLINE = int(os.environ["ATG_MAX_ONLINE"]) \
     if os.environ.get("ATG_MAX_ONLINE") else None
+
+# Main-city map lines (channels). PlayerData.LineCount is driven by
+# enter_map(503)/update_line_state(568) and the map-line switcher shows one
+# button per line; change_scene_line(155) moves a player between them.
+LINE_COUNT = int(os.environ.get("ATG_LINE_COUNT", "3"))
 SERVER_ID = 1
 SERVER_NAME = os.environ.get("ATG_SERVER_NAME", "Revival-1")
 
