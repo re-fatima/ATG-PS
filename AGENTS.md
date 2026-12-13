@@ -28,6 +28,19 @@ revival backend + on-device runtime redirect.
   Only pushed when a winner exists (a round with no participants leaves the
   standing champion). `test_guild_battle_round_resolution` asserts both online
   players receive it with the winner's guild id.
+- **Rank-PvP ladder now spawns the opponent zombie (`rank_pvp_create_zombie_user`
+  544).** `select_pk_character` (135) was pushing only the empty
+  `rank_pvp_start` (547) — the client's `rank_pvp_create_zombie_user_handler`
+  does `ObjInitPlayerData.InitData(request.character)` + `CreateZombiePlayer`
+  and shows the `PVPBeforeStartRoot` pre-battle page (opponent name/pic/
+  combValue), so without a 544 push the real client never spawned an opponent.
+  The server now pushes 544 with a FULL `SprotoType.character` blob (reuses
+  `W.encode_character_blob`, which gained a `comb_value` param so the
+  pre-battle page shows the opponent's ladder combat value) BEFORE the 547
+  start push. Candidate cards now also carry `profession`/`level`. The Mono
+  sim `rank_pvp.json` scenario asserts `HasCharacter: true` on the 544 push
+  (decoded by the REAL Mono `character` decoder) then the start push;
+  `test_rank_pvp_ladder_flow` asserts the zombie blob fields.
 - **Escort/robbery activity researched — implementable except the convoy spawn
   trigger.** `send_escort_info` (621) `{npcid(i), lineIndex(i), mapInfoId(s)}` +
   `grant_activity_reward` (620) `{type(i,0), state, win(b), items}` (type 1

@@ -634,8 +634,20 @@ async def test_rank_pvp_ladder_flow(server):
                                {0: "i", 1: "o", 3: "o", 4: "o"})
     target = card[0]                    # the Fight button id for card 0
 
-    # 135 -> empty rank_pvp_start push starts the ladder scene
+    # 135 -> rank_pvp_create_zombie_user (544) hands the client a full
+    # SprotoType.character for the opponent (CreateZombiePlayer + the
+    # PVPBeforeStartRoot page), then the empty rank_pvp_start push starts the
+    # ladder scene. 544 must arrive first or the zombie never spawns.
     await c.send_request(P.SELECT_PK_CHARACTER, {0: target})
+    zombie = await _collect_push(c, P.RANK_PVP_CREATE_ZOMBIE_USER)
+    assert zombie is not None, "rank_pvp_create_zombie_user push"
+    chars = sproto.decode_typed(zombie.body[0], {0: "i", 1: "o", 2: "o"})
+    assert chars[0] == target, "zombie carries the picked opponent id"
+    gen = sproto.decode_typed(chars[1], {0: "s", 1: "i"})
+    assert gen[0], "zombie general has a name"
+    assert gen[1] in (0, 1, 2, 3), "zombie profession"
+    att = sproto.decode_typed(chars[2], {3: "i"})
+    assert att[3] > 0, "zombie combValue (pre-battle page label)"
     start = await _collect_push(c, P.RANK_PVP_START)
     assert start is not None, "rank_pvp_start push after select_pk_character"
 

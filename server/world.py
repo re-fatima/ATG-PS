@@ -415,7 +415,8 @@ def encode_character_blob(char_id: int, name: str, level: int,
                           line_index: int = 0,
                           map_id: str = economy.MAIN_CITY_MAP,
                           exp: int = 0, gold: int = 0, diamond: int = 0,
-                          hp: int = None, skills: list = None) -> bytes:
+                          hp: int = None, skills: list = None,
+                          comb_value: int = 0) -> bytes:
     """Full SprotoType.character blob for main_player_create.
 
     The client's ObjInitPlayerData.InitData(character) hard-dereferences
@@ -434,7 +435,7 @@ def encode_character_blob(char_id: int, name: str, level: int,
     fields = {
         0: char_id,
         1: _general_blob(name, profession, line_index, map_id),
-        2: _attribute_other_blob(hp, exp, level),
+        2: _attribute_other_blob(hp, exp, level, comb_value=comb_value),
         5: _property_blob(gold, 0, diamond),
         6: _visual_blob(profession, name),
         7: pos_blob,

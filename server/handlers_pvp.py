@@ -1206,6 +1206,7 @@ class PvpHandlersMixin:
             candidates.append({
                 "char_id": cid, "name": r["name"], "score": p["score"],
                 "hp": hp_val, "attack": 8 + _random.randint(0, 10),
+                "profession": int(r["profession"]), "level": int(r["level"]),
             })
         s.pvp_candidates = candidates
         s.push(P.RET_REQUEST_RANDOM_RANK_PVP_OPPONENT, {
@@ -1220,8 +1221,11 @@ class PvpHandlersMixin:
         """select_pk_character {characterId} — start the ladder fight.
 
         The client Fight button (wait box 135) sends the chosen picker card's
-        id; the server opens the battle against that opponent and pushes the
-        EMPTY rank_pvp_start(547) which triggers SceneManager.StartGame.
+        id; the server opens the battle against that opponent, pushes the
+        opponent as a ZOMBIE (rank_pvp_create_zombie_user 544 — its handler
+        builds ObjInitPlayerData from a full SprotoType.character and shows
+        the PVPBeforeStartRoot pre-battle page), then pushes the EMPTY
+        rank_pvp_start(547) which triggers SceneManager.StartGame.
         """
         import random as _random
         db = self.server.db
@@ -1231,8 +1235,8 @@ class PvpHandlersMixin:
         char_id = row["id"]
         target = self._int(msg.body.get(0)) if msg.body.get(0) else 0
         battle = getattr(s, "pvp_battle", None)
+        cand = getattr(s, "pvp_cand", None)
         if battle is None:
-            cand = None
             for c in getattr(s, "pvp_candidates", []) or []:
                 if c["char_id"] == target:
                     cand = c
@@ -1249,6 +1253,8 @@ class PvpHandlersMixin:
                     "hp": db.get_hp(target)[0] if r else
                     100 + _random.randint(0, 50),
                     "attack": 8 + _random.randint(0, 10),
+                    "profession": int(r["profession"]) if r else 0,
+                    "level": int(r["level"]) if r else 1,
                 }
                 if cand["hp"] is None:
                     cand["hp"] = 100 + _random.randint(0, 50)
@@ -1260,7 +1266,31 @@ class PvpHandlersMixin:
                 "opp_attack": cand["attack"],
                 "my_hp": db.get_hp(char_id)[0] or economy.PLAYER_BASE_HP,
             }
-            s.pvp_battle = battle
+        if cand is None:
+            cand = {"char_id": target, "name": battle["opp_name"],
+                    "score": battle["opp_score"], "hp": battle["opp_hp"],
+                    "attack": battle["opp_attack"],
+                    "profession": 0, "level": 1}
+        s.pvp_battle = battle
+        s.pvp_cand = cand
+        # spawn the opponent as a zombie (full character blob: the client
+        # reruns ObjInitPlayerData.InitData on it and shows the pre-battle
+        # page with the opponent's name / profession pic / combat value)
+        wp = s.world_player
+        pos = {"x": (wp.pos["x"] + 200 if wp else 300), "y": 0,
+               "z": (wp.pos["z"] + 200 if wp else 300), "o": 0}
+        s.push(P.RANK_PVP_CREATE_ZOMBIE_USER, {
+            0: W.encode_character_blob(
+                int(cand["char_id"]), battle["opp_name"],
+                int(cand.get("level", 1)),
+                P.encode_movement(pos),
+                profession=int(cand.get("profession", 0)),
+                line_index=0,
+                map_id=wp.map_id if wp else economy.MAIN_CITY_MAP,
+                hp=int(battle["opp_hp"]),
+                comb_value=int(battle["opp_score"]),
+            ),
+        })
         s.push(P.RANK_PVP_START, {})
         log.info("char %s started ladder fight vs %s (score %d)",
                  row["name"], battle["opp_name"], battle["opp_score"])

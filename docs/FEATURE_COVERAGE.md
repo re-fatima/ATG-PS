@@ -158,6 +158,18 @@ client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
   `gather_other_player`, the mission-dialog tags, the two inherit tags and
   `open_multi_tower_reward` all moved OUT to real handlers in earlier
   sessions.
+- **Rank-PvP ladder opponent zombie (544)** — *now emitted*. `select_pk_character`
+  (135) previously pushed only the empty `rank_pvp_start` (547); the client's
+  `rank_pvp_create_zombie_user_handler` needs a FULL `SprotoType.character`
+  (`ObjInitPlayerData.InitData` + `CreateZombiePlayer` + the `PVPBeforeStartRoot`
+  pre-battle page), so the server now pushes 544 with the picked opponent's
+  character blob (name/profession/combValue/hp) before 547. Verified by the
+  Mono sim scenario (`HasCharacter: true` on the real `character` decoder).
+- **`notice_guild_battle_rank` (676)** — *now emitted*. The client handler sets
+  `PlayerCommonData.ChampionGuildId` + refreshes the champion-guild crest on
+  every player's frame (`RefreshPlayerGuildPic`); `_settle_guild_battle_round`
+  now `broadcast_all` the winner's `{guildId}` to every online player (only
+  when a winner exists). Asserts: `test_guild_battle_round_resolution`.
 - **`equip_inlay`** — the gem-inlay flow would need a gem/inlay model that
   neither the server nor the captured frames define; with no v235 call site it
   is acked empty rather than guessed. (`weapon_inhert` and `attribute_inhert`
