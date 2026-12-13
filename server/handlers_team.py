@@ -425,6 +425,19 @@ class TeamHandlersMixin:
             0: goal_id, 1: goal_type,
         })
 
+    def _refresh_queue_ranks(self, goal_id: str, goal_type: int) -> None:
+        """Push update_queue_rank(577) {rank, remain_time} to every player
+        still queued solo for a copy goal.
+
+        update_queue_rank_handler (client) swaps the generic matching wait
+        for "you are rank N in the queue" (OpenWaitBox with #{100158} = rank
+        arg); field 1 (remain_time) is not rendered, so the server sends 0.
+        Rank = the player's 1-based position in the pool (insertion order).
+        """
+        pool = self._solo_pool(goal_id, goal_type)
+        for i, cid in enumerate(list(pool), 1):
+            self._push_to_char(cid, P.UPDATE_QUEUE_RANK, {0: i, 1: 0})
+
     def _pair_solo(self, goal_id: str, goal_type: int, char_id: int):
         """Form a team from two queued solo players for the same goal.
         Returns the new team id, or None when no partner is queued. The
@@ -439,6 +452,7 @@ class TeamHandlersMixin:
         if partner is None:
             return None
         pool.pop(partner, None)
+        self._refresh_queue_ranks(goal_id, goal_type)
         team = db.create_team(partner, goal_id, 0, 0, 0, 1)
         if team is None:
             return None
@@ -469,6 +483,7 @@ class TeamHandlersMixin:
         if team is not None and team["leader"] == char_id:
             self._team_pool(goal_id, goal_type)[team["id"]] = True
             self._drain_solo_into_team(team["id"], goal_id, goal_type)
+            self._refresh_queue_ranks(goal_id, goal_type)
             self._push_team(db.get_team(team["id"]))
         elif team is None:
             # teamless player: drop into an open matching team first
@@ -490,6 +505,7 @@ class TeamHandlersMixin:
                     just_paired = True
                 else:
                     self._solo_pool(goal_id, goal_type)[char_id] = 0
+                    self._refresh_queue_ranks(goal_id, goal_type)
         # A freshly-paired team is pushed verified, so sync the IDLE state too
         # (both leave "matching"); everyone else keeps the MATCHING mirror.
         state = MATCH_STATE_IDLE if just_paired else MATCH_STATE_MATCHING

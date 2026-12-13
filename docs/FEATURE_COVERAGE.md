@@ -181,6 +181,20 @@ client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
   killer's bag; `ObjDropItem` then auto-ferries the drop to the player and
   applies `ADD_COIN` rewards locally. No server behavior to guess. Spec
   registered `{0:"i"}` so a stray frame decodes cleanly and is logged.
+- **Escort/robbery convoy (620/621)** — *researched, spawn trigger unresolved*.
+  `send_escort_info` (621) `{npcid(i,0), lineIndex(i,1), mapInfoId(s,2)}` +
+  `grant_activity_reward` (620) are real server→client pushes (no request
+  classes; the client READS them with `Protocol.send_escort_info` — the push
+  sets the CurMission escort/robbery params 1=npcid 2=line 3=map 4/5=x/z*100,
+  marks the NPC friendly, and `grant_activity_reward` completes the
+  ESCORT(4)/ROBBERY(5) class missions, type 1/2, to owner+robber). EscortData
+  rows (30001-30010, MapId 109-111, Type 1/2, StartTime 73800, DurationTime
+  3540, MaxPlayNum 1-2) drive the daily activity window. The convoy itself is
+  **entirely server-timed**: no `Send<Protocol.*escort*>` call site exists in
+  the decompiled client (the "Follow" button just walks to Params 4/5), and no
+  captured frame pins the convoy NpcData/spawn/travel-time, so faithfully
+  spawning one would be a guess. Revisit when a live multi-client capture
+  exists.
 
 This registry is the honest boundary: anything not listed here that carries a
 `ReqSpec`/`RespSpec` has a handler with tests derived from the decompiled

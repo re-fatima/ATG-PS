@@ -347,6 +347,10 @@ async def test_solo_match_pairs_two_queued_players(server):
         st = await a.next_push(P.SYNC_RANDOM_TEAM_STATE)
         assert st.body[0] == 1            # matching
         assert srv.solo_pool.get((GOAL, 1), {}).get(a_id) is not None
+        # the wait box is swapped for "you are rank N in the queue" via the
+        # update_queue_rank(577) push {rank, remain_time}
+        qr = await a.next_push(P.UPDATE_QUEUE_RANK)
+        assert qr is not None and qr.body[0] == 1 and qr.body[1] == 0
 
         # B queues for the same goal -> server pairs them into a fresh team
         await b.rpc(P.RANDOM_SELECT_TEAM, {0: GOAL, 1: 1})

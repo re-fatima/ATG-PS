@@ -3,6 +3,30 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, batch 8c — auto-match queue ranks + escort research)
+
+- **`update_queue_rank` (577) now emitted** (`server/handlers_team.py`): when a
+  teamless player queues solo via `random_select_team` (214), the server pushes
+  `{rank, remain_time}` (rank = 1-based position in the goal's solo pool, time
+  always 0 — the client's `update_queue_rank_handler` only renders `rank`
+  (`#{100158}`); field 1 is not displayed). Ranks are re-pushed to the remaining
+  queued players when a solo player is paired or drained into a team. The Mono
+  sim decodes it as `{rank=1 HasRank=True remain_time=0 HasRemain_time=True}`;
+  misc_flow PUSHES 61→62, tests updated (`test_solo_match_pairs_two_queued_players`
+  asserts the 577 body).
+- **Escort/robbery activity researched — implementable except the convoy spawn
+  trigger.** `send_escort_info` (621) `{npcid(i), lineIndex(i), mapInfoId(s)}` +
+  `grant_activity_reward` (620) `{type(i,0), state, win(b), items}` (type 1
+  escort / 2 robbery, both pushed to owner+robber). `CurMission` escort/robbery
+  missions carry Params 1=npcid 2=line 3=map 4/5=x/z*100 (`GetEscortNpcPos`,
+  `FunctionBtnRootLogic.OnClickEscortFollowBtn`). The v235 EscortData (id
+  30001-30010, MapId 109-111, Type 1/2, StartTime 73800, DurationTime 3540,
+  MaxPlayNum 1-2, ActivityMapId 84/85/131-138) and the activity window come from
+  `ret_request_activity_info` (619). **BLOCKER**: no client→server RPC starts a
+  convoy (no `Send<escort>` site anywhere; the convoy is fully server-timed) and
+  no captured frame pins the convoy npcdataid/spawn/travel-time, so a faithful
+  spawn is impossible without a live multi-client capture. Documented in
+  docs/FEATURE_COVERAGE; the two RPC endpoints (620/621) stay emit-only-not-used.
 ## Latest changes (2026-12-13, misc single-player sweep through the Mono client)
 
 - **`misc_flow.json` sim scenario (PASSED=45/0 vs the original client)** — the

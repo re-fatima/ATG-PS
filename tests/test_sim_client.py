@@ -1149,6 +1149,7 @@ def test_misc_flow_scenario():
     assert "rpc gather_team [177] sent (fire-and-forget)" in out, out
     assert "rpc mount_equip [236] sent (fire-and-forget)" in out, out
     assert "rpc random_select_team [214] sent (fire-and-forget)" in out, out
+    assert "tag=577 decoded=request {rank=1 HasRank=True" in out, out
     assert "rpc stop_random_select_team [216] sent (fire-and-forget)" in out, out
     assert "rpc enter_survive_batttle [246] sent (fire-and-forget)" in out, out
     assert "rpc enter_scuffle_batttle [273] sent (fire-and-forget)" in out, out
