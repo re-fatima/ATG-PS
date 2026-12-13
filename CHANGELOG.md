@@ -53,6 +53,12 @@ listed per commit.
   (203→625 type/items/tower_info) and `tower_reset`(230→626 state bool) all
   decode via the client's dedicated ret_* classes; `stop_leave_copy`(250) is
   empty + reply-free.
+- **Mission dialog + skill bar swept via the ORIGINAL client.**
+  `mission_flow.json` drives the count=2 dialog mission through
+  `update_misison_parm`(178)/`update_misison_complete`(182) with
+  `sync_mission`(519) `map<string,ownmission>` pushes; `skill_flow.json`
+  drives `skill_level_up`(130, skillId STRING) + `change_skill_position`
+  (192) with `sync_skill_info`(540) pushes. 0 wire issues.
 
 ## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
 

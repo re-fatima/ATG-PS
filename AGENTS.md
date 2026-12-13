@@ -82,6 +82,16 @@ revival backend + on-device runtime redirect.
   `enter_tower_copy_info`(204) re-fetch, a free `tower_wipe_out`(208),
   `grant_tower_reward`(203) and `tower_reset`(230). `stop_leave_copy`(250)
   is empty + reply-free.
+- **Mission dialog + skill bar swept through the ORIGINAL client.**
+  `mission_flow.json` now drives the multi-delivery mission (1001, count=2)
+  exactly like StoryDialogRootLogic/DialogUILogic: one
+  `update_misison_parm`(178, {missionId STRING, paramType, paramValue}) per
+  sub-step → `sync_mission`(519) push with the map<string,ownmission>; the
+  last step is finished by `update_misison_complete`(182) which pays the
+  reward and auto-accepts the next mission. `skill_flow.json` drives
+  `skill_level_up`(130, skillId as a STRING, ack is string field0) →
+  `sync_skill_info`(540) and `change_skill_position`(192) slot drag →
+  another 540 push; both decode through the client.
 
 ## Previous: (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
 

@@ -379,6 +379,12 @@ def test_mission_flow_scenario():
     assert "push ret_accept_mission [520] decoded=request" in out, out
     assert "rpc complete_mission [113] sent (fire-and-forget)" in out, out
     assert "push ret_complete_mission [521] decoded=request" in out, out
+    # dialog-driven multi-delivery mission (1001, count=2): the story dialog
+    # advances one sub-step per update_misison_parm(178) and finishes with
+    # update_misison_complete(182); every bump re-syncs via sync_mission(519).
+    assert "rpc update_misison_parm [178] sent (fire-and-forget)" in out, out
+    assert "rpc update_misison_complete [182] sent (fire-and-forget)" in out, out
+    assert "push sync_mission [519] decoded=request" in out, out
     assert "push ret_chat [528] decoded=request" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
@@ -838,6 +844,20 @@ def test_mail_flow_scenario():
     assert "rpc req_offline_chat [168] sent (fire-and-forget)" in out, out
     assert "[PASS] push mail_update [531] decoded=request" in out, out
     assert "rpc send_mail_box [284] sent (fire-and-forget)" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_skill_flow_scenario():
+    """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
+    a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded
+    as the client's map<string,skill_info>), and change_skill_position (192)
+    persists a drag onto a bar slot with another 540 push."""
+    r = _run(os.path.join(SCENARIOS, "skill_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc skill_level_up [130] sent (fire-and-forget)" in out, out
+    assert "push sync_skill_info [540] decoded=request" in out, out
+    assert "rpc change_skill_position [192] sent (fire-and-forget)" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 
