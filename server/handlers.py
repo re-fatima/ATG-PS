@@ -3145,25 +3145,33 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
+        # open_item_package.request {indexId(0), indexId2(1), count(2)} — the
+        # client sends the BACKPACK row index, not an item id.
+        index_id = msg.body.get(0)
+        count = max(1, int(msg.body.get(2, 1)))
+        brow = db.get_item_by_index(char_id, index_id)
+        if brow is None:
+            s.respond(msg, {0: 2})
+            return
+        item_id = brow["item_id"]
         idef = economy.ITEMS.get(item_id)
         if idef is None or idef.get("type") != "package":
             s.respond(msg, {0: 2})
             return
-        if db.get_item_count(char_id, item_id) < 1:
+        if brow["count"] < count:
             s.respond(msg, {0: 3})
             return
-        db.add_item(char_id, item_id, -1)
+        db.add_item(char_id, item_id, -count)
         contents = idef.get("contents", {})
         gold = idef.get("gold", 0)
         if gold:
-            db.add_currency(char_id, economy.CURRENCY_GOLD, gold)
+            db.add_currency(char_id, economy.CURRENCY_GOLD, gold * count)
         stacks = []
         if gold:
-            stacks.append(P.encode_win_item(1001, gold))
+            stacks.append(P.encode_win_item(1001, gold * count))
         for iid, cnt in contents.items():
-            db.add_item(char_id, iid, cnt)
-            stacks.append(P.encode_win_item(str(iid), cnt))
+            db.add_item(char_id, iid, cnt * count)
+            stacks.append(P.encode_win_item(str(iid), cnt * count))
         # ret_open_item_package(617) {items(0) list<item>}
         s.push(P.RET_OPEN_ITEM_PACKAGE,
                {0: sproto.encode_object_array(stacks)})

@@ -477,6 +477,21 @@ def test_refine_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_pack_open_flow_scenario():
+    """open_item_package (224) through the ORIGINAL client: buy the Starter
+    Crate (good 106), then OPEN it by its backpack index — the ret_
+    open_item_package (617) items List<item> decodes through the client's own
+    read_list path. Guards the indexId (not itemId) request semantics."""
+    r = _run(os.path.join(SCENARIOS, "pack_open_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
+    assert "rpc open_item_package [224] sent (fire-and-forget)" in out, out
+    assert "push ret_open_item_package [617] decoded=request" in out, out
+    assert "expect items.Count == 2" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_welfare_flow_scenario():
     """Level rewards + sign-in (296/253/255/254 -> 674/641/643/642) decoded
     by the ORIGINAL client: the welfare pushes' map/object payloads must parse

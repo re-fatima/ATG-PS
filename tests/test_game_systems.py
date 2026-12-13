@@ -436,7 +436,12 @@ async def test_open_item_package(server):
     c, char_id = await login_and_pick(game_port, "Opener")
     srv.db.add_item(char_id, 40, 1)   # Starter Crate: 3x potion + 5x bandage
 
-    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: 40}, P.RET_OPEN_ITEM_PACKAGE)
+    # open_item_package.request field 0 is the BACKPACK row index (the
+    # original client sends indexId), never the item id — validated against
+    # the Mono client by the pack_open_flow sim scenario.
+    idx = srv.db.get_item_index(char_id, 40)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
     assert resp is not None
     contents = [sproto.decode_typed(e, {0: "s", 1: "i", 3: "i"})
                 for e in decode_object_array(resp.body[0])]
