@@ -3,6 +3,25 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-13, misc single-player sweep through the Mono client)
+
+- **`misc_flow.json` sim scenario (PASSED=45/0 vs the original client)** — the
+  remaining no-response-class / string-field-0 single-player RPCs are all
+  wire-safe: `refresh_online_misison` (309, empty-ack, ingot-gated re-roll),
+  `update_guild_dance_time` (315, request field 0 is `index` not `time`),
+  `use_dance_sound_box` (314, cosmetic placement), `ask_pickup_item` (119,
+  server grants kills directly), `equip_inlay` (304, noop empty-ack on the
+  4-int request — gem-socket economy not reconstructed, no decompiled caller),
+  fashion equip/unequip (221/222, `{0:2}` replies decode via the response
+  class), `mount_unequip` (237, request field 0 is STRING `ID`), `buy_invest_pack`
+  (271) + `buy_big_pack` (272, string status acks), `request_big_pack` (260 →
+  `ret_request_big_pack` 648 push) + `request_special_big_pack` (274 →
+  `ret_special_big_pack` 656 push), `syn_friend_info` (538, friend list push).
+  Wired to `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags whose
+  request field 0 is a STRING must have their status ack mirrored into a string
+  (`_ack` already does this) — an int there makes the request-class decode
+  read_string throw.
+
 ## Latest changes (2026-12-13, social/side-channel sweep through the Mono client)
 
 - **`use_skill_buff` (209) ack desynced the client — FIXED.** It has NO

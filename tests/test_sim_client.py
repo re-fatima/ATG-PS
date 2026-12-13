@@ -1113,6 +1113,26 @@ def test_panel_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_misc_flow_scenario():
+    """Misc single-player sweep against the REAL Mono client: no-go/welfare/
+    social-side RPCs that have NO response class or a string request field 0
+    (refresh_online_misison 309, update_guild_dance_time 315, use_dance_sound_box
+    314, ask_pickup_item 119, equip_inlay 304, mount_unequip 237 whose ID is a
+    STRING, buy_invest_pack 271, buy_big_pack 272), plus the wait-boxed
+    request_big_pack (260 -> ret 648 push) and request_special_big_pack
+    (274 -> ret 656 push), fashion equip/unequip (221/222) and syn_friend_info
+    (538). Each request must decode from the REAL request/response class —
+    a wrong ack shape here desyncs sproto exactly like use_skill_buff."""
+    r = _run(os.path.join(SCENARIOS, "misc_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push ret_request_big_pack [648] decoded=request" in out, out
+    assert "push ret_special_big_pack [656] decoded=request" in out, out
+    assert "rpc equip_inlay [304] sent (fire-and-forget)" in out, out
+    assert "rpc mount_unequip [237] sent (fire-and-forget)" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_social_flow_scenario():
     """Side-channel sweep against the REAL Mono client: use_skill_buff (209,
     List<buff> request, NO response class) must be acked with an EMPTY body —

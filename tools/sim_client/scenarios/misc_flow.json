@@ -1,0 +1,102 @@
+{
+  "name": "Misc single-player sweep: refresh_online_misison (309), requests rides, update_guild_dance_time (315), use_dance_sound_box (314), ask_pickup_item (119), equip_inlay (304 noop), fashion equip/unequip (221/222), mount_unequip (237), buy_invest_pack (271), buy_big_pack (272), request_big_pack (260 -> 648), request_special_big_pack (274 -> 656), syn_friend_info (538).",
+  "timeout": 25.0,
+  "steps": [
+    { "rpc": "visitor", "request": {},
+      "save":  [{"path": "id", "var": "accountId"},
+                {"path": "key", "var": "accountKey"}],
+      "expect": {"state": 0} },
+    { "rpc": "verfiy",
+      "request": {"id": "$accountId", "key": "$accountKey", "versionCode": "1.012.017"},
+      "save":  [{"path": "session", "var": "sessionId"}],
+      "expect": {"state": 0, "dataVersionCode": "235"} },
+    { "rpc": "login",
+      "request": {"session": "$sessionId", "id": "$accountId", "logintype": 1,
+                  "version": "1.012.017", "unityVersion": "Unity4.7",
+                  "serverId": 1, "time": "$now"} },
+    { "rpc": "character_list" },
+    { "rpc": "character_create",
+      "request": {"character": {"name": "MonoMisc", "profession": 1}},
+      "save":  [{"path": "character.id", "var": "charId"}],
+      "expect": {"errno": 0} },
+    { "rpc": "character_pick", "request": {"id": "$charId"},
+      "expect": {"errno": 1} },
+    { "wait_pushes": 4.0,
+      "see": [ {"tag": "enter_map", "expect": {"mapInfoId": 11}},
+               {"tag": "main_player_create"} ] },
+    { "rpc": "map_ready", "mode": "fb", "request": {} },
+    { "wait_pushes": 4.0,
+      "see": [ {"tag": "npc_create"} ] },
+    { "drain": true },
+
+    { "rpc": "refresh_online_misison", "mode": "fb",
+      "note": "Hangup-mission re-roll. No response class and no reply frame unless the ingot gate passes (fresh chars are too poor) — the panel refreshes from the sync_copyscenes_info push. Empty request {}.",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "rpc": "update_guild_dance_time", "mode": "fb",
+      "note": "Dance-scene timer sync (nothing server-persistent); empty-body ack on a request-only tag decodes cleanly.",
+      "request": {"index": 120} },
+    { "pump": 0.5 },
+
+    { "rpc": "use_dance_sound_box", "mode": "fb",
+      "note": "Client-side dance sound-box placement {index,x,z}; server acks empty. (No decompiled placement logic in this build — cosmetic.)",
+      "request": {"index": 1, "x": 300, "z": 300} },
+    { "pump": 0.5 },
+
+    { "rpc": "ask_pickup_item", "mode": "fb",
+      "note": "Ground-drop pickup {serverId}; server grants kills directly so this is a no-reply log.",
+      "request": {"serverId": 1} },
+    { "pump": 0.5 },
+
+    { "rpc": "equip_inlay", "mode": "fb",
+      "note": "Gem-socket request {index1,index2,diamond_index1,diamond_index2}. No response class; the noop empty ack decodes as the 4-int request body. (Inlay economy not reconstructed — no decompiled caller in this build.)",
+      "request": {"index1": 0, "index2": 0, "diamond_index1": 0, "diamond_index2": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "unequip_fashion_item", "mode": "fb",
+      "note": "Remove worn fashion {indexId}: a fresh char wears none -> {0:2} reply decodes via the response class.",
+      "request": {"indexId": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "equip_fashion_item", "mode": "fb",
+      "note": "Wear fashion {indexId}: bag has no fashion -> {0:2} reply.",
+      "request": {"indexId": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "mount_unequip", "mode": "fb",
+      "note": "Mount id is a STRING in request field 0; the ack mirrors the status into a string so the request-class decode reads it cleanly.",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
+    { "rpc": "buy_invest_pack", "mode": "fb",
+      "note": "Investment pack {ID(str)}; a fresh char can't afford/own anything -> string status ack, no pushes.",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
+    { "rpc": "buy_big_pack", "mode": "fb",
+      "note": "BigPackage purchase {ID(str)}; reply decodes via the string response class.",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
+    { "rpc": "request_big_pack", "mode": "fb",
+      "note": "Welfare big-pack list; answered ONLY by the ret_request_big_pack (648) push.",
+      "request": {} },
+    { "wait_pushes": 2.0,
+      "see": [ {"tag": "ret_request_big_pack"} ] },
+
+    { "rpc": "request_special_big_pack", "mode": "fb",
+      "note": "Mystery-shop big-sale list; answered ONLY by the ret_special_big_pack (656) push.",
+      "request": {} },
+    { "wait_pushes": 2.0,
+      "see": [ {"tag": "ret_special_big_pack"} ] },
+
+    { "rpc": "syn_friend_info", "mode": "fb",
+      "note": "Friend list re-request; every confirmed friend rides the syn_friend_info (538) push (empty for a fresh char).",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "drain": true },
+    { "rpc": "character_list" }
+  ]
+}
