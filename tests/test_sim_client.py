@@ -1142,6 +1142,9 @@ def test_misc_flow_scenario():
     assert "rpc leave_game [234] sent (fire-and-forget)" in out, out
     assert "rpc sign_bar_fight [282] sent (fire-and-forget)" in out, out
     assert "rpc request_bar_fight [206] sent (fire-and-forget)" in out, out
+    assert "rpc equip_inhert [184] sent (fire-and-forget)" in out, out
+    assert "rpc weapon_inhert [305] sent (fire-and-forget)" in out, out
+    assert "rpc tianti_req_win_count_rewards [157] sent (fire-and-forget)" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 

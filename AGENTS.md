@@ -30,12 +30,17 @@ revival backend + on-device runtime redirect.
   `sign_bar_fight`/`enter_bar_fight` (282/207, string status acks),
   `require_invest_reward` (263, string status), and `leave_game` (234) LAST
   because it **closes the connection** (`await s.close()` after the ack) —
-  nothing may follow it in a scenario. `misc_flow.json` now PASSED=74/0
-  PUSHES=41, and `tools/check_protocol_specs.py` stays at 0 issues / 0
-  uncovered client types. Wired to `test_misc_flow_scenario`. Key takeaway:
-  fire-and-forget tags whose request field 0 is a STRING must have their status
-  ack mirrored into a string (`_ack` already does this) — an int there makes
-  the request-class decode read_string throw.
+  nothing may follow it in a scenario. Batch 5 (80/0): `weapon_inhert` (305,
+  lowercase field names), `equip_inhert` (184, sent EMPTY — the harness's
+  `GetProperty` misses the camelCase `indexId1` names even though they exist in
+  the DLL; the full inherit wire is pinned by `test_equip_inhert.py`) and
+  `tianti_req_win_count_rewards` (157, `{index}`) all refuse cleanly.
+  `misc_flow.json` now PASSED=80/0 PUSHES=44, and
+  `tools/check_protocol_specs.py` stays at 0 issues / 0 uncovered client
+  types. Wired to `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags
+  whose request field 0 is a STRING must have their status ack mirrored into a
+  string (`_ack` already does this) — an int there makes the request-class
+  decode read_string throw.
 
 ## Latest changes (2026-12-13, social/side-channel sweep through the Mono client)
 

@@ -168,6 +168,21 @@
       "request": {"ID": "1"} },
     { "pump": 0.5 },
 
+    { "rpc": "equip_inhert", "mode": "fb",
+      "note": "equip_inhert (field names are indexId1/containertype1/indexId2/containertype2 but the sim's GetProperty misses them — sent EMPTY); a fresh char owns no equipment -> {0:2} refusal decodes via the int response class.",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "rpc": "weapon_inhert", "mode": "fb",
+      "note": "weapon_inhert {index1,index2,attribute_index1,attribute_index2}; no weapon pieces -> {0:2} refusal.",
+      "request": {"index1": 0, "index2": 0, "attribute_index1": 0, "attribute_index2": 0} },
+    { "pump": 0.5 },
+
+    { "rpc": "tianti_req_win_count_rewards", "mode": "fb",
+      "note": "tianti_req_win_count_rewards {index}; no rank-PvP wins -> {0:2,1:0} decoded by the int request class.",
+      "request": {"index": 0} },
+    { "pump": 0.5 },
+
     { "drain": true },
     { "rpc": "character_list" },
     { "rpc": "leave_game", "mode": "fb",
