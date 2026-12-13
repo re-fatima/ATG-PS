@@ -121,7 +121,7 @@ async def test_daily_active_score_and_claim(server):
         # second claim must be rejected (already taken)
         await c.rpc(P.REQUIRE_DAILY_ACTIVE_REWARD, {0: "13"})
         assert (await c.rpc(P.REQUIRE_DAILY_ACTIVE_REWARD,
-                            {0: "13"})).body == {0: 1}
+                            {0: "13"})).body == {0: "1"}
     finally:
         await c.close()
 
@@ -197,13 +197,13 @@ async def test_sign_and_enter_bar_fight(server):
 
         # entering before signing is rejected (State is still 1)
         resp = await c.rpc(P.ENTER_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 2
+        assert resp.body[0] == "2"   # string ack through enter_bar_fight.request
 
         resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"   # string ack through sign_bar_fight.request
 
         resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 2, "already signed"
+        assert resp.body[0] == "2", "already signed"
 
         # State 2 = fight open, sign 1
         frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
@@ -211,7 +211,7 @@ async def test_sign_and_enter_bar_fight(server):
         assert bf[3] == 2 and bf[6] == 1
 
         resp = await c.rpc(P.ENTER_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"   # string ack through enter_bar_fight.request
         npc = await c.next_push(P.NPC_CREATE)
         assert npc is not None, "bar-fight wave spawned"
         cd = await c.next_push(P.COUNT_DOWN)
@@ -239,7 +239,7 @@ async def test_bar_fight_notify_push(server):
     c, char_id = await login_and_pick(game_port, "BarNotify")
     try:
         resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"    # string ack through sign_bar_fight.request
 
         day = economy.day_key()
         srv._sweep_bar_fight_notify(day, now=1)
@@ -278,9 +278,9 @@ async def test_bar_fight_battle_info_board(server):
         char_id = await create_character(c, "BarBrawler")
 
         resp = await c.rpc(P.SIGN_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"
         resp = await c.rpc(P.ENTER_BAR_FIGHT, {0: "1"})
-        assert resp.body[0] == 0 and resp is not None
+        assert resp.body[0] == "0" and resp is not None
 
         npc = await c.next_push(P.NPC_CREATE)
         assert npc is not None, "bar-fight wave spawned"
@@ -344,7 +344,7 @@ async def test_sex_mini_score_and_rank(server):
         char_id = await create_character(c, "Sexy")
 
         resp = await c.rpc(P.UPDATE_SEX_MINI_SCORE, {0: "1301", 1: 1234})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"   # ack via request class (field 0 str)
         # lower score does not overwrite the best
         await c.rpc(P.UPDATE_SEX_MINI_SCORE, {0: "1301", 1: 900})
         assert srv.db.list_top_sex_mini() == [(char_id, 1234)]
@@ -465,7 +465,7 @@ async def test_dance_panel_and_use(server):
         gold = economy.CURRENCY_GOLD
         srv.db.add_currency(char_id, gold, -srv.db.get_currency(char_id, gold))
         resp = await c.rpc(P.USE_DANCE, {0: "10002"})
-        assert resp.body == {0: 2}
+        assert resp.body == {0: "2"}   # string ack through use_dance.request
         assert await c.next_push(P.START_PARTICIPATE_DANCE, 0.3) is None
         f0 = await c.rpc(P.REQUEST_DANCE_INFO, {0: 0})
         dances = [sproto.decode_typed(b, {0: "s", 1: "b", 2: "i", 3: "i"})
@@ -521,10 +521,10 @@ async def test_invest_buy_and_daily_claim(server):
         await c.next_push(P.RET_BUY_INVEST_PACK)
         assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == dia - 1200
         for bid in ("1", "2"):
-            assert (await c.rpc(P.BUY_INVEST_PACK, {0: bid})).body == {0: 1}
+            assert (await c.rpc(P.BUY_INVEST_PACK, {0: bid})).body == {0: "1"}
 
         # day-1 return is not claimable the same day (state 0)
-        assert (await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})).body == {0: 1}
+        assert (await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})).body == {0: "1"}
 
         # roll to the next day: the return becomes claimable
         st = srv.handlers._invest_ledger(char_id, "0")
@@ -550,7 +550,7 @@ async def test_invest_buy_and_daily_claim(server):
                                 {0: "0"})).body == {}
         st = srv.handlers._invest_ledger(char_id, "0")
         assert st["state"] == 2 and st["n"] == 7
-        assert (await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})).body == {0: 1}
+        assert (await c.rpc(P.REQUIRE_INVEST_REWARD, {0: "0"})).body == {0: "1"}
         assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
             dia - 1200 + 7 * 300
     finally:

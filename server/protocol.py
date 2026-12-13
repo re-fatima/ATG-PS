@@ -1371,7 +1371,9 @@ RESPONSE_SPECS = {
     # sync_skill_info: the client reads tag 0 as map<string, skill_info> —
     # an OBJECT ARRAY of skill_info blobs (key taken from v.skillId)
     SYNC_SKILL_INFO: {0: "oa"},
-    CHANGE_SKILL_POSITION: {0: "i"},
+    # request-only tags: the client decodes every frame with the REQUEST
+    # class (NetReceiver SetRequest), so the reply shapes mirror REQUEST_SPECS.
+    CHANGE_SKILL_POSITION: {0: "s", 1: "i"},
     CHANGE_SKILL_INDEX: {0: "i"},
     SHOW_DAMAGE_BOARD: {0: "oa"},  # damges: object array of acceptdamge
     DROP_ITEM_INFO: {0: "i", 1: "i", 2: "i", 3: "i", 4: "o", 7: "i"},
@@ -1456,7 +1458,9 @@ RESPONSE_SPECS = {
     # sortTime(9), items(10 map), expireday(11). Tag 2 is unused on the wire.
     MAIL_UPDATE: {0: "i", 1: "i", 3: "s", 4: "i", 5: "i", 6: "i",
                    7: "s", 8: "i", 9: "i", 11: "i"},
-    SEND_MAIL_BOX: {0: "oa"},
+    # send_mail_box has ONLY a request class (field 0 string); the client
+    # decodes every 284 frame with it, so the reply must be string-shaped.
+    SEND_MAIL_BOX: {0: "s"},
     MAIL_DELETE: {0: "i"},
     SEND_DAILY_MISSION: {0: "o"},
     # daily-mission progress pushes ride the client's REQUEST classes
@@ -1519,9 +1523,9 @@ RESPONSE_SPECS = {
     UPDATE_COPYSCENE_INFO: {0: "o"},  # copyscene_info
     NOTIFY_COPY_START_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # end_time,type,wave_time,curWave
     COMB_VALUE_UP_TIP: {0: "i", 1: "i"},   # gear-up overlay {current, next}
-    COPY_SWIPE_OUT: {0: "i"},
+    COPY_SWIPE_OUT: {0: "s", 1: "b"},
     USE_SKILL_BUFF: {0: "i"},
-    CAR_CHASE_RESULT: {0: "i"},
+    CAR_CHASE_RESULT: {0: "b", 1: "i", 2: "s"},
     WATCH_VIDEO_INFO: {0: "i"},
     SYNC_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i"},  # cur, max, every (world-entry ad counter sync)
     REAL_PVP_START: {},
@@ -1540,14 +1544,14 @@ RESPONSE_SPECS = {
     SHOW_PLAYER_DAMAGE_BOARD: {0: "i", 1: "i"},  # id, hp
     RET_RE_NAME: {0: "s", 1: "i"},       # newName s, state
     RET_WATCH_VIDEO_INFO: {0: "i", 1: "i", 2: "i", 3: "i"},  # cur, max, every, state
-    BUY_BIG_PACK: {0: "i"},
+    BUY_BIG_PACK: {0: "s"},
     RET_REQUEST_BIG_PACK: {0: "s", 1: "i", 2: "i", 3: "oa"},
     RET_SPECIAL_BIG_PACK: {0: "oa"},
     RET_REQUEST_FIRST_BUY: {0: "s", 1: "i"},
     RET_COMMERCAIL_REWARD: {0: "oa", 1: "i", 2: "i", 3: "s",
                             4: "s", 5: "s", 6: "s", 7: "i"},
-    SIGN_BAR_FIGHT: {0: "i"},
-    ENTER_BAR_FIGHT: {0: "i"},
+    SIGN_BAR_FIGHT: {0: "s"},
+    ENTER_BAR_FIGHT: {0: "s"},
     REQUEST_BAR_FIGHT: {0: "i"},
     BAR_FIGHT_NOTIFY: {0: "s"},          # server push: {id}
     ENTER_NEW_MAP: {0: "i"},
@@ -1591,7 +1595,7 @@ RESPONSE_SPECS = {
     RET_DOMIN_INFO: {0: "oa", 1: "oa"},
     SYNC_DANCE_STATE_INFO: {0: "i", 1: "i", 2: "oa"},
     START_PARTICIPATE_DANCE: {0: "s", 1: "oa"},
-    USE_DANCE: {0: "i"},
+    USE_DANCE: {0: "s"},
     RET_REQUEST_GUILD_MAP_INFO: {0: "oa"},
     RET_GUILD_MAP_DOMINE_TOP: {0: "oa", 1: "oa", 2: "i", 3: "i", 4: "i",
                               5: "i"},

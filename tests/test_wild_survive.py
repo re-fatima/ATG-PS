@@ -37,7 +37,7 @@ async def test_wild_boss_info_and_enter(server):
     assert any(a[3] in (0, 1) for a in acts)
 
     resp = await c.rpc(P.ENTER_WILD_BOSS, {})
-    assert resp.body[0] == 0
+    assert resp.body[0] == ""   # echoes ID through enter_wild_boss.request
 
     # the boss sync arrives as npc_create + countdown pushes (older map-npc
     # pushes from login may still be queued, so match on the boss kind)
@@ -115,7 +115,7 @@ async def test_survive_run_full_flow(server):
     try:
         # enter survive floor 0 -> 2 thugs spawn
         resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: "1001", 1: 0})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "1001"   # echoes ID through the request class
         cd = await c.next_push(P.COUNT_DOWN)
         assert cd is not None and cd.body[0] == 1
 
@@ -174,7 +174,7 @@ async def test_survive_enter_spawns_escalating_waves(server):
     try:
         # floor 4 -> 6 npcs, kinds include enforcers (kind 2)
         resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: "1002", 1: 4})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "1002"   # echoes ID through the request class
         sess = None
         for m in srv.world.maps.values():
             for wp in m.values():

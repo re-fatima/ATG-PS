@@ -146,15 +146,15 @@ class PvpHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         srow, crow = self._scuffle_def()
         if srow is None or crow is None:
-            s.respond(msg, {0: 2})            # unknown scuffle copy
+            self._ack(s, msg, 2)              # unknown scuffle copy
             return
         copy_id = str(msg.body.get(0, ""))
         if copy_id != "1201":
-            s.respond(msg, {0: 2})
+            self._ack(s, msg, 2)
             return
         floor = int(msg.body.get(1, 0) or 0)
         map_id = str(srow.get("MapID2") if floor == 1 else srow.get("MapID"))
@@ -163,19 +163,19 @@ class PvpHandlersMixin:
         lvl = db.get_level(char_id)
         mn, mx = int(crow.get("MinLevel") or 0), int(crow.get("MaxLevel") or 0)
         if not (mn <= lvl <= mx):
-            s.respond(msg, {0: 3})            # outside the level gate
+            self._ack(s, msg, 3)              # outside the level gate
             return
         day = economy.day_key()
         used_key = "scuffle_used_%s" % day
         used = db.get_progress(char_id, used_key)
         max_play = int(crow.get("MaxPlayNum") or 10)
         if used >= max_play:
-            s.respond(msg, {0: 4})            # daily attempts exhausted
+            self._ack(s, msg, 4)              # daily attempts exhausted
             return
         db.set_progress(char_id, used_key, used + 1)
         wp = s.world_player
         if wp is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         old_map = wp.map_id
         self.server.world.leave(wp)
@@ -183,7 +183,9 @@ class PvpHandlersMixin:
         wp.pos = {"x": 400, "y": 0, "z": 400, "o": 0}
         self.server.db.save_position(char_id, map_id, 400, 0, 400, 0)
         self.server.world.join(wp)
-        s.respond(msg, {0: 0})
+        # reply through enter_scuffle_batttle.request ({ID(s,0), floor(i,1)}):
+        # the client decodes every 273 frame with that request class.
+        s.respond(msg, {0: copy_id, 1: floor})
         for other in self.server.world.others(map_id, char_id):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
@@ -413,20 +415,20 @@ class PvpHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         char_id = row["id"]
         db = self.server.db
         copy_id = self._int(msg.body.get(0))
         cdef = economy.COPY_SCENES.get(copy_id)
         if cdef is None:
-            s.respond(msg, {0: 2})   # unknown copy scene
+            self._ack(s, msg, 2)   # unknown copy scene
             return
         best = db.get_progress(char_id, "copy_best_%d" % copy_id)
         if best < len(cdef["waves"]):
-            s.respond(msg, {0: 3})   # not cleared yet — cannot wipe
+            self._ack(s, msg, 3)   # not cleared yet — cannot wipe
             return
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         # a wipe consumes one of today's attempts just like a manual clear
         day = economy.day_key()
         used_key = "copy_used_%d_%s" % (copy_id, day)
@@ -473,7 +475,7 @@ class PvpHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            s.respond(msg, {0: True})   # car_chase_result.request field 0 = bool
             return
         char_id = row["id"]
         db = self.server.db
@@ -510,7 +512,7 @@ class PvpHandlersMixin:
                 })
                 s.push(P.UPDATE_COPYSCENE_INFO, {0: self._copyscenes_info_blob(
                     s, char_id, copy_id, cdef)})
-        s.respond(msg, {0: 0})
+        s.respond(msg, {0: False})
         log.info("char %s car chase %s time=%s", row["name"],
                  "win" if success else "lose", run_time)
 
@@ -616,36 +618,36 @@ class PvpHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         char_id = row["id"]
         db = self.server.db
         raw = msg.body.get(0)
         if raw is None:
-            s.respond(msg, {0: 2})
+            self._ack(s, msg, 2)
             return
         gpack = economy.big_package(self._int(raw))
         if gpack is None:
-            s.respond(msg, {0: 2})       # unknown pack
+            self._ack(s, msg, 2)         # unknown pack
             return
         if (not economy.big_package_eligible(gpack, row["level"])
                 or not gpack["price_type"] or not gpack["price"]):
             # level/recharge not met, or IAP-only (no currency price): not
             # purchasable through buy_big_pack
-            s.respond(msg, {0: 2})
+            self._ack(s, msg, 2)
             return
         if db.get_progress(char_id, "bigpack_bought_%s" % gpack["id"]):
-            s.respond(msg, {0: 3})       # already bought
+            self._ack(s, msg, 3)         # already bought
             return
         currency = economy.CURRENCY_BY_PRICE_TYPE.get(
             gpack["price_type"], economy.CURRENCY_DIAMOND)
         cost = gpack["price"]
         if db.get_currency(char_id, currency) < cost:
-            s.respond(msg, {0: 4})       # not enough currency
+            self._ack(s, msg, 4)         # not enough currency
             return
         db.add_currency(char_id, currency, -cost)
         db.set_progress(char_id, "bigpack_bought_%s" % gpack["id"], 1)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         self._grant_pack_items(s, char_id,
                                economy.big_package_items(gpack, row["profession"]))
         await self._push_big_packs(s, char_id)
@@ -900,11 +902,11 @@ class PvpHandlersMixin:
         wp = s.world_player
         row = self._require_char(s)
         if wp is None or row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         map_id = str(msg.body.get(0, ""))
         if not map_id or map_id not in GD.map_ids():
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             log.info("%s refused enter_empty_scene (%r)", row["name"], map_id)
             return
         old_map = wp.map_id
@@ -913,7 +915,7 @@ class PvpHandlersMixin:
         self.server.db.save_position(row["id"], map_id, wp.pos["x"],
                                      wp.pos["y"], wp.pos["z"], wp.pos["o"])
         self.server.world.join(wp)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         for other in self.server.world.others(map_id, wp.char_id):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
@@ -1939,11 +1941,11 @@ class PvpHandlersMixin:
     async def h_unlock_function_complete(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         func_id = str(msg.body.get(0, 0))
         self.server.db.set_progress(row["id"], "unlock_func_%s" % func_id, 1)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
 
     async def h_re_name(self, s: Session, msg) -> None:
         db = self.server.db

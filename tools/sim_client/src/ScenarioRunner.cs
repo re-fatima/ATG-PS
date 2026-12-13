@@ -157,7 +157,11 @@ public class ScenarioRunner
                 {
                     if (DateTime.UtcNow >= deadline) break;
                     try { SimClient.NL.ProcessNet(); }
-                    catch (Exception e) { Console.WriteLine("  [exception in ProcessNet] " + e.Message); }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine("  [exception in ProcessNet] " + e.Message);
+                        SimClient.failures++;
+                    }
                     TimeSpan rem = deadline - DateTime.UtcNow;
                     if (rem.TotalMilliseconds > 0)
                         Monitor.Wait(gate, TimeSpan.FromMilliseconds(Math.Min(25, rem.TotalMilliseconds)));
@@ -243,10 +247,11 @@ public class ScenarioRunner
                 try { SimClient.NL.ProcessNet(); }
                 catch (Exception e)
                 {
-                    Console.WriteLine("    [wait_pushes decode exception] " +
+                    Console.WriteLine("    [FAIL wait_pushes decode exception] " +
                                       e.GetType().Name + ": " + e.Message);
                     if (e.InnerException != null)
                         Console.WriteLine("        inner: " + e.InnerException.Message);
+                    SimClient.failures++;
                 }
                 Thread.Sleep(20);
             }
@@ -516,13 +521,17 @@ public class ScenarioRunner
             try { SimClient.NL.ProcessNet(); }
             catch (Exception e)
             {
-                Console.WriteLine("    [pump decode exception] " +
+                // Any frame the ORIGINAL client cannot decode — a mismatched
+                // wire type at a shared tag desyncs the sproto reader and is
+                // the primary bug class this sweep hunts. Treat it as a FAIL.
+                Console.WriteLine("    [FAIL pump decode exception] " +
                                   e.GetType().Name + ": " + e.Message);
                 Console.WriteLine("        stack: " +
                                   e.ToString().Replace("\n", " | "));
                 if (e.InnerException != null)
                     Console.WriteLine("        inner: " + e.InnerException.Message);
                 DumpLastFrame();
+                SimClient.failures++;
             }
             Thread.Sleep(20);
         }

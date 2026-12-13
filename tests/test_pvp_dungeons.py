@@ -277,7 +277,7 @@ async def test_copy_swipe_out(server):
 
     # uncleared copy: swipe is rejected (client gates on BestGrade too)
     resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "1", 1: True})
-    assert resp.body[0] == 3
+    assert resp.body[0] == "3"   # string ack through copy_swipe_out.request
 
     await _clear_copy(c, srv, char_id, 1)
     cdef = economy.COPY_SCENES[1]
@@ -286,7 +286,7 @@ async def test_copy_swipe_out(server):
     # wipe: same payout as a manual clear, then the refreshed copy list is
     # pushed (the client closes its wait box in sync_copyscenes_info)
     resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "1", 1: True})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "0"   # string ack through copy_swipe_out.request
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
         gold_before + cdef["reward"]["gold"]
     syn = await c.next_push(P.SYNC_COPYSCENES_INFO)
@@ -307,7 +307,7 @@ async def test_copy_swipe_out(server):
 
     # unknown copy id -> state 2
     resp = await c.rpc(P.COPY_SWIPE_OUT, {0: "999", 1: True})
-    assert resp.body[0] == 2
+    assert resp.body[0] == "2"   # string ack through copy_swipe_out.request
     await c.close()
 
 
@@ -430,7 +430,7 @@ async def test_buy_big_pack(server):
     c, char_id = await login_and_pick(game_port, "PackBuyer")
 
     resp = await c.rpc(P.BUY_BIG_PACK, {0: "999"})
-    assert resp.body[0] == 2, "unknown pack rejected"
+    assert resp.body[0] == "2", "unknown pack rejected"  # string ack
 
     pack = economy.big_package("401")       # SellType 2, lv 5-80, 2888 dia
     assert pack is not None and pack["price"] == 2888
@@ -439,7 +439,7 @@ async def test_buy_big_pack(server):
     srv.db.add_currency(char_id, economy.CURRENCY_DIAMOND, 4000)
 
     resp = await c.rpc(P.BUY_BIG_PACK, {0: "401"})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "0"   # string ack through buy_big_pack.request
     assert srv.db.get_currency(char_id, economy.CURRENCY_DIAMOND) == \
         dia_before + 4000 - pack["price"]
     # XD-profession reward set landed (ItemID5 badge 9003 too)
@@ -460,7 +460,7 @@ async def test_buy_big_pack(server):
         "ret_special_big_pack refresh push"
 
     resp = await c.rpc(P.BUY_BIG_PACK, {0: "401"})
-    assert resp.body[0] == 3, "already bought"
+    assert resp.body[0] == "3", "already bought"
     await c.close()
 
 
@@ -932,14 +932,14 @@ async def test_map_and_line_helpers(server):
                                 account=fresh_account(srv))
 
     resp = await a.rpc(P.REQUEST_LINE_STATE, {0: "11"})
-    counts = resp.body[0]             # decoded via UPDATE_LINE_STATE "ia"
+    counts = resp.body[2]             # UPDATE_LINE_STATE line_states (ia)
     assert sum(counts) == 2, "both players on the main map"
 
     # b switches to line 1 — a no longer sees b's line
     resp = await b.rpc(P.CHANGE_SCENE_LINE, {0: 1})
     assert resp.body[0] == 0
     resp = await a.rpc(P.REQUEST_LINE_STATE, {0: "11"})
-    counts = resp.body[0]
+    counts = resp.body[2]
     assert counts[0] == 1 and counts[1] == 1
 
     # enter_new_map to map "2"
@@ -968,7 +968,7 @@ async def test_misc_progress_tags(server):
     assert srv.db.get_progress(char_id, "tutorial_done") == 1
 
     resp = await c.rpc(P.UNLOCK_FUNCTION_COMPLETE, {0: "7"})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "0"   # ack decodes via request class (field 0 str)
     assert srv.db.get_progress(char_id, "unlock_func_7") == 1
 
     resp = await c.rpc(P.RE_NAME, {0: "NewAlias"})

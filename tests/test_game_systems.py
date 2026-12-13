@@ -598,15 +598,12 @@ async def test_mail_flow(server):
     assert mu[7] == "Pay up" and mu[8] == 0
     assert 2 not in mu
 
-    # receiver opens the mailbox
+    # send_mail_box(284) is the ReportRootUILogic feedback form, NOT the
+    # mailbox fetch: it has only a request class (field 0 is a string) so the
+    # server acks "" and the real mailbox content rides mail_update pushes.
     resp = await b.rpc(P.SEND_MAIL_BOX, {})
-    mails = decode_object_array(resp.body[0])
-    assert len(mails) == 1
-    mail = sproto.decode_typed(mails[0],
-                               {0: "i", 1: "s", 2: "s", 3: "s", 4: "i",
-                                5: "i", 6: "i"})
-    assert mail[1] == "Mailer" and mail[2] == "Hey" and mail[3] == "Pay up"
-    mail_id = mail[0]
+    assert resp.body.get(0, "") == ""
+    mail_id = mu[0]   # mailId from the mail_update push
 
     # MailUIRootLogic op codes: 2 = collect attachment, 1 = delete
     resp = await b.rpc(P.MAIL_OPERATION, {0: mail_id, 1: 2})
@@ -864,12 +861,13 @@ async def test_skill_level_up(server):
     c, char_id = await login_and_pick(game_port, "Skiller")
     # skillId is a STRING on the wire (skill_level_up.request)
     resp = await c.rpc(P.SKILL_LEVEL_UP, {0: "1"})
-    assert resp.body[0] == 0
+    # reply decodes through skill_level_up.request (field 0 string)
+    assert resp.body[0] == "0" 
     row = srv.db.get_skill(char_id, 1)
     assert row["level"] == 1
     # unknown skill fails (numeric id, works too — _int coerces)
     resp = await c.rpc(P.SKILL_LEVEL_UP, {0: 999})
-    assert resp.body[0] == 2
+    assert resp.body[0] == "2" 
     await c.close()
 
 

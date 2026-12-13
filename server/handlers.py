@@ -1507,6 +1507,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         except (TypeError, ValueError):
             return default
 
+    def _ack(self, s: Session, msg: P.IncomingMessage, status: int = 0):
+        """Acknowledge a request whose client tag registers ONLY a request
+        class (no response class). Every frame on such a tag — reply or push
+        — is decoded by the client with that request class, and its field 0
+        is a STRING, so an int status there makes read_string() throw and
+        desync the session. Mirror the status into a string field 0."""
+        s.respond(msg, {0: str(int(status))})
+
     async def h_start_download(self, s: Session, msg) -> None:
         # Client asks to begin downloading the missing asset bundles. Ack so
         # its wait box closes; the actual download runs against the resource
@@ -3623,22 +3631,22 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         char_id = row["id"]
         # skillId travels as a STRING on the wire (skill_level_up.request)
         skill_id = self._int(msg.body.get(0))
         if skill_id not in economy.SKILLS:
-            s.respond(msg, {0: 2})
+            self._ack(s, msg, 2)
             return
         gold = db.get_currency(char_id, economy.CURRENCY_GOLD)
         if gold < economy.SKILL_LEVELUP_COST:
-            s.respond(msg, {0: 3})
+            self._ack(s, msg, 3)
             return
         db.add_currency(char_id, economy.CURRENCY_GOLD,
                         -economy.SKILL_LEVELUP_COST)
         db.learn_skill(char_id, skill_id)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         self._bump_daily_active(char_id, 10)     # DAILY_ACTIVE_TYPE.SKILL_UPGRADE
         self._sync_skills(s, char_id)
 
@@ -3654,12 +3662,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         skill_id = self._int(msg.body.get(0), 0)
         pos = int(msg.body.get(1, 10))
         self.server.db.set_skill_pos(row["id"], skill_id, pos)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         self._sync_skills(s, row["id"])
 
     async def h_change_skill_index(self, s: Session, msg) -> None:
@@ -3972,10 +3980,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db = self.server.db
         row, g = self._require_guild(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         if g is None:
-            s.respond(msg, {0: 2})
+            self._ack(s, msg, 2)
             return
         if msg.body.get(0):
             db.set_guild_notice(g["id"], msg.body[0])
@@ -3983,7 +3991,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         me = db.get_guild_member(g["id"], row["id"])
         self._push_guild_info(s, db.get_guild(g["id"]),
                               me["job"] if me else self._G_JOB_MEMBER, row)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
 
     async def h_req_guild_member_info(self, s: Session, msg) -> None:
         db = self.server.db
@@ -4639,19 +4647,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # send_mail_box(284) is the GM feedback form (ReportRootUILogic:
         # email/subject/context); the client closes the panel and shows a
         # notice immediately after sending (fire-and-forget). Persist the
-        # report. The response echoes the player's mail list, a harness
-        # convenience the real client never decodes.
+        # report.
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         db.record_feedback(row["name"], msg.body.get(0, ""),
                            msg.body.get(1, ""), msg.body.get(2, ""))
-        mails = [P.encode_mail(m["id"], m["sender"], m["title"], m["body"],
-                               m["gold"], m["diamond"], m["collected"])
-                 for m in db.list_mails(row["id"])]
-        s.respond(msg, {0: sproto.encode_object_array(mails)})
+        # fire-and-forget feedback form: reply through send_mail_box.request
+        # (field 0 is a STRING) — the real MailUIRootLogic mailbox never reads
+        # this reply, incoming mail rides mail_update(531) pushes instead.
+        s.respond(msg, {0: ""})
 
     # ------------------------------------------------------------------
     # daily missions / sign-in
@@ -5122,7 +5129,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
     async def h_mount_equip(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         mount_id = self._int(msg.body.get(0))
         self.server.db.set_using_car(row["id"], mount_id)
@@ -5139,9 +5146,9 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
     async def h_mount_unequip(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
 
     async def h_mount_use_color(self, s: Session, msg) -> None:
         """mount_use_color {mountId, colorId}: buy an unowned color (charged

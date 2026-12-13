@@ -148,26 +148,26 @@ class WelfareHandlersMixin:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         rid = str(msg.body.get(0) or "")
         r = GD.daily_active_reward_by_id(rid)
         level = int(row["level"])
         if r is None or rid == "":
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         lvmin = int(r.get("LvMin") or 0) or 0
         lvmax = int(r.get("LvMax") or 0) or 0
         if not (lvmin <= level <= lvmax):
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         day, ledger = self._da_ledger(row["id"])
         if int(ledger["rewards"].get(rid, 0)):
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         threshold = int(r.get("Score") or 0)
         if ledger["score"] < threshold:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         item_id = int(r.get("ItemID") or 0)
         count = int(r.get("ItemCount") or 0)
@@ -245,23 +245,23 @@ class WelfareHandlersMixin:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         pid = str(msg.body.get(0) or "")
         r = GD.invest_by_id(pid)
         if r is None or pid == "":
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         if self._invest_state(row["id"], pid) != -1:
-            s.respond(msg, {0: 1})          # already bought
+            self._ack(s, msg, 1)          # already bought
             return
         price_type = int(r.get("PriceType") or 0) or economy.CURRENCY_DIAMOND
         cost = int(r.get("PriceCost") or 0)
         if cost <= 0:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         if db.get_currency(row["id"], price_type) < cost:
-            s.respond(msg, {0: 2})          # not enough currency
+            self._ack(s, msg, 2)          # not enough currency
             return
         db.add_currency(row["id"], price_type, -cost)
         self._save_invest_ledger(row["id"], pid,
@@ -275,15 +275,15 @@ class WelfareHandlersMixin:
         db = self.server.db
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         pid = str(msg.body.get(0) or "")
         r = GD.invest_by_id(pid)
         if r is None or pid == "":
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         if self._invest_state(row["id"], pid) != 1:
-            s.respond(msg, {0: 1})          # not claimable right now
+            self._ack(s, msg, 1)          # not claimable right now
             return
         st = self._invest_ledger(row["id"], pid)
         n = st["n"] + 1
@@ -392,15 +392,15 @@ class WelfareHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         aid = str(msg.body.get(0) or "")
         if self._bar_fight_state(row["id"], aid) != 1:
-            s.respond(msg, {0: 2})          # closed or already signed
+            self._ack(s, msg, 2)          # closed or already signed
             return
         self.server.db.set_progress(row["id"], "bf_sign_%s" % aid,
                                     economy.day_key())
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         log.info("char %s signed for bar fight %s", row["name"], aid)
 
     async def h_enter_bar_fight(self, s: Session, msg) -> None:
@@ -412,11 +412,11 @@ class WelfareHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         aid = str(msg.body.get(0) or "")
         if self._bar_fight_state(row["id"], aid) != 2:
-            s.respond(msg, {0: 2})          # fight not open (not signed)
+            self._ack(s, msg, 2)          # fight not open (not signed)
             return
         s.copy_scene = {
             "copy_id": -2,                  # -2 marks a bar-fight run
@@ -432,7 +432,7 @@ class WelfareHandlersMixin:
         self.server.battle.enter("bar", aid, row["id"], row["name"],
                                  end_time=int(time.time())
                                  + economy.BAR_FIGHT["countdown"])
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: economy.BAR_FIGHT["countdown"]})
         log.info("char %s entered bar fight %s", row["name"], aid)
@@ -606,7 +606,7 @@ class WelfareHandlersMixin:
             price_type = int(cd.get("PriceType") or 0)
             cost = int(cd.get("Price") or 0)
             if cost > 0 and db.get_currency(row["id"], price_type) < cost:
-                s.respond(msg, {0: 2})          # not enough money
+                self._ack(s, msg, 2)            # not enough money
                 return
             if cost > 0:
                 db.add_currency(row["id"], price_type, -cost)
@@ -677,7 +677,7 @@ class WelfareHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         activity_id = str(msg.body.get(0, ""))
         score = max(0, int(msg.body.get(1, 0) or 0))
@@ -686,7 +686,7 @@ class WelfareHandlersMixin:
             db.set_sex_mini_score(row["id"], activity_id, score)
         db.set_progress(row["id"], "sexy_plays_%s" % economy.day_key(),
                         self._sex_plays(row["id"]) + 1)
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
         if score:
             log.info("char %s sex-mini activity %s score %d",
                      row["name"], activity_id, score)

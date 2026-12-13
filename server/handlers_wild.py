@@ -71,7 +71,10 @@ class WildHandlersMixin:
         keeps Type==5 rows whose `next` equals the session count (Time)."""
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            # one-way: the client decodes a 605 reply as
+            # ret_request_wild_boss_info.request whose field 0 is an
+            # activity_info MAP — send an empty map stream, never an int.
+            s.respond(msg, {0: sproto.encode_object_array([])})
             return
         db = self.server.db
         blobs = []
@@ -95,10 +98,10 @@ class WildHandlersMixin:
         """enter_wild_boss -> sync the boss state to the entering player."""
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            s.respond(msg, {0: ""})
             return
         if s.world_player is None:
-            s.respond(msg, {0: 2})
+            s.respond(msg, {0: ""})
             return
         map_id = s.world_player.map_id
         boss = self._boss_npc(map_id)
@@ -111,7 +114,10 @@ class WildHandlersMixin:
         self.server.battle.enter("wild", boss_id, row["id"], row["name"],
                                  end_time=int(time.time())
                                  + economy.WILD_BOSS["countdown"])
-        s.respond(msg, {0: 0})
+        # reply through enter_wild_boss.request's ONLY field (ID string): the
+        # client decodes every 201 frame with that request class, so an int
+        # status at tag 0 made read_string() throw and desync the session
+        s.respond(msg, {0: boss_id})
         s.push(P.NPC_CREATE, {0: boss.blob()})
         s.push(P.COUNT_DOWN, {0: economy.WILD_BOSS["countdown"]})
         log.info("char %s entered wild boss %s (hp %d/%d)",
@@ -125,7 +131,11 @@ class WildHandlersMixin:
         {score_infos list<score_info>, my_rank, my_score, end_time}."""
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            # one-way: the client decodes a 636 reply as
+            # ret_request_survive_top.request whose field 0 is a
+            # score_infos obj-list — send an empty list, never an int.
+            s.respond(msg, {0: sproto.encode_object_array([]), 1: 0, 2: 0,
+                            3: 0})
             return
         db = self.server.db
         entries = db.top_survive_scores()
@@ -151,10 +161,11 @@ class WildHandlersMixin:
         """
         row = self._require_char(s)
         if row is None:
-            s.respond(msg, {0: 1})
+            s.respond(msg, {0: ""})
             return
         survive_id = str(msg.body.get(0) or "")
         floor = int(msg.body.get(1, 0) or 0)
+        survive_type = int(msg.body.get(2, 0) or 0)
         # floor 0 -> thugs, deeper floors add enforcers/bruisers
         kinds = [1 + min(2, floor // 2) for _ in range(2 + floor)]
         s.copy_scene = {
@@ -168,7 +179,10 @@ class WildHandlersMixin:
         }
         if s.survive_end_task is not None:
             s.survive_end_task.cancel()         # a fresh entry replaces the run
-        s.respond(msg, {0: 0})
+        # reply through enter_survive_batttle.request ({id(s,0), floor(i,1),
+        # type(i,2)}) — the client decodes every 246 frame with it, so an int
+        # at tag 0 made read_string() throw and desync the session
+        s.respond(msg, {0: survive_id, 1: floor, 2: survive_type})
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: int(economy.SURVIVE["countdown"])})
         s.survive_end_task = asyncio.create_task(

@@ -443,7 +443,7 @@ async def test_real_client_world_entry_flow(server):
     em = await c.next_push(P.ENTER_MAP, timeout=3)
     assert em is not None, "server must push enter_map after pick"
     assert sproto.as_str(em.body[0]) == "11"
-    assert em.body[1] == 0 and em.body[2] == 1
+    assert em.body[1] == 0 and em.body[2] == config.LINE_COUNT
 
     # client answers with map_ready, then receives the world
     await c.send_request(P.MAP_READY, {})

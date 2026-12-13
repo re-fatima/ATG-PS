@@ -103,7 +103,7 @@ async def test_change_skill_position_persists(server):
     c.pushes.clear()
     ws = GD.weapon_skill_id(srv.db.get_equipped(char_id, 0))
     resp = await c.rpc(P.CHANGE_SKILL_POSITION, {0: ws, 1: 6})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "0"   # decodes through change_skill_position.request
     assert srv.db.get_skill(char_id, int(ws))["pos"] == 6
     # the persisted position shows up in a fresh skill sync
     frame = await c.next_push(P.SYNC_SKILL_INFO, 2.0)

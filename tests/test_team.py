@@ -285,7 +285,7 @@ async def test_team_multi_copy_confirm_enters_ready_members(server):
 
         resp = await a.rpc(P.ENTER_MULTI_COPY_SCENE_CONFIRM,
                            {0: GOAL, 1: 1, 2: False})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"   # ack via request class (field 0 str)
 
         # both members are asked to confirm with the same session id
         ask_a = await a.next_push(P.ASK_CONFIRM_MULTI_COPY_SCENE)

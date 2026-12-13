@@ -148,11 +148,11 @@ async def test_enter_empty_scene_switches_map(server):
     try:
         assert "101" in GD.map_ids()
         resp = await c.rpc(P.ENTER_EMPTY_SCENE, {0: "101"})
-        assert resp.body[0] == 0
+        assert resp.body[0] == "0"   # string ack through enter_empty_scene.request
         assert srv.db.get_character(char_id)["map_id"] == "101"
         # an unknown interior is refused and the player stays where they were
         resp = await c.rpc(P.ENTER_EMPTY_SCENE, {0: "999999"})
-        assert resp.body[0] == 1
+        assert resp.body[0] == "1"   # string ack through enter_empty_scene.request
         assert srv.db.get_character(char_id)["map_id"] == "101"
     finally:
         await c.close()

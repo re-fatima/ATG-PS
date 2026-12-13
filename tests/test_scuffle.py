@@ -64,15 +64,15 @@ async def test_scuffle_level_gate_then_enter(server):
     # characters are seeded at level 80; drop to 5 -> below the 19-80 gate
     _set_level(srv, char_id, 5)
     resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: 0})
-    assert resp.body[0] == 3
+    assert resp.body[0] == "3"   # string ack via request class {ID, floor}
 
     # unknown scuffle id -> rejected
     resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "wrong", 1: 0})
-    assert resp.body[0] == 2
+    assert resp.body[0] == "2"   # string ack via request class {ID, floor}
 
     _set_level(srv, char_id, 19)
     resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: 0})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "1201"   # echoes ID through the request class
 
     sess = _session(srv, char_id)
     assert sess is not None and sess.world_player.map_id == "1201"
@@ -84,7 +84,7 @@ async def test_scuffle_level_gate_then_enter(server):
 
     # floor 1 -> ScuffleData MapID2 (1202)
     resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: 1})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "1201"   # echoes ID through the request class
     assert sess.world_player.map_id == "1202"
     assert char_id in srv.world.maps.get("1202", {})
     await c.close()
@@ -102,7 +102,7 @@ async def test_scuffle_daily_cap(server):
 
     for _ in range(3):
         resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: 0})
-    assert resp.body[0] == 4                     # daily attempts exhausted
+    assert resp.body[0] == "4"                   # daily attempts exhausted
     await c.close()
 
 
@@ -298,7 +298,7 @@ async def test_online_mission_target_spawns_in_scuffle(server):
 
     floor = 1 if tmap == "1202" else 0
     resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: floor})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "1201"    # echoes ID through the request class
     # the copy map has no static spawns, so the only npc_create is the target
     npc = await c.next_push(P.NPC_CREATE)
     parsed = sproto.decode_typed(sproto.as_bytes(npc.body[0]),
@@ -331,7 +331,7 @@ async def test_online_mission_kill_advances_in_world(server):
 
     floor = 1 if tmap == "1202" else 0
     resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: floor})
-    assert resp.body[0] == 0
+    assert resp.body[0] == "1201"    # echoes ID through the request class
     npc = await c.next_push(P.NPC_CREATE)
     npc_id = sproto.decode_typed(sproto.as_bytes(npc.body[0]),
                                  {0: "i", 1: "s"})[0]

@@ -537,7 +537,7 @@ class TeamHandlersMixin:
         db = self.server.db
         team = db.get_team_by_member(row["id"])
         if team is None or team["leader"] != row["id"]:
-            s.respond(msg, {0: 1})
+            self._ack(s, msg, 1)
             return
         goal_id = str(msg.body.get(0, team["goal_id"]))
         goal_type = self._int(msg.body.get(1, 1), 1)
@@ -551,7 +551,7 @@ class TeamHandlersMixin:
             self._push_to_char(cid, P.ASK_CONFIRM_MULTI_COPY_SCENE, {
                 0: goal_id, 1: goal_type, 2: session,
             })
-        s.respond(msg, {0: 0})
+        self._ack(s, msg, 0)
 
     async def h_ret_ask_confirm_multi_copy_scene(self, s, msg) -> None:
         """ret_ask_confirm_multi_copy_scene {session(0), state(1)} — a

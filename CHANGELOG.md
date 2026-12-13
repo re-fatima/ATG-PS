@@ -6,6 +6,32 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
+
+- **Exhaustive audit** of every `s.respond(msg, {0: <int>})` at a tag that
+  registers ONLY a request class (no client response class): 30+ reply sites
+  were returning `{0: <int>}` where the request class's field 0 is a
+  string/bool, which the original client decodes with that REQUEST class
+  (NetReceiver `SetRequest`) and throws `read_string()` on — desyncing the
+  session. All switched to `_ack` (`{0: str(status)}`), field echoes, or
+  empty native streams:
+  `skill_level_up`(130), `change_skill_position`(192), `copy_swipe_out`(232),
+  `enter_scuffle_battle`(273), `enter_survive_batttle`(246),
+  `enter_wild_boss`(201), `sign_bar_fight`(282), `enter_bar_fight`(207),
+  `use_dance`(229), `buy_big_pack`(272), `enter_empty_scene`(451),
+  `require_daily_active_reward`(265), `buy_invest_pack`(271),
+  `require_invest_reward`(263), `req_guild_notice`(169), `mount_equip`(236),
+  `mount_unequip`(237), `enter_multi_copy_scene_confirm`(222),
+  `car_chase_result`(193, bool). (`use_skill_buff`'s field 0 is
+  `read_unknow_data`, so int acks there are safe.)
+- **RESPONSE_SPECS aligned** to the client request classes for those tags, so
+  the harness decode mirrors the real client.
+- `send_mail_box`(284) confirmed as the GM feedback form: reply `{0:""}`;
+  mailbox content rides `mail_update`(531) pushes only.
+- **Full sim sweep**: all 36 `tools/sim_client/scenarios/*.json` run through
+  the ORIGINAL Mono client with `FAILURES=0`; `tests/test_sim_client.py`
+  40 passed; full pytest 302 passed; `check_protocol_specs.py` 0 issues.
+
 ## 2026-12-10 (server) — Car shop & mount flow verified against the original Mono client
 
 - New `tools/sim_client/scenarios/mount_flow.json` +

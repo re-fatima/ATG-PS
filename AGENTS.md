@@ -3,6 +3,50 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
+
+- **Every flow now verified through the original Mono client.** All 36
+  `tools/sim_client/scenarios/*.json` (appraise/badge/chat/consign/copy/
+  damage_board/dance/enemy_revenge/equip/first_buy/friends/guild/inventory/
+  item/mission/mount/pack_open/pk/play/rank_list/rank_pvp/refine/retrieve/
+  shop/shop_real/signin/skill_up/slot/storage/team/tower/welfare/welfare_flow/
+  wild_survive + login/play) run with `FAILURES=0 PUSHES=N` through the
+  ORIGINAL Assembly-CSharp.dll. `tests/test_sim_client.py` 40 passed; full
+  pytest 302 passed; `tools/check_protocol_specs.py` 0 issues.
+- **Rule of thumb (wire bug class #1): a tag that registers ONLY a request
+  class has NO response class, so EVERY frame on that tag — the server's
+  reply AND any push — is decoded by NetReceiver with the REQUEST class.**
+  When that class's field 0 is a string/bool (most singletons), replying
+  `{0: <int>}` makes the client's `read_string()` throw and desync the
+  session. Fixed across the board:
+  `skill_level_up(130)`, `change_skill_position(192)`,
+  `copy_swipe_out(232)`, `enter_scuffle_battle(273)`,
+  `enter_survive_batttle(246)`, `enter_wild_boss(201)`,
+  `sign_bar_fight(282)`, `enter_bar_fight(207)`, `use_dance(229)`,
+  `buy_big_pack(272)`, `enter_empty_scene(451)`,
+  `require_daily_active_reward(265)`, `buy_invest_pack(271)`,
+  `require_invest_reward(263)`, `req_guild_notice(169)`,
+  `mount_equip(236)`, `mount_unequip(237)`,
+  `enter_multi_copy_scene_confirm(222)`, `car_chase_result(193)`
+  (bool). Helper: `Handlers._ack(s, msg, status)` replies
+  `{0: str(status)}`.
+  `REQUEST_SPECS`-style replies that echo a real field (survive id / boss id)
+  keep the field's own string value. `RET_REQUEST_WILD_BOSS_INFO`/`RET_...`
+  error paths send EMPTY native streams (`encode_object_array([])` /
+  `{0: ""}`), never ints.
+- **`RESPONSE_SPECS` now mirrors the request classes for request-only tags**
+  (`CHANGE_SKILL_POSITION {0:'s',1:'i'}`, `COPY_SWIPE_OUT {0:'s',1:'b'}`,
+  `BUY_BIG_PACK {0:'s'}`, `SIGN/ENTER_BAR_FIGHT {0:'s'}`,
+  `USE_DANCE {0:'s'}`, `CAR_CHASE_RESULT {0:'b',1:'i',2:'s'}`,
+  `SEND_MAIL_BOX {0:'s'}`): the harness decode with those specs now matches
+  what the real client will decode.
+- `send_mail_box(284)` is the GM feedback form, NOT the mailbox fetch:
+  reply is `{0:""}` (fire-and-forget); incoming mail always rides
+  `mail_update(531)` pushes. Regression updated in `test_game_systems.py`.
+- ScenarioRunner now counts a frame the ORIGINAL client cannot decode as a
+  `FAIL` (previously just logged) — a desynced sproto reader is exactly the
+  class of bug the sweep hunts.
+
 ## Latest changes (2026-12-10, damage board SIM-verified via the original client)
 
 - `tools/sim_client/scenarios/damage_board.json` (+ `test_damage_board_scenario`)
