@@ -6,6 +6,24 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — open-world NPC kill swept through the original client
+
+- **`kill_npc_flow.json` sim (PASSED=26 FAILURES=0).** `attack_local_npc`
+  (317, `request.damge` = the pushed `npc_attribute.id`, `effinfoId`
+  STRING = skillId) ticks `show_damage_board` (511); a lethal hit
+  broadcasts `local_npc_die` (307, `npcid`(0) = NpcData row STRING, `type`
+  (3)) + `drop_item_info` (527, a FLAT body: `serverId`/`pos_x`/`pos_z`/
+  `type`/`item`/`ownServerId` — body-wrapping it crashes the client's
+  `drop_item_info_handler`, which dereferences `itemDataByID.Type`) and
+  settles exp/gold/level via `aoi_update_attribute` (510). The drop push
+  decodes live: `serverId=9001 pos_x=30000 pos_z=30000 item=<item>
+  ownServerId=9001` (reproducible drop-wire run: `--scenario
+  kill_npc_flow.json`).
+- `test_open_world_kill_flow` (e2e, `tests/test_e2e.py`): real server +
+  real encoder, loot roll forced via a `Random` subclass (deterministic —
+  the handler path is the real `kill_npc`); asserts the death burst, the
+  RepairMan gold/exp payout and both forced drops (items 1/2).
+
 ## 2026-12-13 (server) — copy-scene NPC-die wire fix; full copy + equip-enhance e2e sims
 
 - **`single_copy_scene_npc_die`(127) wire fix (REAL client).**

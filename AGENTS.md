@@ -3,6 +3,33 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-13, kill/copy/enhance/download sweeps through the Mono client)
+
+- **Open-world kill swept.** `tools/sim_client/scenarios/kill_npc_flow.json`
+  (`PASSED=26 FAILURES=0`): `attack_local_npc`(317, `damge`=the pushed
+  `npc_attribute.id`, `effinfoId`=skillId STRING) -> `show_damage_board`(511);
+  the lethal hit broadcasts `local_npc_die`(307, `npcid`(0)=NpcData row
+  STRING) + `drop_item_info`(527 — body must stay FLAT: serverId/pos_x/
+  pos_z/type/item/ownServerId; the client's drop handler dereferences
+  `itemDataByID.Type` and a body-wrap kills the packet pump) +
+  `aoi_update_attribute`(510, exp/gold/level). e2e
+  `test_open_world_kill_flow` forces the loot roll (real `kill_npc` path)
+  to pin the drop wire + payout.
+- `download_reward_flow.json` + e2e: `download_finish`(270) is fire-and-
+  forget (`Send<download_finish>()`, no rsp handler) — the ack AND the
+  whole claim (show_reward_items_tips 638 + backpack burst + start_enter_game
+  654) ride pushes; one-shot + persisted via `db.get_progress`.
+- `copy_complete_flow.json` (full wave clear, PASSED=30 PUSHES=62) and
+  `enhance_flow.json` (story gear -> copy material -> `equip_enhance` ->
+  update_item, PASSED=47 PUSHES=109); ScenarioRunner `$var+N` offsets.
+- **`single_copy_scene_npc_die`(127)** keyed on field 0 = the NPC ServerId
+  (`request.characterId = objNPC.ServerId`), NOT field 1 (npcdataid String).
+  The old keying froze copies at wave 1. Tests updated (`tests/test_
+  pvp_dungeons.py`, welfare, wild_survive).
+- **download reward:** `h_download_finish` responds first (client opens a
+  10 s wait box) then grants via pushes; `db.get_progress("download_done")`
+  guards the one-shot. Rewards are the real `DownloadRewardData` "1" row.
+
 ## Latest changes (2026-12-13, guild-battle wire sweep + 8-tag disposition)
 
 - **Guild-battle flow swept through the ORIGINAL client**

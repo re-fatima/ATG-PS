@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 
 from server import config
+from server import economy
 from server import protocol as P
 from server import sproto
 from server.main import GameServer
@@ -515,3 +516,70 @@ async def test_download_reward_flow(server):
     assert srv.db.get_item_count(char_id, 9011) == 10
     await c.close()
     await c2.close()
+
+
+@pytest.mark.asyncio
+async def test_open_world_kill_flow(server):
+    """Open-world kill end-to-end: attack_local_npc (317) on a spawn NPC
+    pushes show_damage_board (511); the lethal hit settles the kill via
+    local_npc_die (307, npcid = NpcData row STRING), drop_item_info (527,
+    flat serverId/pos_x/pos_z/type/item/ownServerId — the client crashes if
+    it is body-wrapped) and aoi_update_attribute (510, exp/gold/level).
+    Both loot rolls force-dropped to pin the drop wire + item grants."""
+    from server import world as world_mod
+    srv, _gate_port, game_port = server
+    c = await _connect(game_port)
+    try:
+        resp = await c.rpc(P.VISITOR, {})
+        account_id = sproto.as_str(resp.body[0])
+        key = sproto.as_str(resp.body[1])
+        resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+        session_id = resp.body[1]
+        await c.rpc(P.LOGIN, {0: session_id, 1: account_id})
+        general = sproto.encode_object({0: "MonolSlayer", 2: 0})
+        resp = await c.rpc(P.CHARACTER_CREATE, {0: general})
+        char_id = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                                      CHAR_OVERVIEW_SPEC)[0]
+        await c.rpc(P.CHARACTER_PICK, {0: char_id})
+        await c.next_push(P.ENTER_MAP, timeout=3)
+        await c.send_request(P.MAP_READY, {})
+        await c.next_push(P.MAIN_PLAYER_CREATE, timeout=3)
+        npc_push = await c.next_push(P.NPC_CREATE, timeout=3)
+        assert npc_push is not None, "map npcs must spawn after map_ready"
+        npc_id = sproto.decode_typed(sproto.as_bytes(npc_push.body[0]),
+                                     {0: "i"})[0]
+
+        exp0 = srv.db.get_character(char_id)["exp"] or 0
+        gold0 = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+
+        # force every loot roll to hit (deterministic drop wire, not a mock
+        # of the handler path — kill_npc still runs the real logic)
+        real_random = world_mod.random.Random
+
+        class _AlwaysDrop(real_random):
+            def random(self):   # noqa: D102
+                return 0.0
+
+        world_mod.random.Random = _AlwaysDrop
+        try:
+            dead = None
+            for _ in range(4):
+                await c.send_fb(P.ATTACK_LOCAL_NPC, {0: npc_id, 1: "3"})
+                dead = await c.next_push(P.LOCAL_NPC_DIE, timeout=2.0)
+                if dead is not None:
+                    break
+            assert dead is not None, "a few attacks must kill the NPC"
+            for _ in range(4):      # collect the drop burst (2 per kill)
+                if await c.next_push(P.DROP_ITEM_INFO, timeout=0.5) is None:
+                    break
+        finally:
+            world_mod.random.Random = real_random
+
+        # kill payout: RepairMan gold 80 + exp 40, plus the two forced drops
+        assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
+            gold0 + 80
+        assert (srv.db.get_character(char_id)["exp"] or 0) >= exp0 + 40
+        assert srv.db.get_item_count(char_id, 1) >= 1
+        assert srv.db.get_item_count(char_id, 2) >= 2
+    finally:
+        await c.close()

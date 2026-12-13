@@ -901,6 +901,24 @@ def test_download_reward_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_kill_npc_flow_scenario():
+    """Open-world kill through the ORIGINAL client: attack_local_npc (317,
+    request.damge = the pushed npc_attribute.id, effinfoId STRING = skillId)
+    ticks show_damage_board (511); a lethal hit broadcasts local_npc_die (307,
+    npcid(0)=NpcData row string, type(3)) + drop_item_info (527, flat
+    serverId/pos_x/pos_z/type/item/ownServerId), and settles exp/gold/level
+    via aoi_update_attribute (510)."""
+    r = _run(os.path.join(SCENARIOS, "kill_npc_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc attack_local_npc [317] sent (fire-and-forget)" in out, out
+    assert "push show_damage_board [511] decoded=request" in out, out
+    assert "push local_npc_die [307] decoded=request" in out, out
+    assert "expect npcid == 21131" in out, out
+    assert "push aoi_update_attribute [510] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded
