@@ -847,6 +847,60 @@ def test_mail_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_copy_complete_flow_scenario():
+    """Full copy run through the ORIGINAL client: enter_copy_scene (107) ->
+    single_copy_scene_npc_die (127) for every wave NPC (characterId(0) = the
+    pushed npc_attribute.id, npcdataid(1) = NpcData row string) ->
+    next_wave (515) -> victory (update_copyscene_info 561, copy_scene_result
+    552, show_reward_items_tips 638). Dies are fire-and-forget request-only
+    tags; the server ack rides the same request class."""
+    r = _run(os.path.join(SCENARIOS, "copy_complete_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc enter_copy_scene [107] sent (fire-and-forget)" in out, out
+    assert "push count_down [553] decoded=request" in out, out
+    assert "push next_wave [515] decoded=request" in out, out
+    assert "rpc single_copy_scene_npc_die [127] sent (fire-and-forget)" in out, out
+    assert "push copy_scene_result [552] decoded=request" in out, out
+    assert "push update_copyscene_info [561] decoded=request" in out, out
+    assert "push show_reward_items_tips [638] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_enhance_flow_scenario():
+    """Equip-enhance end-to-end through the ORIGINAL client: story dialog
+    missions 1001->1002 pay a free Body Armor (bag id 2), copy 906 clear
+    drops the 3001 enhance material, equip_enhance (167) spends gold +
+    material and the updated item rides update_item (525). All pushes are
+    decoded by the client's own sproto classes."""
+    r = _run(os.path.join(SCENARIOS, "enhance_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push ret_accept_mission [520] decoded=request" in out, out
+    assert "push sync_mission [519] decoded=request" in out, out
+    assert "rpc enter_copy_scene [107] sent (fire-and-forget)" in out, out
+    assert "push copy_scene_result [552] decoded=request" in out, out
+    assert "rpc equip_enhance [167] sent (fire-and-forget)" in out, out
+    assert "push update_item [525] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_download_reward_flow_scenario():
+    """Download reward through the ORIGINAL client: download_finish (270) is
+    fire-and-forget (DownLoadResRootLogic.OnClickDownloadFinishBtn uses
+    Send<download_finish>() with NO rsp handler) so the server ack (270) and
+    the whole claim ride pushes: show_reward_items_tips (638), the backpack
+    refresh (592/604/616/611), and start_enter_game (654, IsFinishDownload)."""
+    r = _run(os.path.join(SCENARIOS, "download_reward_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc download_finish [270] sent (fire-and-forget)" in out, out
+    assert "tag=638 decoded=request {items=" in out, out
+    assert "tag=654 decoded=request {state=1" in out, out
+    assert "tag=611 decoded=request {gameitems=<dict 4>" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded

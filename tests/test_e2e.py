@@ -453,3 +453,65 @@ async def test_real_client_world_entry_flow(server):
     assert npc_push is not None, "map NPCs must be pushed after map_ready"
     assert srv.db.get_character(char_id)["name"] == "RealFlow"
     await c.close()
+
+
+@pytest.mark.asyncio
+async def test_download_reward_flow(server):
+    """download_finish(270) is fire-and-forget (the client's
+    DownLoadResRootLogic.OnClickDownloadFinishBtn calls Send<download_finish>()
+    with no rsp handler), so the server answers the wait box and grants the
+    exact DownloadRewardData "1" reward (9301x1/9011x10/9001x20/5026x5) as
+    PUSHES: show_reward_items_tips(638), the backpack refresh, and
+    start_enter_game(654, IsFinishDownload). The claim + flag are one-shot
+    per character and survive a reconnect."""
+    srv, _gate_port, game_port = server
+    c = await _connect(game_port)
+    resp = await c.rpc(P.VISITOR, {})
+    account_id = sproto.as_str(resp.body[0])
+    key = sproto.as_str(resp.body[1])
+    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    session_id = resp.body[1]
+    await c.rpc(P.LOGIN, {0: session_id, 1: account_id})
+    general = sproto.encode_object({0: "Downloader", 2: 0})
+    resp = await c.rpc(P.CHARACTER_CREATE, {0: general})
+    char_id = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                                  CHAR_OVERVIEW_SPEC)[0]
+    await c.rpc(P.CHARACTER_PICK, {0: char_id})
+    await c.next_push(P.ENTER_MAP, timeout=3)
+    await c.send_request(P.MAP_READY, {})
+    await c.next_push(P.MAIN_PLAYER_CREATE, timeout=3)
+
+    # claim: fire-and-forget; the 270 ack + reward all arrive as pushes
+    await c.send_fb(P.DOWNLOAD_FINISH, {})
+    tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS, timeout=3)
+    assert tips is not None, "claimed reward must push show_reward_items_tips"
+    ste = await c.next_push(P.START_ENTER_GAME, timeout=3)
+    assert ste is not None and ste.body[0] == 1, "IsFinishDownload must flip"
+
+    for iid, want in ((9301, 1), (9011, 10), (9001, 20), (5026, 5)):
+        assert srv.db.get_item_count(char_id, iid) == want
+    assert srv.db.get_progress(char_id, "download_done") == 1
+
+    # second claim grants nothing and emits no new reward push
+    await c.send_fb(P.DOWNLOAD_FINISH, {})
+    again = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS, timeout=1.5)
+    assert again is None, "download reward must be one-shot"
+    assert srv.db.get_item_count(char_id, 9301) == 1
+
+    # persistence: a fresh connection that re-verifies with the SAME saved
+    # account (visitor mints a fresh account every call) still sees the flag
+    c2 = await _connect(game_port)
+    resp = await c2.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    session_id = resp.body[1]
+    await c2.rpc(P.LOGIN, {0: session_id, 1: account_id})
+    resp = await c2.rpc(P.CHARACTER_LIST, {})
+    await c2.rpc(P.CHARACTER_PICK, {0: char_id})
+    await c2.next_push(P.ENTER_MAP, timeout=3)
+    await c2.send_request(P.MAP_READY, {})
+    await c2.next_push(P.MAIN_PLAYER_CREATE, timeout=3)
+    await c2.send_fb(P.DOWNLOAD_FINISH, {})
+    again2 = await c2.next_push(P.SHOW_REWARD_ITEMS_TIPS, timeout=1.5)
+    assert again2 is None, "claim must stay one-shot after reconnect"
+    assert srv.db.get_item_count(char_id, 9011) == 10
+    await c.close()
+    await c2.close()

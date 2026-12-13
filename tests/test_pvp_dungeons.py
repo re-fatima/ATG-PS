@@ -55,6 +55,18 @@ def _drain_pushes(c, want_type, want_count=1, timeout=3.0):
     return []
 
 
+def _npc_die_body(srv, sess, npc_id):
+    """The REAL client wire for single_copy_scene_npc_die (127):
+    characterId(0) = objNPC.ServerId == the pushed npc_attribute.id,
+    npcdataid(1 STRING) = objNPC.NPCDataID == the NpcData row id string
+    (CashSneakingSceneManager.OnNpcDie assigns exactly these two fields).
+    The copy wave's WorldNpc lives in the world npc map under its map id."""
+    mid = "copy_%d" % sess.copy_scene["copy_id"]
+    npc = srv.world.npcs.get(mid, {}).get(npc_id)
+    kind_def = economy.NPC_KINDS.get(npc.kind, {}) if npc else {}
+    return {0: npc_id, 1: kind_def.get("npcdataid", "21131")}
+
+
 def _decode_string_list(blob) -> list:
     """A `sa` field arrives pre-decoded as a list; a raw blob still needs the
     u32 total prefix read_string_list expects."""
@@ -115,7 +127,7 @@ async def test_copy_scene_full_dungeon_run(server):
         for npc_id in wave_npc_ids:
             # body is {characterId(0), npcdataid(1 STRING)} on the wire
             resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
-                               {0: char_id, 1: str(npc_id)})
+                               _npc_die_body(srv, sess, npc_id))
             assert resp.body[0] == 0
         if wave_index + 1 < len(cdef["waves"]):
             nxt = await c.next_push(P.NEXT_WAVE)
@@ -199,7 +211,7 @@ async def test_real_daily_copy_enter_and_reward(server):
             await asyncio.sleep(0.05)
         for npc_id in list(state["npc_ids"]):
             resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
-                               {0: char_id, 1: str(npc_id)})
+                               _npc_die_body(srv, sess, npc_id))
             assert resp.body[0] == 0
     tips = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS)
     got = _tip_items(tips)
@@ -260,7 +272,7 @@ async def _clear_copy(c, srv, char_id, copy_id):
             await asyncio.sleep(0.05)
         for npc_id in list(state["npc_ids"]):
             resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
-                               {0: char_id, 1: str(npc_id)})
+                               _npc_die_body(srv, sess, npc_id))
             assert resp.body[0] == 0
         if wave_index + 1 < len(cdef["waves"]):
             nxt = await c.next_push(P.NEXT_WAVE)

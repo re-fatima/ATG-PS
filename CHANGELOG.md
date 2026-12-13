@@ -6,6 +6,38 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — copy-scene NPC-die wire fix; full copy + equip-enhance e2e sims
+
+- **`single_copy_scene_npc_die`(127) wire fix (REAL client).**
+  `CashSneakingSceneManager.OnNpcDie` assigns `request.characterId =
+  objNPC.ServerId` (the pushed `npc_attribute.id`) and
+  `request.npcdataid = objNPC.NPCDataID` (the NpcData row id STRING). The old
+  handler checked wave membership on field 1 (a kind string, never a
+  `WorldNpc.npc_id`) so EVERY copy kill was rejected and the copy froze at
+  wave 1. `h_single_copy_scene_npc_die` now keys on field 0;
+  REQUEST_SPEC `{0:"i",1:"s",2:"i",3:"i",4:"i"}` unchanged.
+  Regression: `_npc_die_body` in `tests/test_pvp_dungeons.py`, and the
+  bar-fight / wild-survive tests now send the correct shape.
+- **Full copy run through the ORIGINAL client**
+  (`tools/sim_client/scenarios/copy_complete_flow.json` +
+  `test_copy_complete_flow_scenario`): `enter_copy_scene`(107) →
+  `single_copy_scene_npc_die`(127, field 0 = saved `npc_attribute.id`) for
+  every wave NPC → `next_wave`(515) → victory (`update_copyscene_info` 561 /
+  `copy_scene_result` 552 / `show_reward_items_tips` 638), all decoded by
+  the client's own sproto classes. PASSED=30 FAILURES=0 PUSHES=62.
+- **Sim runner now supports `$var+N` offsets** in scenario request values
+  (`tools/sim_client/src/ScenarioRunner.cs`), so consecutive-world-npc-id
+  waves can be killed without hardcoding ids.
+- **Equip-enhance e2e through the ORIGINAL client**
+  (`tools/sim_client/scenarios/enhance_flow.json` +
+  `test_enhance_flow_scenario`): story dialog missions 1001→1002 pay a free
+  Body Armor (bag id 2), copy 906 clear drops the 3001 enhance material,
+  `equip_enhance`(167) spends gold + material, and the upgraded item rides
+  `update_item`(525). PASSED=47 FAILURES=0 PUSHES=109.
+- **Environment note:** the sandbox lost mono mid-session;
+  `sudo apt-get install mono-runtime mono-mcs` restored it (sim tests
+  depend on it).
+
 ## 2026-12-13 (server) — guild-battle wire sweep; error acks keep ret_* shapes
 
 - **Guild-battle flow driven by the ORIGINAL client**

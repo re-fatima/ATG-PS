@@ -370,6 +370,27 @@ public class ScenarioRunner
                     return SimClient.UnixNow();
                 if (s.StartsWith("$"))
                 {
+                    // "$var+N"/"$var-N" resolves the saved var then adds the
+                    // literal offset (copy waves spawn consecutive npc ids).
+                    int add = 0;
+                    int ofs = s.IndexOf('+', 1);
+                    if (ofs < 0 && s.IndexOf('-', 1) >= 2)
+                        ofs = s.IndexOf('-', 1);
+                    if (ofs >= 2 && int.TryParse(s.Substring(ofs + 1),
+                                                 out add))
+                    {
+                        int minus = s[ofs] == '-' ? -1 : 1;
+                        int val;
+                        lock (vars)
+                        {
+                            if (!vars.ContainsKey(s.Substring(1, ofs - 1)))
+                                throw new Exception("unknown variable $" +
+                                                    s.Substring(1, ofs - 1));
+                            val = int.Parse(vars[s.Substring(1, ofs - 1)]);
+                        }
+                        return CoerceStr(t, (val + minus * add).ToString(
+                            CultureInfo.InvariantCulture));
+                    }
                     lock (vars)
                     {
                         if (!vars.ContainsKey(s.Substring(1)))

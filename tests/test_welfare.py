@@ -285,7 +285,8 @@ async def test_bar_fight_battle_info_board(server):
         npc = await c.next_push(P.NPC_CREATE)
         assert npc is not None, "bar-fight wave spawned"
         npc_blob = sproto.as_bytes(npc.body[0])
-        npc_id = sproto.decode_typed(npc_blob, {0: "i", 1: "s"})[0]
+        _npc = sproto.decode_typed(npc_blob, {0: "i", 1: "s"})
+        npc_id, npcdataid = _npc[0], _npc[1]
         cd = await c.next_push(P.COUNT_DOWN)
         assert cd is not None and cd.body[0] == economy.BAR_FIGHT["countdown"]
 
@@ -312,8 +313,10 @@ async def test_bar_fight_battle_info_board(server):
             if entry is not None:
                 killed_hp = entry.max_hp
                 break
+        # real client wire: characterId(0) = npc ServerId, npcdataid(1) =
+        # the NpcData row string (NOT the player character id)
         resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
-                           {0: char_id, 1: str(npc_id)})
+                           {0: npc_id, 1: npcdataid, 2: 0, 3: 0, 4: 0})
         assert resp.body[0] == 0
 
         frame = await c.rpc(P.REQUEST_BATTLE_INFO, {})

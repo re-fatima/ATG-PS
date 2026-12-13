@@ -1675,6 +1675,40 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   encoded; `h_change_item_state` persists `parm[5]=viewed` via
   `db.mark_item_viewed` so re-fetched items stop flashing "New".
 
+## Latest changes (2026-12-13, copy + enhance swept through the original client)
+
+- **`single_copy_scene_npc_die`(127) — field 0 is the NPC ServerId, not the
+  player.** `CashSneakingSceneManager.OnNpcDie` assigns
+  `request.characterId = objNPC.ServerId` (== the pushed `npc_attribute.id`),
+  `request.npcdataid = objNPC.NPCDataID` (STRING, the NpcData row id). Wave
+  membership must be checked on field 0; the old handler read a kind string
+  from field 1 (never a `WorldNpc.npc_id`) so EVERY copy kill was rejected
+  and copies froze on wave 1. `server/handlers_pvp.py` fixed; REQUEST_SPEC
+  stays `{0:"i",1:"s",2:"i",3:"i",4:"i"}` (pos_x/pos_z = FloorToInt(pos*100f)).
+  Bar-fight and wild-survive tests send the same shape now.
+- **Full copy run e2e through the ORIGINAL client**
+  (`tools/sim_client/scenarios/copy_complete_flow.json` +
+  `test_copy_complete_flow_scenario`), and **equip-enhance e2e**
+  (`tools/sim_client/scenarios/enhance_flow.json` + `test_enhance_flow_scenario`):
+  story missions 1001→1002 (dialog flow) pay a free Body Armor, copy 906
+  clear drops the 3001 enhance material, `equip_enhance`(167) spends gold +
+  material and the upgraded item rides `update_item`(525). PASSED=47
+  FAILURES=0 PUSHES=109.
+- **Sim runner `$var+N` arithmetic** (`tools/sim_client/src/ScenarioRunner.cs`):
+  request values like `"$npcA+1"` resolve the saved npc id then add the
+  literal offset — needed because copy waves spawn consecutive world-npc ids
+  and you can only save the first `npc_create` per `see` step. Rebuild the
+  sim with `bash tools/sim_client/build.sh` after touching the runner.
+- **ShowRewardData "equip copy" drops (ItemType 13)** are `展示[X]-N阶装备`
+  display rows, NOT real EquipData gear (8008/8106/8205/8304 have no
+  `EquipData` row and are mapped `consumable` in economy). They ride the
+  reward page + bag but must NOT be enhanced; genuine gear comes from
+  EquipData rows. `economy.ITEMS` classifies by `_ITEM_TYPE_OF` (2=equip,
+  16=fashion, 6=badge, else consumable).
+- **Enhance cost floor**: first upgrade level costs a flat 5000 gold + 1×3001
+  material on every part (K table), so a fresh 5000-gold character can
+  complete ONE 0→1 enhance after any free gear source + one material drop.
+
 ## Latest changes (2026-12-09, Milestone 7 protocol-coverage)
 
 - **`tools/check_protocol_specs.py` — automated spec-vs-client audit.** Parses

@@ -129,10 +129,11 @@ async def test_survive_run_full_flow(server):
         npc_ids = list(sess.copy_scene["npc_ids"])
         assert len(npc_ids) == 2
 
-        # kill the wave before the countdown expels the run
+        # kill the wave before the countdown expels the run (real wire:
+        # characterId(0) = npc ServerId, npcdataid(1) = NpcData row string)
         for npc_id in npc_ids:
-            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE, {0: char_id,
-                                                      1: str(npc_id)})
+            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
+                               {0: npc_id, 1: "21131", 2: 0, 3: 0, 4: 0})
             assert resp.body[0] == 0
 
         # when the countdown elapses the server finalizes the run by itself:

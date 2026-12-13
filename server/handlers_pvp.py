@@ -259,8 +259,16 @@ class PvpHandlersMixin:
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        # single_copy_scene_npc_die {characterId(0), npcdataid(1 STRING), ...}
-        npc_id = self._int(msg.body.get(1))
+        # single_copy_scene_npc_die.request: characterId(0) = the NPC's
+        # ServerId (npc_attribute.id as pushed — the WorldNpc.npc_id),
+        # npcdataid(1 STRING) = the NpcData row id (== kind), pos_x(2),
+        # pos_z(3), type(4). The client reports the SERVER id on field 0
+        # (CashSneakingSceneManager: request.characterId = objNPC.ServerId,
+        # request.npcdataid = objNPC.NPCDataID), so the wave membership
+        # check must key on field 0, NOT field 1 (a kind string that never
+        # matches any WorldNpc.npc_id — that rejected every copy kill and
+        # froze the copy at wave 1).
+        npc_id = self._int(msg.body.get(0))
         state = self._copy_state(s)
         if state is None or npc_id not in state["npc_ids"]:
             s.respond(msg, {0: 2})
