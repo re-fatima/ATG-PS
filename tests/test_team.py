@@ -138,13 +138,18 @@ async def test_team_verify_apply_flow(server):
         assert applicant[0] == b_id and applicant[2] == "TAppB"
         assert applicant[12] > 0                  # application time
 
-        # A accepts B
+        # A accepts B -> B's pending-application clears via
+        # apply_join_state(576) {teamid, isAgree=1}
         await a.rpc(P.APPLY_JOIN_RESULT, {0: b_id, 1: 1})
         both = await a.next_push(P.UPDATE_TEAM)
         assert member_names(both) == {"TAppLead", "TAppB"}
         assert srv.db.team_apply_count(team_id) == 0
+        b_state = await b.next_push(P.APPLY_JOIN_STATE)
+        assert b_state.body[0] == team_id and b_state.body[1] == 1
 
         # C applies but is rejected -> cancel_apply_join_team push to leader
+        # AND apply_join_state {isAgree=0} to the applicant (clears C's
+        # "requested" badge — apply_join_state_handler RemoveApplyTeam)
         c_acc = fresh_account(srv)
         c, c_id = await login_and_pick(game_port, "TAppC", c_acc)
         await c.rpc(P.REQ_JOIN_TEAM, {0: team_id, 1: False})
@@ -152,6 +157,8 @@ async def test_team_verify_apply_flow(server):
         await a.rpc(P.APPLY_JOIN_RESULT, {0: c_id, 1: 0})
         cancel_frame = await a.next_push(P.CANCEL_APPLY_JOIN_TEAM)
         assert cancel_frame.body[0] == c_id
+        c_state = await c.next_push(P.APPLY_JOIN_STATE)
+        assert c_state.body[0] == team_id and c_state.body[1] == 0
         assert srv.db.get_team_member(team_id, c_id) is None
         await _close(c)
     finally:

@@ -249,6 +249,11 @@ class TeamHandlersMixin:
             db.remove_team_apply(team["id"], applicant)
             self._push_to_char(row["id"], P.CANCEL_APPLY_JOIN_TEAM,
                                {0: applicant})
+        # apply_join_state(576) {teamid, isAgree} clears the applicant's
+        # pending-application UI (apply_join_state_handler RemoveApplyTeam on
+        # isAgree=0; the approve side no-ops but keeps the wire symmetric).
+        self._push_to_char(applicant, P.APPLY_JOIN_STATE,
+                           {0: team["id"], 1: 1 if agree else 0})
         s.respond(msg, {})
 
     # -- team management ---------------------------------------------------

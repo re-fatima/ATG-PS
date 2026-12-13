@@ -14,6 +14,13 @@ revival backend + on-device runtime redirect.
   sim decodes it as `{rank=1 HasRank=True remain_time=0 HasRemain_time=True}`;
   misc_flow PUSHES 61→62, tests updated (`test_solo_match_pairs_two_queued_players`
   asserts the 577 body).
+- **`apply_join_state` (576) now emitted on the leader's verdict**
+  (`h_apply_join_result`): both approve and reject push `{teamid, isAgree}` to
+  the applicant — `apply_join_state_handler` clears the applicant's pending
+  "requested" badge via `RemoveApplyTeam` on isAgree=0 (before, a rejected
+  applicant's UI stayed stuck until a relogin; the reject already pushed
+  `cancel_apply_join_team` 573 to the leader). `test_team_verify_apply_flow`
+  asserts both directions.
 - **Escort/robbery activity researched — implementable except the convoy spawn
   trigger.** `send_escort_info` (621) `{npcid(i), lineIndex(i), mapInfoId(s)}` +
   `grant_activity_reward` (620) `{type(i,0), state, win(b), items}` (type 1
