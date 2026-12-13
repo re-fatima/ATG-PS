@@ -25,12 +25,17 @@ revival backend + on-device runtime redirect.
   Batch 3 (63/0): team-info RPCs — `get_team_list` (165) answered by the
   `ret_get_team_list` (574) PUSH (empty teams object-array for a fresh char);
   `leave_team` (166)/`update_team_setting` (163)/`urge_team_leader` (450) return
-  silently for a no-team char. `misc_flow.json` now PASSED=63/0 PUSHES=36, and
-  `tools/check_protocol_specs.py` stays at 0 issues / 0 uncovered client types.
-  Wired to `test_misc_flow_scenario`. Key takeaway: fire-and-forget tags whose
-  request field 0 is a STRING must have their status ack mirrored into a string
-  (`_ack` already does this) — an int there makes the request-class decode
-  read_string throw.
+  silently for a no-team char. Batch 4 (74/0): `leave_copy_scene` (108),
+  `request_bar_fight` (206, NO handler -> no echo at all),
+  `sign_bar_fight`/`enter_bar_fight` (282/207, string status acks),
+  `require_invest_reward` (263, string status), and `leave_game` (234) LAST
+  because it **closes the connection** (`await s.close()` after the ack) —
+  nothing may follow it in a scenario. `misc_flow.json` now PASSED=74/0
+  PUSHES=41, and `tools/check_protocol_specs.py` stays at 0 issues / 0
+  uncovered client types. Wired to `test_misc_flow_scenario`. Key takeaway:
+  fire-and-forget tags whose request field 0 is a STRING must have their status
+  ack mirrored into a string (`_ack` already does this) — an int there makes
+  the request-class decode read_string throw.
 
 ## Latest changes (2026-12-13, social/side-channel sweep through the Mono client)
 

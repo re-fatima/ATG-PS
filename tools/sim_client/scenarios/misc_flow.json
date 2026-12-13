@@ -143,7 +143,35 @@
       "request": {} },
     { "pump": 0.5 },
 
+    { "rpc": "leave_copy_scene", "mode": "fb",
+      "note": "leave_copy_scene {}; not inside any copy -> {0:0} pushed as the (empty) request class's unknown-data read, no desync.",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "rpc": "request_bar_fight", "mode": "fb",
+      "note": "request_bar_fight {} — registered but never sent; no handler, so NOTHING is echoed (the sim just decodes the encodeside).",
+      "request": {} },
+    { "pump": 0.5 },
+
+    { "rpc": "sign_bar_fight", "mode": "fb",
+      "note": "sign_bar_fight {ID(str)}; the type-4 activity window isn't open for a fresh char -> string status ack.",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
+    { "rpc": "enter_bar_fight", "mode": "fb",
+      "note": "enter_bar_fight {ID(str)}; not enrolled -> string status ack (no copy scene spawned).",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
+    { "rpc": "require_invest_reward", "mode": "fb",
+      "note": "require_invest_reward {ID(str)}; no claimable investment -> string status ack.",
+      "request": {"ID": "1"} },
+    { "pump": 0.5 },
+
     { "drain": true },
-    { "rpc": "character_list" }
+    { "rpc": "character_list" },
+    { "rpc": "leave_game", "mode": "fb",
+      "note": "Client quit signal (LAST step): saves the position, acks {} and then CLOSES the connection — nothing may follow it.",
+      "request": {} }
   ]
 }
