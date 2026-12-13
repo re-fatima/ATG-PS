@@ -808,6 +808,28 @@ def test_guild_inner_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_mail_flow_scenario():
+    """Mailbox flow (send_mail 122 -> mail_update 531 push, mail_operation
+    123 read, offline re-delivery via req_offline_chat 168, and the GM
+    report form send_mail_box 284) driven by the ORIGINAL client. There is
+    NO mailbox fetch RPC — FriendInfo.UserMailList is populated only by
+    mail_update pushes, so self-mail + the req_offline_chat re-delivery are
+    the two push paths the inbox UI actually consumes."""
+    r = _run(os.path.join(SCENARIOS, "mail_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc send_mail [122] sent (fire-and-forget)" in out, out
+    assert "push mail_update [531] decoded=request" in out, out
+    assert "expect context == hello sim mail" in out, out
+    assert "expect receiveId == 1" in out, out
+    assert "rpc mail_operation [123] sent (fire-and-forget)" in out, out
+    assert "expect context == second mail" in out, out
+    assert "rpc req_offline_chat [168] sent (fire-and-forget)" in out, out
+    assert "[PASS] push mail_update [531] decoded=request" in out, out
+    assert "rpc send_mail_box [284] sent (fire-and-forget)" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_rank_pvp_scenario():
     """Rank-PvP ladder (133/210/134/135/136 -> 542/541/543/547/545/551)
     driven by the ORIGINAL client: the opponent picker cards and rankPos

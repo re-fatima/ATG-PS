@@ -48,6 +48,15 @@ revival backend + on-device runtime redirect.
   sent, so field-0 semantics of `req_buy_guild_goods` can't be confirmed
   from a caller; the server keys it by goods_id and the ret echoes the shop
   item id).
+- **Mailbox flow verified through the ORIGINAL client**
+  (`tools/sim_client/scenarios/mail_flow.json`,
+  `test_mail_flow_scenario`): self-`send_mail`(122) surfaces as a
+  `mail_update`(531) push that the client decodes flat (mailId/context/
+  receiveId), `mail_operation`(123) read/delete fire-and-forget,
+  `req_offline_chat`(168) re-delivers persisted mail as more 531 pushes
+  (the inbox's only init path — there is NO mailbox-fetch RPC), and the GM
+  report form `send_mail_box`(284) is sent string-shaped. Mail persists
+  across the offline re-delivery (readTime/mailState mirror the read flag).
 
 ## Previous: (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
 

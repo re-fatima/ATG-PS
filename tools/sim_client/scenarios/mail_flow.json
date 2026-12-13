@@ -1,0 +1,111 @@
+{
+    "name": "mail_flow",
+    "timeout": 12.0,
+    "steps": [
+        {
+            "rpc": "visitor",
+            "request": {},
+            "save": [
+                { "path": "id", "var": "accountId" },
+                { "path": "key", "var": "accountKey" }
+            ],
+            "expect": { "state": 0 }
+        },
+        {
+            "rpc": "verfiy",
+            "request": {
+                "id": "$accountId",
+                "key": "$accountKey",
+                "versionCode": "1.012.017"
+            },
+            "save": [ { "path": "session", "var": "sessionId" } ],
+            "expect": { "state": 0, "dataVersionCode": "235" }
+        },
+        {
+            "rpc": "login",
+            "request": {
+                "session": "$sessionId",
+                "id": "$accountId",
+                "logintype": 1,
+                "version": "1.012.017",
+                "unityVersion": "Unity4.7",
+                "serverId": 1
+            },
+            "expect": { "dataVersionCode": "235" }
+        },
+        { "rpc": "character_list" },
+        {
+            "rpc": "character_create",
+            "request": { "character": { "name": "MonoMail", "profession": 1 } },
+            "save": [ { "path": "character.id", "var": "charId" } ],
+            "expect": { "errno": 0 }
+        },
+        {
+            "rpc": "character_pick",
+            "request": { "id": "$charId" },
+            "expect": { "errno": 1 }
+        },
+        {
+            "wait_pushes": 5.0,
+            "see": [
+                { "tag": "enter_map" },
+                { "tag": "main_player_create" }
+            ]
+        },
+        { "rpc": "map_ready", "mode": "fb", "request": {} },
+        { "pump": 1.0 },
+
+        {
+            "rpc": "send_mail",
+            "mode": "fb",
+            "request": { "receiveId": "$charId", "context": "hello sim mail" }
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [
+                {
+                    "tag": "mail_update",
+                    "save": [ { "path": "mailId", "var": "mailId" } ],
+                    "expect": { "context": "hello sim mail", "receiveId": "$charId" }
+                }
+            ]
+        },
+        {
+            "rpc": "mail_operation",
+            "mode": "fb",
+            "request": { "mailId": "$mailId", "operation": 0 }
+        },
+        { "pump": 0.5 },
+
+        {
+            "rpc": "send_mail",
+            "mode": "fb",
+            "request": { "receiveId": "$charId", "context": "second mail" }
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [
+                {
+                    "tag": "mail_update",
+                    "save": [ { "path": "mailId", "var": "mailId2" } ],
+                    "expect": { "context": "second mail" }
+                }
+            ]
+        },
+        {
+            "rpc": "req_offline_chat",
+            "mode": "fb",
+            "request": {}
+        },
+        {
+            "wait_pushes": 2.0,
+            "see": [ { "tag": "mail_update" } ]
+        },
+        {
+            "rpc": "send_mail_box",
+            "mode": "fb",
+            "request": { "subject": "sim subject", "context": "sim context", "email": "sim@test" }
+        },
+        { "pump": 0.5 }
+    ]
+}

@@ -32,6 +32,13 @@ listed per commit.
   `ret_open_guild_shop`(582) is the ONLY catalog transport — the client
   never sends `req_open_guild_shop`/`req_buy_guild_goods` (registered, no
   call sites).
+- **Mailbox flow verified through the ORIGINAL client**
+  (`tools/sim_client/scenarios/mail_flow.json` +
+  `test_mail_flow_scenario`): `send_mail`(122)→`mail_update`(531) push,
+  `mail_operation`(123) read/delete, `req_offline_chat`(168) offline
+  re-delivery and the `send_mail_box`(284) GM form all decode with zero
+  failures. Confirmed there is no mailbox-fetch RPC — the inbox is built
+  purely from 531 pushes.
 
 ## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
 
