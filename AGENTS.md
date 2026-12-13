@@ -29,9 +29,27 @@ revival backend + on-device runtime redirect.
   char can't afford the 4x+100k merge so the wire is validated via state=2),
   `trip_flow.json` (enter_new_map 106 map hops + change_scene_line 155 +
   invalid map refusal). Committed 0b97716 + 5d (see git log).
+- **`ask_character_info` (142) wire bug FIXED**: its response field 0 must be
+  a FULL `SprotoType.character_look` (the client's RetAskCharacterinfo reads
+  character.general.profession; OtherPlayerInfoUILogic reads the equip map).
+  The old friend_info blob desynced the client's `read_obj<general>` →
+  sproto "invalid decode header" → request silently unanswered. Fixed via
+  `W.encode_character_look` (now also fills equip/skills maps when the
+  target's gear is supplied). The general/attribute/attribute_other/visual/
+  equip/skills wire tags mirror rank-PvP opponent cards reuse the helper.
+- **More sweeps (all PASSED vs Mono):** `skill_use_flow.json` (102 sends
+  `List<attack_list>{id,value}`; ret_skill_use 508 broadcast),
+  `abandon_mission_flow.json` (114 → ret_abandon_mission 522 {missionId s,
+  ret}; ret 0 success, 2 not-accepted), `character_info_flow.json`
+  (request_daily_mission 121 EMPTY-body fb → send_daily_mission 530 pushes,
+  ask_character_info 142 sync full character_look, enter_teleport_point 251
+  fb returning to main-city spawn), plus the earlier trip_flow (enter_new_map
+  106). Tests: test_skill_use_flow_scenario, test_abandon_mission_flow_scenario,
+  test_character_info_flow_scenario, test_trip_flow_scenario.
 - **Sweep inventory so far:** kill_npc, attribute_inhert, consign_sale,
-  potion, rename, badge_merge, trip. ~86 handlers remaining of the ~93
-  originally unswept (AGENTS.md start-of-pass list).
+  potion, rename, badge_merge, trip, skill_use, abandon_mission,
+  character_info/daily/teleport. ~62 handlers remaining of the ~93 originally
+  unswept (AGENTS.md start-of-pass list).
 ## Latest changes (2026-12-13, kill/copy/enhance/download sweeps through the Mono client)
 
 - **Open-world kill swept.** `tools/sim_client/scenarios/kill_npc_flow.json`

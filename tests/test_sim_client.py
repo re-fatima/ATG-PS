@@ -1021,6 +1021,54 @@ def test_trip_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_character_info_flow_scenario():
+    """ask_character_info (142) is a two-way RPC whose response field 0 is a
+    FULL SprotoType.character_look (general/attribute/attribute_other/visual/
+    equip/skills) — the client's RetAskCharacterinfo dereferences
+    character.general.profession and the OtherPlayerInfoUILogic reads the
+    equip map. Also sweeps request_daily_mission (121, fire-and-forget, the
+    client only learns dailies from send_daily_mission pushes) and
+    enter_teleport_point (251, fire-and-forget {0:0} int ack decodes fine)."""
+    r = _run(os.path.join(SCENARIOS, "character_info_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "[PASS]   expect character.id == 1" in out, out
+    assert "saved dailyMission = " in out, out
+    assert "push send_daily_mission [530] decoded=request" in out, out
+    assert "rpc ask_character_info [142] decoded=response" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_skill_use_flow_scenario():
+    """skill_use (102): ObjMainPlayer sends {targetId, skillId STRING, combo,
+    List<attack_list>{id,value}, parm} fire-and-forget; the server broadcasts
+    ret_skill_use (508) {sendderId, targetId, skillId} (decoded by the client's
+    request class)."""
+    r = _run(os.path.join(SCENARIOS, "skill_use_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc skill_use [102] sent (fire-and-forget)" in out, out
+    assert "saved echoSkill = 301" in out, out
+    assert "push ret_skill_use [508] decoded=request" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_abandon_mission_flow_scenario():
+    """abandon_mission (114) {missionId STRING, parm} — MissionManager.
+    AbandonMission; the server confirms with a ret_abandon_mission (522)
+    push (the client registers ret_abandon_mission_handler)."""
+    r = _run(os.path.join(SCENARIOS, "abandon_mission_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "[PASS]   expect missionId == 1001" in out, out
+    assert "[PASS]   expect ret == 0" in out, out
+    assert "[PASS]   expect ret == 2" in out, out
+    assert "push ret_abandon_mission [522] decoded=request" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_skill_flow_scenario():
     """Skill bar through the ORIGINAL client: skill_level_up (130, skillId as
     a STRING) spends gold and re-syncs via sync_skill_info (540 push, decoded

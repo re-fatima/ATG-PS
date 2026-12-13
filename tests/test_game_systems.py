@@ -561,10 +561,15 @@ async def test_friends_flow(server):
     assert a_id in friends_b
 
     resp = await a.rpc(P.ASK_CHARACTER_INFO, {0: b_id})
-    # ask_character_info HAS a SetResponse; the entry mirrors ret_add_friend
-    entry = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
-                                {0: "i", 1: "i", 2: "s", 3: "i"})
-    assert entry[1] == b_id and entry[2] == "FriendB"
+    # ask_character_info HAS a SetResponse and its field 0 is a full
+    # SprotoType.character_look (general/attribute/visual/equip maps) —
+    # a friend_info blob here desyncs the client's read_obj<general>.
+    look = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                               {0: "i", 1: "o", 3: "o", 4: "o",
+                                5: "oa", 10: "oa"})
+    assert look[0] == b_id
+    assert look[1] and look[3] and look[4]          # general/attribute_other/visual
+    assert look[5] and look[10]                     # equip + skills maps carry data
 
     await a.send_request(P.DEL_FRIEND, {0: b_id})
     push = await a.next_push(P.RET_DEL_FRIEND, timeout=1.5)

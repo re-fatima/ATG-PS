@@ -4560,7 +4560,19 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if target is None:
             s.respond(msg, {0: 2})
             return
-        s.respond(msg, {0: self._friend_entry_from_row(target, 0)})
+        db = self.server.db
+        equip = db.list_equipped_quality(target["id"])
+        attrs = db.list_item_attrs(target["id"])
+        power, _ = W.compute_power(target["level"], equip,
+                                   profession=target["profession"],
+                                   attrs=attrs,
+                                   refine=db.get_refine_levels(target["id"]))
+        s.respond(msg, {0: W.encode_character_look(
+            target["id"], target["name"], int(target["profession"]),
+            int(target["level"]), comb_value=power,
+            equip=equip, equip_attrs=attrs,
+            refine=db.get_refine_levels(target["id"]),
+            skills=db.list_skills(target["id"]))})
 
     async def h_sync_friend_info(self, s: Session, msg) -> None:
         await self._push_friend_info(s)

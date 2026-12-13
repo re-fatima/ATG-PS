@@ -6,6 +6,29 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-13 (server) — ask_character_info full character_look + 4 sweep scenarios
+
+- **WIRE BUG FIXED: `ask_character_info` (142) replied with a friend_info
+  blob, not a character_look.** The client's `ask_character_info.response`
+  field 0 is a FULL `SprotoType.character_look` (general/attribute/
+  attribute_other/visual/equip/skills) — `RetAskCharacterinfo` dereferences
+  `character.general.profession` and OtherPlayerInfoUILogic reads the equip
+  map. Serving a friend_info blob made the client's `read_obj<general>` parse
+  an int as an object length → sproto "invalid decode header" → the whole
+  request went unanswered (sim: "no response within 14s"). `h_ask_character_info`
+  now builds the full look with the target's real gear/skills/refine via
+  `W.encode_character_look` (extended with equip/equip_attrs/refine/skills).
+  pytest `test_friends_flow` updated to decode the character_look.
+- **New sims (`tools/sim_client/scenarios/...`) all PASSED vs original Mono
+  client:** `skill_use_flow.json` (102 with List<attack_list>, ret 508),
+  `abandon_mission_flow.json` (114 → ret_abandon_mission 522, ret 0/2),
+  `character_info_flow.json` (request_daily_mission 121 fb → send_daily_mission
+  530 pushes; ask_character_info 142 sync with full character_look;
+  enter_teleport_point 251 fb with {0:0} int ack that decodes cleanly).
+- Tests: `test_skill_use_flow_scenario`, `test_abandon_mission_flow_scenario`,
+  `test_character_info_flow_scenario`, `test_trip_flow_scenario`,
+  `test_skill_use/abandon` in tests/test_sim_client.py.
+
 ## 2026-12-13 (server) — enter_new_map wire desync fixed + trip_flow sim
 
 - **`trip_flow.json` sim (PASSED=27 FAILURES=0).** `enter_new_map` (106)
