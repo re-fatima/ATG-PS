@@ -47,6 +47,12 @@ listed per commit.
   silently broke. Blob now uses `{id(0), movement(2)}`; swept via the
   ORIGINAL client in `relife_flow.json`/`test_relife_flow_scenario`
   (`character.movement.HasPos == true`).
+- **Tower ecosystem swept through the ORIGINAL client** (extended
+  `tower_flow.json`/`test_tower_flow_scenario`): `enter_tower_copy_info`
+  (204), free `tower_wipe_out`(208→607), `grant_tower_reward`
+  (203→625 type/items/tower_info) and `tower_reset`(230→626 state bool) all
+  decode via the client's dedicated ret_* classes; `stop_leave_copy`(250) is
+  empty + reply-free.
 
 ## 2026-12-13 (server) — request-only tags ack as STRINGS; full-flow wire sweep
 

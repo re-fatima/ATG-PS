@@ -36,6 +36,30 @@
     {"rpc": "continue_tower_copy", "mode": "fb", "request": {}},
     {"wait_pushes": 3.0,
      "see": [{"tag": "npc_create", "expect": {"HasNpc_attribute": true}}]},
+    {"drain": true},
+
+    {"rpc": "enter_tower_copy_info", "mode": "fb", "request": {"floorID": 0}},
+    {"wait_pushes": 3.0,
+     "see": [{"tag": "ret_request_tower_copy_info",
+              "expect": {"HasTower_info": true}}]},
+
+    {"rpc": "stop_leave_copy", "mode": "fb", "request": {}},
+    {"pump": 0.5},
+
+    {"rpc": "tower_wipe_out", "mode": "fb", "request": {"wipeType": 0}},
+    {"wait_pushes": 3.0,
+     "see": [{"tag": "ret_tower_wipe_out",
+              "expect": {"HasTower_info": true}}]},
+
+    {"rpc": "grant_tower_reward", "mode": "fb",
+     "request": {"type": 0, "id": 0}},
+    {"wait_pushes": 3.0,
+     "see": [{"tag": "ret_grant_tower_reward",
+              "expect": {"type": 0, "HasTower_info": true}}]},
+
+    {"rpc": "tower_reset", "mode": "fb", "request": {}},
+    {"wait_pushes": 3.0,
+     "see": [{"tag": "ret_tower_reset", "expect": {"HasState": true}}]},
 
     {"rpc": "character_list"}
   ]

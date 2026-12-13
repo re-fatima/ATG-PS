@@ -72,6 +72,16 @@ revival backend + on-device runtime redirect.
   the blob at tag 2. Lesson: PUSH NESTED OBJECTS WITH THE SPROTO TYPE THE
   CLIENT HANDLER DECLARES — push/request class ≠ the `character` type by
   default.
+- **Tower ecosystem swept through the ORIGINAL client** (extended
+  `tools/sim_client/scenarios/tower_flow.json`, `test_tower_flow_scenario`):
+  the ret pushes use the client's DEDICATED `ret_*` classes (NOT the
+  request classes): `ret_request_tower_copy_info`(606) and
+  `ret_tower_wipe_out`(607) wrap a `tower_info` object, `ret_grant_tower_reward`
+  (625) carries type/id/items/tower_info/specials, `ret_tower_reset`(626) is
+  a bare `state` bool. All decode through the Mono client after
+  `enter_tower_copy_info`(204) re-fetch, a free `tower_wipe_out`(208),
+  `grant_tower_reward`(203) and `tower_reset`(230). `stop_leave_copy`(250)
+  is empty + reply-free.
 
 ## Previous: (2026-12-13, full-flow wire sweep; request-only acks are STRINGS)
 

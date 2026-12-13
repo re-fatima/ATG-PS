@@ -652,8 +652,10 @@ def test_shop_real_flow_scenario():
 def test_tower_flow_scenario():
     """Tower climb through the ORIGINAL client: request_tower_copy_info
     (202) -> the ret_request_tower_copy_info (606) tower_info object push,
-    and continue_tower_copy (205) -> the npc_create spawn, all decoded by the
-    client's own classes."""
+    continue_tower_copy (205) -> the npc_create spawn, enter_tower_copy_info
+    (204) re-fetch, the free tower_wipe_out (208 -> 607 tower_info push),
+    grant_tower_reward (203 -> 625 type/items/tower_info), and tower_reset
+    (230 -> 626 state bool), all decoded by the client's own classes."""
     r = _run(os.path.join(SCENARIOS, "tower_flow.json"))
     out = r.stdout
     assert "FAILURES=0" in re_summary(out), out
@@ -661,6 +663,15 @@ def test_tower_flow_scenario():
     assert "expect HasTower_info == True" in out, out
     assert "rpc continue_tower_copy [205] sent (fire-and-forget)" in out, out
     assert "expect HasNpc_attribute == True" in out, out
+    assert "rpc enter_tower_copy_info [204] sent (fire-and-forget)" in out, out
+    assert "rpc tower_wipe_out [208] sent (fire-and-forget)" in out, out
+    assert "push ret_tower_wipe_out [607] decoded=request" in out, out
+    assert "rpc grant_tower_reward [203] sent (fire-and-forget)" in out, out
+    assert "push ret_grant_tower_reward [625] decoded=request" in out, out
+    assert "expect type == 0" in out, out
+    assert "rpc tower_reset [230] sent (fire-and-forget)" in out, out
+    assert "push ret_tower_reset [626] decoded=request" in out, out
+    assert "expect HasState == True" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 
