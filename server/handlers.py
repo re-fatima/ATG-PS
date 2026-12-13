@@ -2165,11 +2165,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             goods = shop["goods"] if shop else []
         good = next((g for g in goods if g["goods_id"] == goods_id), None)
         if good is None:
-            # fall back to a global search (buy_shop_item may omit field 2)
-            all_ = (economy.GUILD_SHOP if shop_type == 3 else [])
-            for sh in economy.SHOPS.values():
-                all_ += sh["goods"]
-            good = next((g for g in all_ if g["goods_id"] == goods_id), None)
+            # fall back to a global search (buy_shop_item may omit field 2,
+            # and the legacy test goods live on the BIGSALE tab)
+            good = economy.goods_by_id(goods_id)
         if good is None or "item_id" not in good:
             s.respond(msg, {})
             s.push(P.RET_BUY_SHOP_ITEM, {0: 2, 2: shop_type, 3: count})
@@ -3190,6 +3188,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         row = self._require_char(s)
         if row is None:
             return
+        self._push_storage(s, row)
+
+    def _push_storage(self, s: Session, row) -> None:
+        """Push the storage-pack contents as a ret_request_update_storagepack
+        (550) object map. `gameitems` is read by the client with
+        read_map((gameitem v) => v.indexId), so every row's indexId must be
+        unique and stable — storage rows are keyed by item_id (the storagepack
+        table has no per-row index), and take (141) echoes that indexId back."""
         rows = self.server.db.list_storage(row["id"])
         blobs = [P.encode_gameitem(r["item_id"], r["item_id"],
                                    stack=r["count"]) for r in rows]
@@ -3197,38 +3203,68 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                {0: sproto.encode_object_array(blobs)})
 
     async def h_put_item_storagepack(self, s: Session, msg) -> None:
+        """put_item_storagepack (140): field 0 is the BACKPACK row's indexId
+        (the client's request class has only that one field — no count). The
+        row is resolved to its item id, then 1 unit is moved to storage. The
+        index must resolve to a live bag row; a missing row is a real failure
+        (the client only sends indexes it learned from the container)."""
         db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
-        count = msg.body.get(1, 1)
+        index_id = self._int(msg.body.get(0))
+        it = db.get_item_by_index(char_id, index_id) if index_id is not None \
+            else None
+        if it is None:
+            s.respond(msg, {0: 2})
+            return
+        item_id = it["item_id"]
+        count = max(1, self._int(msg.body.get(1), 1))
         if db.get_item_count(char_id, item_id) < count:
+            log.warning("char %s storage put rejected (index %s item %s have %s)",
+                        char_id, index_id, item_id,
+                        db.get_item_count(char_id, item_id))
             s.respond(msg, {0: 2})
             return
         db.add_item(char_id, item_id, -count)
         db.add_storage(char_id, item_id, count)
         s.respond(msg, {0: 0})
         self._sync_backpack(s, char_id)
+        self._push_storage(s, row)
+        log.info("char %s put item %s x%s into storage (now %s)",
+                 char_id, item_id, count, db.get_storage_count(char_id, item_id))
 
     async def h_take_item_storagepack(self, s: Session, msg) -> None:
+        """take_item_storagepack (141): field 0 is the storage row's indexId,
+        which the 550 push keyed by ITEM id (the storagepack table has no
+        per-row index). Treat it as an item id directly — resolving it against
+        the backpack container would mis-map a coincidentally-equal bag row."""
         db = self.server.db
         row = self._require_char(s)
         if row is None:
             s.respond(msg, {0: 1})
             return
         char_id = row["id"]
-        item_id = msg.body.get(0)
-        count = msg.body.get(1, 1)
+        item_id = self._int(msg.body.get(0))
+        if item_id is None:
+            s.respond(msg, {0: 2})
+            return
+        count = max(1, self._int(msg.body.get(1), 1))
         if db.get_storage_count(char_id, item_id) < count:
+            log.warning("char %s storage take rejected (item %s have %s)",
+                        char_id, item_id,
+                        db.get_storage_count(char_id, item_id))
             s.respond(msg, {0: 2})
             return
         db.add_storage(char_id, item_id, -count)
         db.add_item(char_id, item_id, count)
         s.respond(msg, {0: 0})
         self._sync_backpack(s, char_id)
+        self._push_storage(s, row)
+        log.info("char %s took item %s x%s from storage (now %s)",
+                 char_id, item_id, count, db.get_storage_count(char_id, item_id))
 
     async def h_request_random_name(self, s: Session, msg) -> None:
         sex = msg.body.get(0, 0)

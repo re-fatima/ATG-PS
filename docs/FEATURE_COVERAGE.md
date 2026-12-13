@@ -53,6 +53,7 @@ not implemented / no evidence.
 | System | Status | Notes |
 |--------|--------|-------|
 | ItemData catalog | ✔ server | 683 real rows → 560 `economy.ITEMS` entries (equipment, badge, fashion, consumable, package, ticket, car voucher, gold); prices parse `#`-separated lists |
+| **Real shops** | ✔ server | `ask_shop_list(143)`/`buy_shop_item(144)` serve the APK `ShopData` table: TOOL_SHOP (type 0, Shop=0 rows), EQUIP_SHOP (type 1, Shop=1 rows), GUILD_SHOP (type 3, Shop=3 rows). `PriceType` maps 0=cash / 1=ingot / 2=diamond to the currency constants; `MinLevel`/`MaxLevel` level windows enforced; v200 test goods live as the BIGSALE_SHOP tab (type 2). Original-client decoded via `shop.json`/`shop_real_flow.json` |
 | Backpack / containers | ✔ server | `items`/`storagepack` tables; encode with `encode_gameitem` |
 | Sell, buy, use, open package, mail rewards | ✔ server | Vendor price from real `ItemData.Price`; one-shot package grants |
 | Storage (warehouse) | ✔ server | put/take/update |

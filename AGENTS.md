@@ -1362,6 +1362,50 @@ quickstart, then read this file for the full protocol/RE notes.
   (logs.Count 0 pre-battle, 1 post-battle) via the ORIGINAL Mono client.
   Full pytest 267 passed; `check_protocol_specs` 0 issues.
 
+## Latest changes (2026-12-10, storagepack flow through the ORIGINAL client)
+
+- **Storage round-trip verified via `scenarios/storage_flow.json`.** The client
+  `put_item_storagepack(140)`/`take_item_storagepack(141)` request classes have
+  ONE field (`indexId`, `max_field_count=1`, confirmed in the decompiled
+  `analysis/SprotoType/*.cs`). PUT's indexId = the BACKPACK row index (server
+  resolves it to the item id); TAKE's indexId = the storage row indexId, which
+  the `ret_request_update_storagepack(550)` push keys by ITEM id (the
+  `storagepack` table has no per-row index) — so take treats field 0 as the
+  item id directly, never resolving against a coincidental bag row. Handler
+  errno/state is `{0:0}` success / `{0:2}` rejected; every mutation pushes the
+  4-container sync + a fresh 550. `REQUEST_SPECS` are `{0:"i"}` for both
+  (previously `{0:"i",1:"i"}` item-id/count — wrong).
+- **Scenario gotcha:** the legacy BIGSALE goods `101` buys **item 1**, not
+  item 2 (LEGACY_SHOP_GOODS 101→1, 102→2). storage_flow buys 101 and moves
+  that stack, so put AND take both use `indexId: 1`; a take of item 2 was
+  legitimately rejected (storage item 1 → have 0).
+- **run_sim_client.py** now dumps the last 8 KB of server stderr when a
+  scenario fails (server is terminated first so the blocked pipe drains), and
+  `tests/test_sim_client.py::test_storage_flow_scenario` pins the round trip.
+
+## Latest changes (2026-12-10, real ShopData reconstruction + original-client sweep)
+
+- **Shops are now the REAL APK `ShopData` table.** Previously SHOPS[1]/[2] were
+  v200-era placeholders and `SHOPS[3]` ("Badge & Fashion") was silently
+  overwritten by the guild shop so badge goods were unbuyable. Now
+  `_build_real_shop(shop_id)` serves: type 0 TOOL_SHOP (Shop=0 rows, 23
+  goods: potions/tools), type 1 EQUIP_SHOP (Shop=1 rows, 97 goods:
+  weapons/armor/fashion), type 3 GUILD_SHOP (real as before). `PriceType`
+  maps 0=cash / 1=ingot / 2=diamond / 3=contribute (the server currency
+  constants); `MinLevel`/`MaxLevel` windows are enforced by
+  `h_buy_shop_item`. The v200 test goods (101-106, 201-203, 301-304) live on
+  as the BIGSALE tab (type 2) so tests/missions still buy them via
+  `h_buy_shop_item`'s global goods fallback (`economy.goods_by_id`).
+- **Original-client sim coverage added**: `scenarios/shop_real_flow.json`
+  (real Tool/Equip lists decoded), `scenarios/badge_flow.json` (badge buy →
+  equip 197 → sync_badgepack 604 → unequip 198; the equip uses the bag row
+  index, works via the legacy goods), `scenarios/tower_flow.json`
+  (request_tower_copy_info 202 → 606 tower_info object, continue_tower_copy
+  205 → npc_create spawn). `test_shop_scenario` now asserts the REAL equip
+  shop (5 pages / 20 per page).
+- **HEAD** (2026-12-10): "sim: tower climb flow decoded by the original Mono
+  client".
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

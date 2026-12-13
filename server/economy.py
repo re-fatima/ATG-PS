@@ -150,72 +150,40 @@ LEGACY_CARS = {
 CARS = dict(LEGACY_CARS)
 CARS.update(REAL_CARS)
 
-# shops: shop_id -> goods list (as before, plus car shop id 9)
-SHOPS = {
-    1: {
-        "name": "General Store",
-        "goods": [
-            {"goods_id": 101, "item_id": 1, "count": 1,
-             "currency": 1, "price": 250},
-            {"goods_id": 102, "item_id": 2, "count": 5,
-             "currency": 1, "price": 600},
-            {"goods_id": 103, "item_id": 3, "count": 1,
-             "currency": 1, "price": 3000},
-            {"goods_id": 104, "item_id": 4, "count": 1,
-             "currency": 2, "price": 10},
-            {"goods_id": 105, "item_id": 5, "count": 10,
-             "currency": 2, "price": 25},
-            {"goods_id": 106, "item_id": 40, "count": 1,
-             "currency": 1, "price": 1500},
-        ],
-    },
-    2: {
-        "name": "Weapon Shop",
-        "goods": [
-            {"goods_id": 201, "item_id": 10, "count": 1,
-             "currency": 1, "price": 8000},
-            {"goods_id": 202, "item_id": 11, "count": 1,
-             "currency": 1, "price": 15000},
-            {"goods_id": 203, "item_id": 12, "count": 1,
-             "currency": 2, "price": 60},
-        ],
-    },
-    3: {
-        "name": "Badge & Fashion",
-        "goods": [
-            {"goods_id": 301, "item_id": 20, "count": 1,
-             "currency": 1, "price": 5000},
-            {"goods_id": 302, "item_id": 21, "count": 1,
-             "currency": 1, "price": 9000},
-            {"goods_id": 303, "item_id": 30, "count": 1,
-             "currency": 1, "price": 2000},
-            {"goods_id": 304, "item_id": 31, "count": 1,
-             "currency": 2, "price": 20},
-        ],
-    },
-    9: {
-        "name": "Car Shop",
-        "car_shop": True,
-        # the real car shop sold the car exchange vouchers (ItemData 9301-9307)
-        # which the client exchanges into the actual vehicles (CarData 1001-1007)
-        "goods": [
-            {"goods_id": 901, "item_id": 9301, "count": 1, "car_id": 1001,
-             "name": "North Star", "currency": 1, "price": 1888},
-            {"goods_id": 902, "item_id": 9303, "count": 1, "car_id": 1002,
-             "name": "Thunder", "currency": 1, "price": 5888},
-            {"goods_id": 903, "item_id": 9304, "count": 1, "car_id": 1003,
-             "name": "Conqueror", "currency": 1, "price": 8888},
-            {"goods_id": 904, "item_id": 9302, "count": 1, "car_id": 1004,
-             "name": "Bison", "currency": 1, "price": 18888},
-            {"goods_id": 905, "item_id": 9305, "count": 1, "car_id": 1005,
-             "name": "Night Walker", "currency": 1, "price": 28888},
-            {"goods_id": 906, "item_id": 9306, "count": 1, "car_id": 1006,
-             "name": "Golden King", "currency": 2, "price": 100},
-            {"goods_id": 907, "item_id": 9307, "count": 1, "car_id": 1007,
-             "name": "Christmas Sleigh", "currency": 2, "price": 50},
-        ],
-    },
-}
+# --- real shops (from the APK ShopData table) --------------------------------
+# The client's GameDefine.SHOP_TYPE enum: TOOL_SHOP=0, EQUIP_SHOP=1,
+# BIGSALE_SHOP=2, GUILD_SHOP=3, DOLLAR_SHOP=4, VIP_SHOP=5. Normal NPC shops
+# (ShopTabRootLogic.EnableReset) send ask_shop_list {type=curType, itemId?}
+# with NO subType, so each real ShopData `Shop` column group is served whole.
+def _build_real_shop(shop_id: int) -> list:
+    """ShopData rows whose `Shop` column equals shop_id, in ID order.
+    PriceType maps 1:1 to the server currency constants
+    (CURRENCY_BY_PRICE_TYPE: 0=cash, 1=ingot, 2=diamond, 3=guild_contribute).
+    """
+    rows = GD.game_tables().get("ShopData") or []
+    goods = []
+    for r in rows:
+        if str(r.get("Shop")) != str(shop_id):
+            continue
+        goods_id = int(r.get("ID") or 0)
+        item_id = int(r.get("ItemID") or 0)
+        if not goods_id or not item_id:
+            continue
+        price_type = int(r.get("PriceType") or 0)
+        goods.append({
+            "goods_id": goods_id,
+            "item_id": item_id,
+            "count": 1,
+            "currency": CURRENCY_BY_PRICE_TYPE.get(price_type, CURRENCY_CASH),
+            "price": int(r.get("Price") or 0),
+            "price_type": price_type,
+            "limit": int(r.get("Limit") or 0),
+            "min_level": int(r.get("MinLevel") or 0),
+            "max_level": int(r.get("MaxLevel") or 0),
+        })
+    goods.sort(key=lambda g: g["goods_id"])
+    return goods
+
 
 # Server currency ids (db columns): cash = ItemData 1001, ingot = 1002
 # (the client's MONEY_TYPE.GOLD, property money2), diamond = 1003.
@@ -257,6 +225,57 @@ CURRENCY_BY_PRICE_TYPE = {
     3: CURRENCY_CONTRIBUTE, # MONEY_TYPE.GUILD_CONTRIBUTE
 }
 PRICE_TYPE_BY_CURRENCY = {v: k for k, v in CURRENCY_BY_PRICE_TYPE.items()}
+
+# --- legacy test goods (rebranded BIGSALE, client type 2) ---------------------
+# The v200-era placeholder shop entries (items 1..40, 101..304 goods) are NOT
+# in the real ItemData/ShopData tables; the sim scenarios and mission table
+# still buy them, so they live on as the BIGSALE_SHOP tab (type 2), reachable
+# through buy_shop_item's global goods fallback.
+LEGACY_SHOP_GOODS = [
+    {"goods_id": 101, "item_id": 1, "count": 1, "currency": 1, "price": 250},
+    {"goods_id": 102, "item_id": 2, "count": 5, "currency": 1, "price": 600},
+    {"goods_id": 103, "item_id": 3, "count": 1, "currency": 1, "price": 3000},
+    {"goods_id": 104, "item_id": 4, "count": 1, "currency": 2, "price": 10},
+    {"goods_id": 105, "item_id": 5, "count": 10, "currency": 2, "price": 25},
+    {"goods_id": 106, "item_id": 40, "count": 1, "currency": 1, "price": 1500},
+    {"goods_id": 201, "item_id": 10, "count": 1, "currency": 1, "price": 8000},
+    {"goods_id": 202, "item_id": 11, "count": 1, "currency": 1, "price": 15000},
+    {"goods_id": 203, "item_id": 12, "count": 1, "currency": 2, "price": 60},
+    {"goods_id": 301, "item_id": 20, "count": 1, "currency": 1, "price": 5000},
+    {"goods_id": 302, "item_id": 21, "count": 1, "currency": 1, "price": 9000},
+    {"goods_id": 303, "item_id": 30, "count": 1, "currency": 1, "price": 2000},
+    {"goods_id": 304, "item_id": 31, "count": 1, "currency": 2, "price": 20},
+]
+
+# shops: shop_id -> goods list (real TOOL/EQUIP + legacy BIGSALE + car shop 9)
+SHOPS = {
+    0: {"name": "Tool Shop", "goods": _build_real_shop(0)},
+    1: {"name": "Equip Shop", "goods": _build_real_shop(1)},
+    2: {"name": "Big Sale (legacy test goods)", "goods": LEGACY_SHOP_GOODS},
+    9: {
+        "name": "Car Shop",
+        "car_shop": True,
+        # the real car shop sold the car exchange vouchers (ItemData 9301-9307)
+        # which the client exchanges into the actual vehicles (CarData 1001-1007)
+        "goods": [
+            {"goods_id": 901, "item_id": 9301, "count": 1, "car_id": 1001,
+             "name": "North Star", "currency": 1, "price": 1888},
+            {"goods_id": 902, "item_id": 9303, "count": 1, "car_id": 1002,
+             "name": "Thunder", "currency": 1, "price": 5888},
+            {"goods_id": 903, "item_id": 9304, "count": 1, "car_id": 1003,
+             "name": "Conqueror", "currency": 1, "price": 8888},
+            {"goods_id": 904, "item_id": 9302, "count": 1, "car_id": 1004,
+             "name": "Bison", "currency": 1, "price": 18888},
+            {"goods_id": 905, "item_id": 9305, "count": 1, "car_id": 1005,
+             "name": "Night Walker", "currency": 1, "price": 28888},
+            {"goods_id": 906, "item_id": 9306, "count": 1, "car_id": 1006,
+             "name": "Golden King", "currency": 2, "price": 100},
+            {"goods_id": 907, "item_id": 9307, "count": 1, "car_id": 1007,
+             "name": "Christmas Sleigh", "currency": 2, "price": 50},
+        ],
+    },
+}
+
 
 def mount_data(mount_id) -> dict | None:
     """MountData row. (The client's car table CarData is absent from the
@@ -328,6 +347,26 @@ GUILD_SHOP = _build_guild_shop()
 
 # SHOP_TYPE.GUILD_SHOP (client ShopTabRootLogic type 3) served by ask_shop_list
 SHOPS[3] = {"name": "Guild Store", "goods": GUILD_SHOP}
+
+
+def find_shop_good(item_id: int):
+    """First goods entry across every shop selling the given real item id
+    (buy_shop_item falls back to a global goods search the same way)."""
+    for sh in SHOPS.values():
+        for g in (sh.get("goods") or []):
+            if g["item_id"] == item_id:
+                return g
+    return None
+
+
+def goods_by_id(goods_id: int):
+    """Resolve a goods_id across every shop (used by buy_shop_item's global
+    fallback when the client omits or mistypes the shop type)."""
+    for sh in SHOPS.values():
+        for g in (sh.get("goods") or []):
+            if g["goods_id"] == goods_id:
+                return g
+    return None
 
 # --- missions ---------------------------------------------------------------
 MISSIONS = {

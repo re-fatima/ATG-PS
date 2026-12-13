@@ -389,19 +389,31 @@ async def test_equip_appraise_reveals_attributes(server):
 
 @pytest.mark.asyncio
 async def test_storagepack_put_and_take(server):
+    """put/take ride the client's real request class: a single `indexId`
+    field (put = the backpack row index, take = the storage row index which
+    the server keys by item_id in the 550 push)."""
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Stocker")
     srv.db.add_item(char_id, 2, 10)
+    bag_index = srv.db.get_item_index(char_id, 2)
 
-    resp = await c.rpc(P.PUT_ITEM_STORAGEPACK, {0: 2, 1: 4})
-    assert resp.body[0] == 0
-    assert srv.db.get_item_count(char_id, 2) == 6
-    assert srv.db.get_storage_count(char_id, 2) == 4
-
-    resp = await c.rpc(P.TAKE_ITEM_STORAGEPACK, {0: 2, 1: 3})
+    # no count field (real client shape) -> moves exactly 1
+    resp = await c.rpc(P.PUT_ITEM_STORAGEPACK, {0: bag_index})
     assert resp.body[0] == 0
     assert srv.db.get_item_count(char_id, 2) == 9
     assert srv.db.get_storage_count(char_id, 2) == 1
+
+    # count carried explicitly (server extension) still works
+    resp = await c.rpc(P.PUT_ITEM_STORAGEPACK, {0: bag_index, 1: 4})
+    assert resp.body[0] == 0
+    assert srv.db.get_item_count(char_id, 2) == 5
+    assert srv.db.get_storage_count(char_id, 2) == 5
+
+    # take echoes the storage row's indexId (== item_id)
+    resp = await c.rpc(P.TAKE_ITEM_STORAGEPACK, {0: 2, 1: 3})
+    assert resp.body[0] == 0
+    assert srv.db.get_item_count(char_id, 2) == 8
+    assert srv.db.get_storage_count(char_id, 2) == 2
 
     await c.close()
 

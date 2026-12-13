@@ -337,7 +337,8 @@ def test_shop_scenario():
     assert "FAILURES=0" in re_summary(out), out
     assert "rpc ask_shop_list [143] sent (fire-and-forget)" in out, out
     assert "push ret_ask_shop_list [554] decoded=request" in out, out
-    assert "expect shop_list.Count == 6" in out, out
+    assert "expect maxPage == 5" in out, out          # real EQUIP_SHOP: 97 rows
+    assert "expect shop_list.Count == 20" in out, out
     assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
     assert "push ret_buy_shop_item [652] decoded=request" in out, out
     assert "expect state == 0" in out, out
@@ -489,6 +490,48 @@ def test_pack_open_flow_scenario():
     assert "rpc open_item_package [224] sent (fire-and-forget)" in out, out
     assert "push ret_open_item_package [617] decoded=request" in out, out
     assert "expect items.Count == 2" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_storage_flow_scenario():
+    """Storage open (139 -> 550 push), put (140) and take (141) must
+    round-trip through the ORIGINAL client: the request classes carry a single
+    indexId field (put = backpack row, take = storage row keyed by item id),
+    and every mutation refreshes the storage container via the 550 push."""
+    r = _run(os.path.join(SCENARIOS, "storage_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "saved itemIdx = " in out, out
+    assert "rpc put_item_storagepack [140] sent (fire-and-forget)" in out, out
+    assert "rpc take_item_storagepack [141] sent (fire-and-forget)" in out, out
+    assert "gameitems=<dict 1>" in out, out  # storage held the item after put
+
+
+def test_badge_flow_scenario():
+    """Badge buy -> equip_badge -> sync_badgepack_item -> unequip, all
+    decoded by the ORIGINAL client. The badge buy rides the legacy goods
+    (BIGSALE tab) and equip_badge (197) is a session echo."""
+    r = _run(os.path.join(SCENARIOS, "badge_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
+    assert "rpc equip_badge [197] sent (fire-and-forget)" in out, out
+    assert "push sync_badgepack_item [604] decoded=request" in out, out
+    assert "rpc unequip_badge [198] sent (fire-and-forget)" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_shop_real_flow_scenario():
+    """The real APK Tool/Equip shops (SHOP_TYPE 0/1, ShopData rows) listed
+    through the ORIGINAL client: both ret_ask_shop_list (554) pushes decode
+    their shop_list of real items."""
+    r = _run(os.path.join(SCENARIOS, "shop_real_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc ask_shop_list [143] sent (fire-and-forget)" in out, out
+    assert "expect type == 0" in out, out
+    assert "expect type == 1" in out, out
+    assert "expect HasShop_list == True" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 

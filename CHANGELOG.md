@@ -6,6 +6,22 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (server) — Storage pack flow verified against the original Mono client
+
+- New `tools/sim_client/scenarios/storage_flow.json` +
+  `test_storage_flow_scenario`: the ORIGINAL assembly logs in, buys a stack,
+  `request_update_storagepack`s (139 → 550 push), `put_item_storagepack`s
+  (140) and `take_item_storagepack`s (141), decoding every 550 refresh with
+  the client's own `ret_request_update_storagepack.request` (`read_map` on
+  `gameitem.indexId`).
+- `REQUEST_SPECS`: `PUT_ITEM_STORAGEPACK`/`TAKE_ITEM_STORAGEPACK` now `{0:"i"}`
+  (single `indexId`, the real request class has no count field). PUT resolves
+  the backpack row index to its item id; TAKE uses the storage row's indexId
+  (= item id) directly. Handler state `{0:0}` ok / `{0:2}` rejected; each
+  mutation pushes the 4-container sync + a fresh 550.
+- `run_sim_client.py`: a failing scenario now dumps the server's last 8 KB of
+  stderr (server terminated first so the stdout pipe drains).
+
 ## 2026-12-10 (server) — Damage board verified against the original Mono client
 
 - New `tools/sim_client/scenarios/damage_board.json` + `test_damage_board_scenario`

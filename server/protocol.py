@@ -1138,8 +1138,10 @@ REQUEST_SPECS = {
     #               id STRING, count(2)} — BadgeMergeRootLogic
     BADGE_MERGE: {0: "i", 1: "s", 2: "i"},
     OPEN_ITEM_PACKAGE: {0: "i", 1: "i", 2: "i"},   # indexId, indexId2, count
-    PUT_ITEM_STORAGEPACK: {0: "i", 1: "i"},   # item id, count
-    TAKE_ITEM_STORAGEPACK: {0: "i", 1: "i"},  # item id, count
+    PUT_ITEM_STORAGEPACK: {0: "i"},   # backpack row indexId (client class has
+                                      # ONLY this field — no count)
+    TAKE_ITEM_STORAGEPACK: {0: "i"},  # storage row indexId (= item_id) echoed
+                                      # back from the 550 push
     REQUEST_RANDOM_NAME: {0: "i"},  # sex
     CHANGE_ITEM_STATE: {0: "i", 1: "i"},
     # consign auction house

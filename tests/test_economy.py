@@ -73,12 +73,17 @@ async def test_shop_list_and_buy(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Shopper")
 
-    good = economy.SHOPS[1]["goods"][0]   # 101: 1x item 1, 500 gold
+    # the real TOOL_SHOP: ShopData Shop=0 rows (potions/tools). The first
+    # goods row is the unbounded 金条*100 bundle (item 5006, 100 diamond) —
+    # no level window, so the dev server's level-80 characters can buy it.
+    good = economy.SHOPS[0]["goods"][0]
+    assert good["goods_id"] == 10001
+    srv.db.add_currency(char_id, good["currency"], 80)  # 20 diamond -> 100
 
     # ask shop list: ret_ask_shop_list {type(0), curPage(1), maxPage(2),
     # shop_list(3), subType(4)} (SprotoType.ret_ask_shop_list.request)
-    resp = await c.push_rpc(P.ASK_SHOP_LIST, {0: 1}, P.RET_ASK_SHOP_LIST)
-    assert resp.body[0] == 1
+    resp = await c.push_rpc(P.ASK_SHOP_LIST, {0: 0}, P.RET_ASK_SHOP_LIST)
+    assert resp.body[0] == 0
     assert resp.body[1] == 1
     goods = [sproto.decode_typed(g, {0: "s", 1: "s", 2: "i", 3: "i",
                                      4: "i", 5: "i", 6: "i", 7: "i",
@@ -86,15 +91,15 @@ async def test_shop_list_and_buy(server):
              for g in decode_object_array(resp.body[3])]
     assert any(int(g[0]) == good["goods_id"] for g in goods)
 
-    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+    diamond_before = srv.db.get_currency(char_id, good["currency"])
     item_before = srv.db.get_item_count(char_id, good["item_id"])
 
     # buy: the result is the pushed ret_buy_shop_item(652) with state(0)
     resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 1})
     assert resp is not None and resp.body[0] == 0, "purchase must succeed"
 
-    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
-        gold_before - good["price"]
+    assert srv.db.get_currency(char_id, good["currency"]) == \
+        diamond_before - good["price"]
     assert srv.db.get_item_count(char_id, good["item_id"]) == \
         item_before + good["count"]
 
@@ -112,8 +117,7 @@ async def test_mission_accept_buy_complete_flow(server):
 
     mission_id = 1001   # type=buy, item 1 x2 -> next 1002
     mdef = economy.MISSIONS[mission_id]
-    good = next(g for g in economy.SHOPS[1]["goods"]
-                if g["item_id"] == mdef["item_id"])
+    good = economy.find_shop_good(mdef["item_id"])
 
     # accept; the result is pushed as ret_accept_mission(520) {missionId s, quality, ret}
     resp = await c.push_rpc(P.ACCEPT_MISSION, {0: str(mission_id)}, P.RET_ACCEPT_MISSION)

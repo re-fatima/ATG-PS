@@ -108,9 +108,17 @@ def main():
                           and "cant resolve internal call" not in l.lower())
         print(clean)
         m = re.search(r"=== PASSED=(\d+) FAILURES=(\d+) PUSHES=(\d+)", clean)
+        passed, failed, pushes = ((int(x) for x in m.groups())
+                                  if m else (-1, -1, -1))
+        if failed != 0:
+            srv.terminate()
+            try:
+                so = srv.stdout.read().decode("utf-8", "replace")[-8000:]
+                print("\n--- server output ---\n" + so + "\n--- end ---")
+            except Exception:
+                pass
         if r.returncode != 0 or not m:
             raise SystemExit(1)
-        passed, failed, pushes = (int(x) for x in m.groups())
         if failed != 0:
             raise SystemExit(f"sim client FAILURES={failed}")
         print(f"\n[ok] original-client sim: PASSED={passed} FAILURES={failed} PUSHES={pushes}")
