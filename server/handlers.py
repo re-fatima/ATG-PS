@@ -2395,12 +2395,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             good = economy.goods_by_id(goods_id)
         if good is None or "item_id" not in good:
             s.respond(msg, {})
-            s.push(P.RET_BUY_SHOP_ITEM, {0: 2, 2: shop_type, 3: count})
-            return
-        if row["level"] < good.get("min_level", 0) or \
-                (good.get("max_level", 0) and row["level"] > good["max_level"]):
-            s.respond(msg, {})
-            s.push(P.RET_BUY_SHOP_ITEM, {0: 6, 2: shop_type, 3: count})
+            # Every ret_buy_shop_item(652) reply MUST carry a shop_item blob:
+            # ret_buy_shop_item_handler dereferences `shop_item.ItemID` through
+            # DataManager.GetItemDataByID UNGUARDED, so an absent/null field
+            # null-refs the client on ANY plain error. The attempted goods id
+            # isn't a real row here; fall back to a real, non-BOX ItemData id
+            # (1001 cash) purely so the dereference succeeds and the wait box
+            # closes.
+            s.push(P.RET_BUY_SHOP_ITEM, {
+                0: 2, 2: shop_type, 3: count,
+                1: P.encode_shop_item(goods_id, economy.SHOP_ERROR_FALLBACK_ITEM,
+                                      0, 0, count=count, limit=0, cur_num=0),
+            })
             return
         # Purchase cap (ShopData.Limit / client remainCount = Limit - curNum):
         # the count is clamped to the remaining allowance so the displayed
@@ -2410,6 +2416,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if limit:
             bought = db.get_progress(
                 char_id, economy.shop_purchase_key(goods_id))
+        if row["level"] < good.get("min_level", 0) or \
+                (good.get("max_level", 0) and row["level"] > good["max_level"]):
+            s.respond(msg, {})
+            s.push(P.RET_BUY_SHOP_ITEM, {
+                0: 6, 2: shop_type, 3: count,
+                1: self._encode_shop_item(good, bought)})
+            return
+        if limit:
             before = count
             count = min(count, max(0, limit - bought))
             if count < before:
@@ -2417,12 +2431,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                          char_id, goods_id, before, count, limit, bought)
             if count < 1:
                 s.respond(msg, {})
-                s.push(P.RET_BUY_SHOP_ITEM, {0: 4, 2: shop_type, 3: 0})
+                s.push(P.RET_BUY_SHOP_ITEM, {
+                    0: 4, 2: shop_type, 3: 0,
+                    1: self._encode_shop_item(good, bought)})
                 return
         total = good["price"] * count
         if db.get_currency(char_id, good["currency"]) < total:
             s.respond(msg, {})
-            s.push(P.RET_BUY_SHOP_ITEM, {0: 3, 2: shop_type, 3: count})
+            s.push(P.RET_BUY_SHOP_ITEM, {
+                0: 3, 2: shop_type, 3: count,
+                1: self._encode_shop_item(good, bought)})
             return
         db.add_currency(char_id, good["currency"], -total)
         if good["currency"] == economy.CURRENCY_CONTRIBUTE:

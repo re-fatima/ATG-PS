@@ -107,6 +107,54 @@ async def test_shop_list_and_buy(server):
     # buying more than the balance can afford must fail with errno 3
     resp = await c.rpc(P.BUY_SHOP_ITEM, {0: str(good["goods_id"]), 1: 100000})
     assert resp is not None and resp.body[0] == 3
+    # the error frame MUST still carry a shop_item whose ItemID is a REAL
+    # ItemData row: ret_buy_shop_item_handler dereferences shop_item.ItemID
+    # via DataManager.GetItemDataByID unguarded (a missing/invalid ItemID
+    # null-refs the client instead of failing the purchase gracefully).
+    item = sproto.decode_typed(sproto.as_bytes(resp.body[1]),
+                               {0: "s", 1: "s", 2: "i", 3: "i", 4: "i",
+                                5: "i", 6: "i", 7: "i", 8: "i", 9: "i"})
+    assert item[1] == str(good["item_id"]), item
+    assert item[1] in _real_item_ids(), item
+
+    await c.close()
+
+
+def _real_item_ids() -> set:
+    from server import game_data as GD
+    return {str(r.get("ID")) for r in GD.game_tables().get("ItemData") or []}
+
+
+@pytest.mark.asyncio
+async def test_buy_shop_error_paths_carry_real_shop_item(server):
+    """Every ret_buy_shop_item(652) error branch must include a shop_item
+    blob referencing a real ItemData row, so the client's unguarded
+    GetItemDataByID(shop_item.ItemID) never null-refs on a failed buy."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "ShopErr")
+
+    # state 2: unknown goods id -> fallback real row (1_001 cash)
+    resp = await c.rpc(P.BUY_SHOP_ITEM, {0: "424242", 1: 1})
+    assert resp is not None and resp.body[0] == 2
+    item = sproto.decode_typed(sproto.as_bytes(resp.body[1]),
+                               {0: "s", 1: "s", 2: "i", 3: "i", 4: "i",
+                                5: "i", 6: "i", 7: "i", 8: "i", 9: "i"})
+    assert item[1] == "1001" and item[1] in _real_item_ids(), item
+
+    # state 4: per-day purchase cap reached (goods 10009: limit 1, ingot,
+    # min_level 8). The python server starts chars at level 1, so first bump
+    # the character to the goods' level window.
+    cap = economy.goods_by_id(10009)
+    srv.db.add_exp(char_id, 10_000_000)
+    srv.db.add_currency(char_id, economy.CURRENCY_INGOT, 1000)
+    resp = await c.rpc(P.BUY_SHOP_ITEM, {0: "10009", 1: 1})
+    assert resp is not None and resp.body[0] == 0, "first capped buy succeeds"
+    resp = await c.rpc(P.BUY_SHOP_ITEM, {0: "10009", 1: 1})
+    assert resp is not None and resp.body[0] == 4, "second buy hits the cap"
+    item = sproto.decode_typed(sproto.as_bytes(resp.body[1]),
+                               {0: "s", 1: "s", 2: "i", 3: "i", 4: "i",
+                                5: "i", 6: "i", 7: "i", 8: "i", 9: "i"})
+    assert item[1] == str(cap["item_id"]) and item[1] in _real_item_ids(), item
 
     await c.close()
 

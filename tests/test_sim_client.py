@@ -386,6 +386,16 @@ def test_inventory_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_core_sweep_scenario():
+    r = _run("tools/sim_client/scenarios/core_sweep_flow.json")
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+    assert "push ret_buy_shop_item [652] decoded=request" in out, out
+    assert "push ret_use_item [526] decoded=request" in out, out
+    assert "push ret_accept_mission [520] decoded=request" in out, out
+
+
 def test_diamond_shop_scenario():
     """Buy Diamond tab (shop type 4) decoded by the ORIGINAL client: the
     click sends ask_shop_list{type=4} and the server replies with an EMPTY

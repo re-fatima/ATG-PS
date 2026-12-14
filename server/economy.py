@@ -275,6 +275,13 @@ CURRENCY_INGOT = 3     # ItemData 1002 (db column: gold2)
 CURRENCY_DIAMOND = 2   # ItemData 1003
 CURRENCY_CONTRIBUTE = 4  # ItemData 1004 (db column: contribute)
 
+# Real, non-BOX ItemData row used as the shop_item.ItemID of an error
+# ret_buy_shop_item(652): the client handler dereferences shop_item.ItemID
+# via DataManager.GetItemDataByID unguarded, so an unknown-goods error frame
+# must still reference a row that exists in the APK's Data.bundle (1001 cash)
+# or the client null-refs.
+SHOP_ERROR_FALLBACK_ITEM = "1001"
+
 # --- title (声望/fame) ladder -----------------------------------------------
 # JSShengWangLogic drives on the SERVER's title_level/title_exp
 # (attribute_other tags 4/5); the client's local TitleData only renders the
