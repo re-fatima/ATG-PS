@@ -5,6 +5,18 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — equip_inhert EXP transfer preserves the source
+
+- **`equip_inhert` (184): both items now survive.** The v235 client's
+  `EquipInhertResponse` updates `item1` AND `item2` in place
+  (`GameItem.UpdateItem(response.item1)`); a destroyed source would leave the
+  level-down piece a stale container ref. The server now keeps the donor,
+  recomputes its level from the un-transferred EXP
+  (`GetUpgradeLevelByExp` on the remaining EXP), and returns both refreshed
+  gameitems in the response (with real level+parm, not a level-0 ghost). The
+  EXP-curve transfer itself (target gains levels from the source's parm[0],
+  fee = 1 gold per EXP used) was already faithful.
+
 ## 2026-12-10 (revival sweep) — GAP-26 closed
 
 - **All 26 no-scenario client-flow tags now have a disposition** recorded in

@@ -19,13 +19,14 @@ import pytest
 from server import economy
 from server import game_data as GD
 from server import protocol as P
+from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
 from tests.test_accounts import create_character, register_and_login  # noqa
 
 
 @pytest.mark.asyncio
-async def test_inherit_transfers_levels_and_consumes_source(server):
+async def test_inherit_moves_exp_and_preserves_source(server):
     srv, _gate, game_port = server
     c = await _connect(game_port)
     try:
@@ -51,14 +52,24 @@ async def test_inherit_transfers_levels_and_consumes_source(server):
         assert resp.body[0] == 0
         assert resp.body[1] == 0
         assert resp.body[2] == 0
-        # source consumed, target levelled, exp-converted fee charged
-        # (costCoinsN == 1 gold per exp point used)
-        assert srv.db.get_item_count(char_id, 10001) == 0
+        # BOTH items survive: the target took the exp (+9 -> level 5),
+        # the source dropped to level 0 with its exp emptied, and the
+        # exp-converted fee (costCoinsN == 1 gold per exp used) was charged.
+        assert srv.db.get_item_count(char_id, 10001) == 1
         assert srv.db.get_item_count(char_id, 10101) == 1
         attrs = srv.db.list_item_attrs(char_id)
         assert int(attrs[10101].get("level", 0)) == 5
+        assert int((attrs[10101].get("parm") or [0])[0]) == exp_to_lv5
+        assert int(attrs[10001].get("level", 0)) == 0
         assert srv.db.get_currency(
             char_id, economy.CURRENCY_GOLD) == cash_before - exp_to_lv5
+        # the response carries both refreshed gameitems (client re-syncs them)
+        it1 = sproto.decode_typed(sproto.as_bytes(resp.body[3]),
+                                  {3: "i", 5: "i", 7: "ia"})
+        it2 = sproto.decode_typed(sproto.as_bytes(resp.body[4]),
+                                  {3: "i", 5: "i", 7: "ia"})
+        assert it1[3] == 0          # donor level 0
+        assert it2[3] == 5          # target level 5
     finally:
         await c.close()
 

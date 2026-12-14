@@ -2785,21 +2785,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                  row["name"], count, next_id)
 
     async def h_equip_inhert(self, s: Session, msg) -> None:
-        """equip_inhert (184): transfer an equipment item's upgrade levels onto
-        another item of the same slot, destroying the source.
+        """equip_inhert (184): transfer an equipment item's upgrade EXP onto
+        another item of the same slot. Both items survive.
 
         Evidence: analysis/InhertUIRootLogic.cs ClickInhertBtn sends
         {containertype1, indexId1, containertype2, indexId2} after picking a
         level-DOWN (source) piece and a level-UP (target) piece; the response
         {state(0), containertype1(1), containertype2(2), item1(3), item2(4)}
-        updates both GameItems in place (response.state != 0 shows "#{100922}").
-        The client computes its cost as costCoinsN(==1) * levels gained.
+        updates BOTH GameItems in place (response.state != 0 shows "#{100922}");
+        a consumed source would leave item1 a stale container ref.
 
-        The v1.19 client uses the equip-upgrade EXP curve
-        (EquipData.GetUpgradeLevelByExp) to decide the exact levels gained;
-        this server tracks a single per-item upgrade `level` (gameitem tag 3),
-        so the source's whole level is added to the target. Documented in
-        docs/FEATURE_COVERAGE.md.
+        The client previews the target's new level with
+        EquipData.GetUpgradeLevelByExp(levelUpItem.ItemLevel,
+        levelDownItem.Parm[0]) and prices the transfer at costCoinsN(==1)
+        gold per EXP point actually consumed. The server mirrors that:
+        the source's stored upgrade EXP (gameitem.parm[0]) is fed through
+        GD.upgrade_levels_from_exp on the target, the charged gold equals the
+        EXP consumed, and both items keep their post-transfer EXP/level.
         """
         row = self._require_char(s)
         if row is None:
@@ -2866,23 +2868,39 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {0: 3})
             return
         db.add_currency(char_id, economy.CURRENCY_GOLD, -cost)
-        # consume the source (destroy its stack + attrs) and bump the target
-        if src_bag is not None:
-            db.add_item(char_id, src_id, -1)
+        # BOTH items survive: the donor keeps the un-transferred EXP and its
+        # level drops to the highest level the remaining EXP still covers —
+        # the client's EquipInhertResponse updates item1 AND item2 in place
+        # (GameItem.UpdateItem(response.item1)), so a consumed/destroyed
+        # source would leave the level-down piece as a stale container ref.
+        src_remaining = max(0, src_exp - used)
+        new_src_level, _ = GD.upgrade_levels_from_exp(part_id, 0,
+                                                      src_remaining)
+        src_parm = list(src_a.get("parm") or [0, 0, 0, 0, 0, 1, 0, 0])
+        src_parm[0] = src_remaining
+        db.set_item_attr(char_id, src_id, level=new_src_level, parm=src_parm)
         dst_parm = list(dst_a.get("parm") or [0, 0, 0, 0, 0, 1, 0, 0])
         dst_parm[0] = int(dst_parm[0] or 0) + used
         db.set_item_attr(char_id, dst_id, level=new_dst_level, parm=dst_parm)
         dst_index = dst_bag if dst_bag is not None \
             else db.get_item_index(char_id, dst_id)
+        src_index = src_bag if src_bag is not None else index1
         s.respond(msg, {0: 0, 1: c1, 2: c2,
-                        3: P.encode_gameitem(index1, src_id, level=0),
+                        3: P.encode_gameitem(src_index, src_id,
+                                             level=new_src_level,
+                                             parm=src_parm),
                         4: P.encode_gameitem(dst_index, dst_id,
-                                             level=new_dst_level)})
+                                             level=new_dst_level,
+                                             parm=dst_parm)})
         # live-update the client's copies of both items, then refresh power
-        s.push(P.UPDATE_ITEM, P.encode_update_item(c1, index1))
+        s.push(P.UPDATE_ITEM, P.encode_update_item(
+            c1, src_index,
+            P.encode_gameitem(src_index, src_id, level=new_src_level,
+                              parm=src_parm)))
         s.push(P.UPDATE_ITEM, P.encode_update_item(
             c2, dst_index,
-            P.encode_gameitem(dst_index, dst_id, level=new_dst_level)))
+            P.encode_gameitem(dst_index, dst_id, level=new_dst_level,
+                              parm=dst_parm)))
         self._refresh_attr_push(s, char_id, notify_comb=True)
         self._sync_backpack(s, char_id)
         log.info("%s inherited %s exp (%s) from %s onto %s (lv %s->%s)",
