@@ -1020,6 +1020,18 @@ Wired the big-pack shop end-to-end from the decompiled `BigPackPageLogic.cs`
 - `economy.big_package`/`big_package_items`/`big_package_eligible` replicate
   the table transform (SellType, PriceType/PriceCost, LevelMin/Max, the XD/QJ/NQ
   reward columns); recharge-gated packs are withheld (no billing in the sandbox).
+- `economy.big_package_shippable` drops the corrupt designer-note rows whose
+  grant items don't resolve in `ItemData` (`紫装备` has no items, `蓝装备`/
+  `卖时装！` reference ids 1000/10000) — the client renders pack icons via
+  `DataManager.GetItemDataByID` and crashes on a null row. `_special_big_pack_blobs`
+  only ships shippable rows (36 of 39); level-1 eligible pushes are
+  `2,3,7,1,4,601,606`.
+- Original-client proof: `scenarios/big_pack_flow.json` (runs its server at
+  `ATG_START_LEVEL=1` via the scenario `env` override) walks a fresh account
+  through both list pushes, funds 100 diamonds via 16 rewarded ads, and buys
+  pack 601 for 99 diamonds — the ORIGINAL client decodes every `special_big_pack`
+  (ID as STRING field 0, so multi-byte ids 601/606 work) and sees `state` flip
+  to 1 in the re-pushed lists. `tests/test_sim_client.py::test_big_pack_scenario`.
 
 IAP (`check_purchase` 266) and the first-buy gift flow were wired on top:
 

@@ -1090,6 +1090,45 @@ def big_package_eligible(pack: dict, level: int) -> bool:
             and pack["min_level"] <= level <= pack["max_level"])
 
 
+_REAL_ITEM_IDS: set | None = None
+
+
+def _real_item_ids() -> set:
+    """Every ItemData row id (the full APK table, 683 rows). The legacy
+    `game_data.ITEMS` fixture holds only 24 special ids, so the shippable
+    check must read the real table."""
+    global _REAL_ITEM_IDS
+    if _REAL_ITEM_IDS is None:
+        _REAL_ITEM_IDS = {
+            str(r.get("ID")) for r in (GD.game_tables().get("ItemData") or [])
+        }
+    return _REAL_ITEM_IDS
+
+
+def big_package_shippable(row: dict) -> bool:
+    """A BigPackageData row is shippable only when every grant item resolves
+    to a real ItemData row. The client renders each pack's item icons via
+    DataManager.GetItemDataByID and CRASHES on a null row, so the corrupt
+    designer-note rows in the table (紫装备 has no items at all; 蓝装备/卖时装！
+    reference item ids 1000/10000 that don't exist) must never be pushed."""
+    real = _real_item_ids()
+    found = False
+    for prefix in ("XD", "QJ", "NQ"):
+        for i in range(1, 5):
+            iid = row.get(prefix + "ItemID%d" % i)
+            if not iid:
+                continue
+            found = True
+            if str(iid) not in real:
+                return False
+    iid5 = row.get("ItemID5")
+    if iid5:
+        found = True
+        if str(iid5) not in real:
+            return False
+    return found
+
+
 def big_package_rewards(pack: dict, profession: int) -> list[tuple]:
     """Reward list for commercial grants: [(itemId, count, quality)].
 

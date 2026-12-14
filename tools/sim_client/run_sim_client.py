@@ -11,7 +11,7 @@ Usage:
 - invokes  mono tools/sim_client/bin/SimClient.exe
 - asserts the summary line, returns nonzero on any [FAIL]/decode exception
 """
-import argparse, os, re, signal, socket, subprocess, sys, tempfile, time
+import argparse, json, os, re, signal, socket, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BIN = os.path.join(ROOT, "tools", "sim_client", "bin")
@@ -69,6 +69,18 @@ def main():
     env["ATG_START_LEVEL"] = "80"
     if not args.no_fresh:
         env["ATG_FRESH_DB"] = "1"
+
+    # A scenario JSON may carry a top-level "env" object to override ATG_*
+    # server variables (e.g. {"env": {"ATG_START_LEVEL": "1"}} to test the
+    # level-1 welfare/mystery/big-sale big-pack layout instead of the default
+    # level-80 world the pre-existing scenarios were authored against).
+    if args.scenario.endswith(".json"):
+        try:
+            with open(args.scenario, encoding="utf-8") as fh:
+                scenario_env = json.load(fh).get("env") or {}
+            env.update({k: str(v) for k, v in scenario_env.items()})
+        except (OSError, ValueError):
+            pass
 
     # free_port() closes its probe socket before the server binds, so a port
     # can be stolen in between (rare under parallelism/leftover listeners).

@@ -396,6 +396,33 @@ def test_core_sweep_scenario():
     assert "push ret_accept_mission [520] decoded=request" in out, out
 
 
+def test_big_pack_scenario():
+    """Welfare / Mystery / ShopBigSale packs decoded by the ORIGINAL client:
+    request_big_pack (260->648) and request_special_big_pack (274->656) ship
+    the special_big_packs read_map keyed by the pack ID; buy_big_pack (272)
+    after funding via rewarded ads grants the pack (reward tips + state flip).
+    Also guards against the corrupt BigPackageData designer-note rows whose
+    item refs don't exist in ItemData (client GetItemDataByID crash)."""
+    from server import economy
+    from server import game_data as GD
+    rows = GD.game_tables().get("BigPackageData") or []
+    junk = [str(r.get("ID")) for r in rows
+            if not economy.big_package_shippable(r)]
+    assert "蓝装备" in junk and "卖时装！" in junk and "紫装备" in junk, junk
+    ids = [str(r.get("ID")) for r in rows
+           if economy.big_package_shippable(r)
+           and economy.big_package_eligible(economy._big_package_row(r), 1)]
+    assert set(ids) == {"1", "2", "3", "4", "7", "601", "606"}, ids
+    r = _run("tools/sim_client/scenarios/big_pack_flow.json")
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+    assert "push ret_request_big_pack [648] decoded=request" in out, out
+    assert "push ret_special_big_pack [656] decoded=request" in out, out
+    assert "special_big_packs.601.ID == 601" in out, out
+    assert "special_big_packs.601.state == 1" in out, out
+
+
 def test_diamond_shop_scenario():
     """Buy Diamond tab (shop type 4) decoded by the ORIGINAL client: the
     click sends ask_shop_list{type=4} and the server replies with an EMPTY

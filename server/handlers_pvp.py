@@ -734,6 +734,8 @@ class PvpHandlersMixin:
         blobs = []
         for r in (economy.GD.game_tables().get("BigPackageData") or []):
             pack = economy._big_package_row(r)
+            if not economy.big_package_shippable(r):
+                continue
             if not economy.big_package_eligible(pack, level):
                 continue
             state = 1 if db.get_progress(
