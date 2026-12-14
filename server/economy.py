@@ -132,6 +132,7 @@ for _iid, _row in GD.item_table().items():
     # The usable/one-shot items carry their granted amount in ItemData
     # Function (5001..5006 = coin/gold packs, 9001..9006 = potions, ...).
     _effect = _ec_int(_row.get("Function"))
+    _quality = _ec_int(_row.get("Quality"))
     if _iid in ITEMS:
         _it = ITEMS[_iid]
         if not _it.get("name") or "{#" in str(_it.get("name")):
@@ -139,12 +140,16 @@ for _iid, _row in GD.item_table().items():
         if _price:
             _it.setdefault("sell_price", _price)
         _it.setdefault("item_type", _itype)      # 3 potion, 7 add_coin, ...
+        if _quality:
+            _it.setdefault("quality", _quality)
         if _effect:
             _it.setdefault("use_effect", _effect)
     elif _price:
         ITEMS[_iid] = {"name": _name or str(_iid), "type": _typ,
                        "price": _price, "sell_price": _price,
                        "item_type": _itype}
+        if _quality:
+            ITEMS[_iid]["quality"] = _quality
         if _effect:
             ITEMS[_iid]["use_effect"] = _effect
 

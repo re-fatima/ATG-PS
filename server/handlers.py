@@ -2002,7 +2002,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             new_hp = min(hp + amount, max_hp)
             if new_hp != hp:
                 db.set_hp(char_id, new_hp)
-                self._refresh_attr_push(s, char_id)
+                # heal_broadcast keeps in-world observers' HP bars and damage
+                # boards in sync with the restore (aoi + 687 HP_UP popup).
+                self._refresh_attr_push(s, char_id, heal_broadcast=True)
         elif itype == "7":        # ADD_COIN -> money1
             db.add_currency(char_id, economy.CURRENCY_CASH, amount)
             self._refresh_attr_push(s, char_id)
@@ -2335,7 +2337,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             blobs = [P.encode_shop_item(
                         g["goods_id"], g["item_id"],
                         economy.PRICE_TYPE_BY_CURRENCY.get(g["currency"], 0),
-                        g["price"], limit=g.get("limit", 0))
+                        g["price"],
+                        limit=g.get("limit", 0),
+                        quality=economy.ITEMS.get(g["item_id"], {})
+                        .get("quality", 0))
                      for g in page]
             max_page = max(1, -(-len(goods) // page_size))
             s.push(P.RET_ASK_SHOP_LIST, {
@@ -2400,7 +2405,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             1: P.encode_shop_item(
                 good["goods_id"], good["item_id"],
                 economy.PRICE_TYPE_BY_CURRENCY.get(good["currency"], 0),
-                good["price"], limit=good.get("limit", 0)),
+                good["price"], limit=good.get("limit", 0),
+                quality=economy.ITEMS.get(good["item_id"], {})
+                .get("quality", 0)),
             2: shop_type,
             3: count,
         })
@@ -2428,7 +2435,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                            notify_comb: bool = False,
                            exp: int = None,
                            title_level: int = None,
-                           title_exp: int = None) -> tuple:
+                           title_exp: int = None,
+                           heal_broadcast: bool = False) -> tuple:
         """Recompute the equipped-set combat value, persist it and push an
         aoi_update_attribute so the character panel's combValue and the
         in-world weapon model refresh after equipping/unequipping/appraising.
@@ -2465,10 +2473,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             _t = db.get_title(char_id)
             title_level = _t["level"]
             title_exp = _t["exp"]
-        s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
+        blob = P.encode_aoi_update_attribute(
             char_id, cur_hp, exp, row["level"], hp, gold, diamond, power,
             weapon_id, W._equip_visual_parts(equip, row["profession"]),
-            ingot=ingot, title_level=title_level, title_exp=title_exp))
+            ingot=ingot, title_level=title_level, title_exp=title_exp)
+        s.push_raw(P.AOI_UPDATE_ATTRIBUTE, blob)
+        if heal_broadcast:
+            # the healing char's own session got the aoi above; keep every
+            # map observer's HP bar authoritative and play the HEALTH_UP
+            # popup (show_player_damage_board 687, DAMAGEBOARD_TYPE.PLAYER_HP_UP).
+            wp = getattr(s, "world_player", None)
+            if wp is not None:
+                self.server.world.broadcast_raw(
+                    wp.map_id, P.AOI_UPDATE_ATTRIBUTE, blob,
+                    exclude=char_id)
+                self.server.world.broadcast(
+                    wp.map_id, P.SHOW_PLAYER_DAMAGE_BOARD,
+                    {0: char_id, 1: cur_hp})
         if notify_comb and power > old_power:
             # comb_value_up_tip reuses the level-up overlay for gear gains:
             # it counts up from the previous combat value to the new one.
@@ -3910,6 +3931,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             {0: wp.char_id, 2: wp.movement_blob()})
         self.server.world.broadcast(
             wp.map_id, P.AOI_RELIFE_PLAYER, {0: char_blob})
+        # revive is a full heal: sync observers' HP bar + play the HP_UP popup
+        self._refresh_attr_push(s, row["id"], heal_broadcast=True)
 
     async def h_skill_level_up(self, s: Session, msg) -> None:
         db = self.server.db

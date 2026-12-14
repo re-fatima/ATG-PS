@@ -1011,3 +1011,57 @@ async def test_request_change_pk_mode(server):
         await asyncio.sleep(0.05)
         assert srv.db.get_character(char_id)["pk_mode"] == want
     await c.close()
+
+
+AOI_HP_SPEC = {0: "i", 1: "o", 2: "o", 3: "o", 5: "o"}
+
+
+async def _aoi_hp_for(c, char_id: int, timeout: float = 3.0) -> int:
+    """Return the target's hp field from an aoi_update_attribute push."""
+    for _ in range(8):
+        aoi = await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=timeout)
+        assert aoi is not None, "observer must get an aoi_update_attribute"
+        char = sproto.decode_typed(sproto.as_bytes(aoi.body[0]),
+                                   AOI_HP_SPEC)
+        if int(char[0]) != char_id:
+            continue
+        other = sproto.decode_typed(sproto.as_bytes(char[1]), {0: "i"})
+        return int(other.get(0, 0))
+    raise AssertionError("no aoi_update_attribute for char %r" % (char_id,))
+
+
+@pytest.mark.asyncio
+async def test_potion_heal_broadcasts_hp_to_map_observers(server):
+    """A potion heal in-world must reach every map observer: an
+    aoi_update_attribute (their HP bar) plus show_player_damage_board (687,
+    the DAMAGEBOARD_TYPE.PLAYER_HP_UP popup). Regression guard for a gap
+    where team-mates never saw a heal (their target's HP went stale)."""
+    srv, gate_port, game_port = server
+    c_b, b_id = await login_and_pick(game_port, "HealObserver",
+                                     account=fresh_account(srv))
+    c_a, a_id = await login_and_pick(game_port, "HealUser",
+                                     account=fresh_account(srv))
+    try:
+        srv.db.set_hp(a_id, 500)
+        srv.db.add_item(a_id, 9001, 2)          # Health Potion S (30k HP)
+        idx = srv.db.get_item_index(a_id, 9001)
+        assert idx is not None
+
+        # both players must actually be in the world on the same map
+        assert srv.world.get("11", a_id) is not None
+        assert srv.world.get("11", b_id) is not None
+
+        resp = await c_a.rpc(P.USE_ITEM, {0: idx})
+        assert resp.body[0] == 1
+
+        board = await c_b.next_push(P.SHOW_PLAYER_DAMAGE_BOARD, timeout=3)
+        assert board is not None, "observer must see the HP_UP damage board"
+        assert board.body[0] == a_id
+        assert board.body[1] > 500
+
+        hp = await _aoi_hp_for(c_b, a_id)
+        assert hp > 500, "observer HP bar must track the restored HP"
+        assert srv.db.get_hp(a_id)[0] > 500
+    finally:
+        await c_a.close()
+        await c_b.close()
