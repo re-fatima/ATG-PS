@@ -99,9 +99,31 @@ ITEMS[40101] = {"name": "Fashion Outfit", "type": "fashion", "slot": 3,
 # the APK ItemData table (server/data/game_tables.json). ItemData columns:
 # ID, Name(#{ref}), ItemType (2=equip, 6=badge, 16=fashion, 5/13/15/19=other),
 # Price (vendor/sell value), Stack. The server routes bag items by `type`.
+# Mapping mirrors GameDefine.ITEM_TYPE. Types missing from the map (ADD_COIN 7,
+# ADD_GOLD 8 handled below, ADD_DIAMOND 9, ADD_HONOR 10, ADD_EXP 11, DKP 12,
+# the RENAME 24/25 pseudo-kinds and EMPTY) are server-side currency/exp grants
+# and are NEVER bag items, so they are deliberately left unmapped.
 _ITEM_TYPE_OF = {
-    "2": "equipment", "5": "consumable", "6": "badge", "8": "gold",
-    "13": "consumable", "15": "package", "16": "fashion", "19": "consumable",
+    "2": "equipment",  # EQUIP
+    "3": "consumable",  # POTION
+    "4": "enhance",     # ENHANCE_ITEM
+    "5": "consumable",  # MISSION_ITEM
+    "6": "badge",
+    "8": "gold",        # ADD_GOLD (gold packs carry a Function amount)
+    "13": "consumable",  # SHOW (display/currency items, stored in the bag)
+    "14": "resource",   # RES
+    "15": "package",    # BOX
+    "16": "fashion",    # FASHION_EQUIP
+    "17": "consumable",  # SWIPE
+    "18": "remaining",  # REMAIN
+    "19": "consumable",  # EXCHANGE
+    "20": "package",    # LOCK1 (timed/level-locked box)
+    "21": "package",    # LOCK2
+    "22": "consumable",  # BUFF
+    "23": "consumable",  # SCORE
+    "26": "consumable",  # RENAME
+    "27": "consumable",  # POTION_2
+    "28": "dance_tool",  # DANCE_TOOL
 }
 
 
@@ -124,10 +146,22 @@ def _price_base(value):
         return None
 
 
+# Currency/exp pseudo-rows (1001-1004 and the 200x grant-kinds) live in
+# ItemData but are NOT bag items — they are routed by
+# GD.currency_item_currency / add_exp, never by add_item.
+_CURRENCY_ITEM_IDS = frozenset((1001, 1002, 1003, 1004, 2001, 2002, 2003, 2004))
+
+
 for _iid, _row in GD.item_table().items():
+    if _iid in _CURRENCY_ITEM_IDS:
+        continue
     _name = GD.localize(_row.get("Name", ""))
     _itype = _row.get("ItemType", "")    # raw client enum number (see below)
     _typ = _ITEM_TYPE_OF.get(_itype, "consumable")
+    # Explicitly-mapped rows are baggable regardless of price (reward-packed
+    # SHOW/equip/mission rows); unmapped-but-priced rows keep the legacy
+    # "consumable" treatment (e.g. 5001..5006 coin/gold packs, ItemType 7).
+    _known = _itype in _ITEM_TYPE_OF
     _price = _price_base(_row.get("Price"))
     # The usable/one-shot items carry their granted amount in ItemData
     # Function (5001..5006 = coin/gold packs, 9001..9006 = potions, ...).
@@ -144,10 +178,15 @@ for _iid, _row in GD.item_table().items():
             _it.setdefault("quality", _quality)
         if _effect:
             _it.setdefault("use_effect", _effect)
-    elif _price:
+    elif _known or _price:
+        # Every real ItemData row is a legal bag item for the client
+        # (DataManager.GetItemDataByID), so it gets a definition here even when
+        # it has no vendor price (reward-only rows like daily-active 8901-8904
+        # or the 60001-60006 outfit equipment).
         ITEMS[_iid] = {"name": _name or str(_iid), "type": _typ,
-                       "price": _price, "sell_price": _price,
                        "item_type": _itype}
+        if _price:
+            ITEMS[_iid].update(price=_price, sell_price=_price)
         if _quality:
             ITEMS[_iid]["quality"] = _quality
         if _effect:
