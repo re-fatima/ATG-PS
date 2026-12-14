@@ -1607,6 +1607,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         attrs = self.server.db.list_item_attrs(char_id)
         equip_rows, badge_rows, fashion_rows, item_rows = [], [], [], []
         for r in self.server.db.list_items(char_id):
+            if r["item_id"] not in economy.VALID_ITEM_IDS:
+                # The Bag's sub-tab filters dereference the real ItemData row
+                # for EVERY slot (ItemContainerTool.GetTargetTypeItem), so a
+                # bag item with no synchronized ItemData row is a client
+                # NullReference on tab click. Legacy fixture ids must stay
+                # server-side; keep the DB counts but don't mirror them.
+                log.info("hiding untabbed item %s from the backpack",
+                         r["item_id"])
+                continue
             idef = economy.ITEMS.get(r["item_id"], {})
             stack = attrs.get(r["item_id"], {})
             blob = P.encode_item_stack(
@@ -2025,6 +2034,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                    {0: index_id, 1: 3, 3: item_type})
             return
         item_id = brow["item_id"]
+        if item_id not in economy.VALID_ITEM_IDS:
+            # the auction list rides the real item id to every buyer's bag;
+            # a non-ItemData id would NullReference the Bag tabs.
+            s.respond(msg, {})
+            s.push(P.RET_CONSIGN_SALE_ITEM, {0: index_id, 1: 3, 3: item_type})
+            return
         attrs = db.get_item_attr(char_id, item_id)
         quality = attrs.get("quality") or \
             (economy.ITEMS.get(item_id, {}) or {}).get("quality") or 0

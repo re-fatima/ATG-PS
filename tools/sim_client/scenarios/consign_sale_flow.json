@@ -54,7 +54,7 @@
       "see": [ {"tag": "ret_consign_ask_my_items",
                 "save":  [{"path": "consign_items.1.id", "var": "listingId"}],
                 "expect": {"success": 0, "HasConsign_items": true,
-                           "consign_items.1.itemId": "3",
+                           "consign_items.1.itemId": "20003",
                            "consign_items.1.price": 5000,
                            "consign_items.1.stack": 1}} ] },
     { "drain": true },
@@ -67,7 +67,7 @@
       "see": [ {"tag": "ret_consign_ask_items_info",
                 "expect": {"curPage": 1, "maxPage": 1, "success": 0,
                            "HasConsign_items": true,
-                           "consign_items.1.itemId": "3"}} ] },
+                           "consign_items.1.itemId": "20003"}} ] },
     { "drain": true },
 
     { "rpc": "consign_cancel_sale", "mode": "fb",

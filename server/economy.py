@@ -59,9 +59,17 @@ ITEMS = {
     30: {"name": "Leather Jacket", "type": "fashion", "slot": 3, "price": 2000},
     31: {"name": "Street Suit", "type": "fashion", "slot": 3, "price": 6000},
     40: {"name": "Starter Crate", "type": "package", "price": 1500,
-         "contents": {1: 3, 2: 5}},
+         "contents": {9001: 3, 9002: 5}},
 }
 ITEMS.update(REAL_ITEMS)
+
+# Real ItemData ids the client can render in a bag container. The Bag's
+# sub-tab filters (BackPackRootLogic.OnClickShowEquipItem -> ItemContainerTool
+# GetTargetTypeItem) dereference DataManager.GetItemDataByID(id).Type for
+# EVERY bag slot, so an item whose id has no ItemData row is a NullReference
+# on tab click -> the client freezes. The legacy fixture ids 1..40 below are
+# server-only; encode paths are guarded against mirroring them to the client.
+VALID_ITEM_IDS = frozenset(GD.item_table())
 # weapons are equipment with slot 0 and `atk` as power; the item subtype is
 # the equip slot (0 weapon, 1 head, 2 body, 3 leg, 4 belt, 5 necklace) and
 # the weapon class must equal the character's profession.
@@ -254,20 +262,25 @@ PRICE_TYPE_BY_CURRENCY = {v: k for k, v in CURRENCY_BY_PRICE_TYPE.items()}
 # in the real ItemData/ShopData tables; the sim scenarios and mission table
 # still buy them, so they live on as the BIGSALE_SHOP tab (type 2), reachable
 # through buy_shop_item's global goods fallback.
+# The items are REAL ItemData rows now (9001/9002/9003 potions, 5001 gold
+# card, 20003 body armor, 20001/20101/20201 weapons for profession 1 (the
+# sim scenarios), 50001/50002 badges, 40101/40201 fashion, 7000 starter pack)
+# so bought goods render in the Bag; the fixture ids 1..40 must never be sold
+# to the client again.
 LEGACY_SHOP_GOODS = [
-    {"goods_id": 101, "item_id": 1, "count": 1, "currency": 1, "price": 250},
-    {"goods_id": 102, "item_id": 2, "count": 5, "currency": 1, "price": 600},
-    {"goods_id": 103, "item_id": 3, "count": 1, "currency": 1, "price": 3000},
-    {"goods_id": 104, "item_id": 4, "count": 1, "currency": 2, "price": 10},
-    {"goods_id": 105, "item_id": 5, "count": 10, "currency": 2, "price": 25},
-    {"goods_id": 106, "item_id": 40, "count": 1, "currency": 1, "price": 1500},
-    {"goods_id": 201, "item_id": 10, "count": 1, "currency": 1, "price": 8000},
-    {"goods_id": 202, "item_id": 11, "count": 1, "currency": 1, "price": 15000},
-    {"goods_id": 203, "item_id": 12, "count": 1, "currency": 2, "price": 60},
-    {"goods_id": 301, "item_id": 20, "count": 1, "currency": 1, "price": 5000},
-    {"goods_id": 302, "item_id": 21, "count": 1, "currency": 1, "price": 9000},
-    {"goods_id": 303, "item_id": 30, "count": 1, "currency": 1, "price": 2000},
-    {"goods_id": 304, "item_id": 31, "count": 1, "currency": 2, "price": 20},
+    {"goods_id": 101, "item_id": 9001, "count": 1, "currency": 1, "price": 250},
+    {"goods_id": 102, "item_id": 9002, "count": 5, "currency": 1, "price": 600},
+    {"goods_id": 103, "item_id": 20003, "count": 1, "currency": 1, "price": 3000},
+    {"goods_id": 104, "item_id": 5001, "count": 1, "currency": 2, "price": 10},
+    {"goods_id": 105, "item_id": 9003, "count": 10, "currency": 2, "price": 25},
+    {"goods_id": 106, "item_id": 7000, "count": 1, "currency": 1, "price": 1500},
+    {"goods_id": 201, "item_id": 20001, "count": 1, "currency": 1, "price": 8000},
+    {"goods_id": 202, "item_id": 20101, "count": 1, "currency": 1, "price": 15000},
+    {"goods_id": 203, "item_id": 20201, "count": 1, "currency": 2, "price": 60},
+    {"goods_id": 301, "item_id": 50001, "count": 1, "currency": 1, "price": 5000},
+    {"goods_id": 302, "item_id": 50002, "count": 1, "currency": 1, "price": 9000},
+    {"goods_id": 303, "item_id": 40101, "count": 1, "currency": 1, "price": 2000},
+    {"goods_id": 304, "item_id": 40201, "count": 1, "currency": 2, "price": 20},
 ]
 
 # shops: shop_id -> goods list (real TOOL/EQUIP + legacy BIGSALE + car shop 9)
@@ -401,20 +414,23 @@ def goods_by_id(goods_id: int):
 
 # --- missions ---------------------------------------------------------------
 MISSIONS = {
+    # buy/reward item ids are REAL ItemData rows (9001/9002 potions,
+    # 20001 class-1 fist weapon, 20003 class-1 chest) — mission rewards land
+    # in the bag, so legacy fixture ids would freeze the client's Bag tabs.
     1001: {
         "name": "Stock Up",
         "type": "buy",
-        "item_id": 1,
+        "item_id": 9001,
         "count": 2,
-        "reward": {"gold": 1000, "diamond": 2, "items": {2: 2}},
+        "reward": {"gold": 1000, "diamond": 2, "items": {9002: 2}},
         "next": 1002,
     },
     1002: {
         "name": "Armed and Ready",
         "type": "buy",
-        "item_id": 10,
+        "item_id": 20001,
         "count": 1,
-        "reward": {"gold": 3000, "diamond": 5, "items": {3: 1}},
+        "reward": {"gold": 3000, "diamond": 5, "items": {20003: 1}},
         "next": None,
     },
     2001: {
@@ -422,7 +438,7 @@ MISSIONS = {
         "type": "visit",
         "map_id": MAIN_CITY_MAP,
         "count": 1,
-        "reward": {"gold": 800, "diamond": 1, "items": {1: 3}},
+        "reward": {"gold": 800, "diamond": 1, "items": {9001: 3}},
         "next": None,
     },
 }
@@ -575,15 +591,17 @@ SKILL_LEVELUP_COST = 1000       # gold per skill level
 #   21133 Punk       Lv.3 Atk 30 Hp 4480 Def 120  (model NPC_Nan_015)
 #   61101 Office lady Lv.6 Atk 90 Hp 2500 Def 150 (model NPC_Nv_002)  (boss)
 NPC_KINDS = {
+    # loot ids are REAL ItemData rows (9001/9002/9003 = heal potions, 5001 =
+    # gold card) — a bag item with no ItemData row freezes the Bag subtabs.
     1: {"name": "RepairMan", "npcdataid": "21131", "level": 1, "max_hp": 60,
         "damage": 6, "exp": 40, "gold": 80,
-        "loot": {1: (0.5, 1), 2: (0.4, 2)}},
+        "loot": {9001: (0.5, 1), 9002: (0.4, 2)}},
     2: {"name": "Horro", "npcdataid": "21132", "level": 2, "max_hp": 120,
         "damage": 12, "exp": 90, "gold": 200,
-        "loot": {10: (0.15, 1), 1: (0.6, 2)}},
+        "loot": {9002: (0.15, 1), 9001: (0.6, 2)}},
     3: {"name": "Punk", "npcdataid": "21133", "level": 3, "max_hp": 300,
         "damage": 25, "exp": 300, "gold": 800,
-        "loot": {11: (0.08, 1), 20: (0.2, 1)}},
+        "loot": {9003: (0.08, 1), 5001: (0.2, 1)}},
 }
 
 # guild boss guardians (enter_guild_boss_scene): real NpcData rows 9001xx

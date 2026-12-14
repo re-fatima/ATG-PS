@@ -508,10 +508,10 @@ async def test_open_item_package(server):
     assert resp is not None
     contents = [sproto.decode_typed(e, {0: "s", 1: "i", 3: "i"})
                 for e in decode_object_array(resp.body[0])]
-    assert {int(x[0]): x[1] for x in contents} == {1: 3, 2: 5}
+    assert {int(x[0]): x[1] for x in contents} == {9001: 3, 9002: 5}
     assert srv.db.get_item_count(char_id, 40) == 0
-    assert srv.db.get_item_count(char_id, 1) == 3
-    assert srv.db.get_item_count(char_id, 2) == 5
+    assert srv.db.get_item_count(char_id, 9001) == 3
+    assert srv.db.get_item_count(char_id, 9002) == 5
     await c.close()
 
 

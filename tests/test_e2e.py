@@ -579,7 +579,7 @@ async def test_open_world_kill_flow(server):
         assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= \
             gold0 + 80
         assert (srv.db.get_character(char_id)["exp"] or 0) >= exp0 + 40
-        assert srv.db.get_item_count(char_id, 1) >= 1
-        assert srv.db.get_item_count(char_id, 2) >= 2
+        assert srv.db.get_item_count(char_id, 9001) >= 1
+        assert srv.db.get_item_count(char_id, 9002) >= 2
     finally:
         await c.close()

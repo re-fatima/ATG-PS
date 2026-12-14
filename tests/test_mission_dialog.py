@@ -78,7 +78,7 @@ async def test_update_misison_complete_pays_and_chains_next(server):
         assert nxt is not None, "the chain must auto-accept the next mission"
         assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
             before + 1000
-        assert srv.db.get_item_count(char_id, 2) >= 2
+        assert srv.db.get_item_count(char_id, 9002) >= 2   # real potion reward
         assert await c.next_push(P.SYNC_MISSION, timeout=3) is not None
     finally:
         await c.close()

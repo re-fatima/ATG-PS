@@ -116,9 +116,12 @@ async def test_mission_accept_buy_complete_flow(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Quester")
 
-    mission_id = 1001   # type=buy, item 1 x2 -> next 1002
+    mission_id = 1001   # type=buy, 9001 (紧急止血药) x2 -> next 1002
     mdef = economy.MISSIONS[mission_id]
-    good = economy.find_shop_good(mdef["item_id"])
+    # the mission's item is sold by the cheap legacy potion good (101) too;
+    # goods_by_id(101) keeps the flow independent of the expensive real rows.
+    good = economy.goods_by_id(101)
+    assert good["item_id"] == mdef["item_id"]
 
     # accept; the result is pushed as ret_accept_mission(520) {missionId s, quality, ret}
     resp = await c.push_rpc(P.ACCEPT_MISSION, {0: str(mission_id)}, P.RET_ACCEPT_MISSION)
@@ -248,6 +251,37 @@ async def test_use_item_grants_currency_and_heals(server):
     await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
     assert db.get_currency(char_id, economy.CURRENCY_INGOT) == before + 100
 
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_bag_sync_hides_untabbed_legacy_ids(server):
+    """BackPackRootLogic.OnClickShowEquipItem -> ItemContainerTool filters the
+    active Bag sub-tab by ItemData.ItemType for EVERY slot; an item whose id
+    has no real ItemData row is a NullReference on tab click (the client
+    freezes). _sync_backpack must therefore drop legacy fixture ids (1..40)
+    from the wire while keeping their DB counts."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "BagTabs")
+    srv.db.add_item(char_id, 1, 3)      # legacy Health Potion (no ItemData)
+    srv.db.add_item(char_id, 9001, 2)   # real potion
+
+    # any backpack-sync trigger works; use_item runs _sync_backpack after the
+    # stack update (and restores the real potion count so it stays in the bag)
+    idx = srv.db.get_item_index(char_id, 9001)
+    await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
+
+    # item pack sync (611) is the CONSUMABLE container for a potion
+    push = await c.next_push(P.SYNC_ITEM_PACK, timeout=3)
+    assert push is not None, "bag sync must be pushed"
+    blobs = decode_object_array(push.body[0])
+    seen = [sproto.decode_typed(b, {1: "s"})[1] for b in blobs]
+    assert "1" not in seen, "legacy fixture id must never reach the bag wire"
+    assert "9001" in seen, "the real potion must still sync"
+
+    # the fixture stack remains in the DB (server-side counts preserved)
+    assert srv.db.get_item_count(char_id, 1) == 3
+    assert srv.db.get_item_count(char_id, 9001) == 1
     await c.close()
 
 

@@ -29,7 +29,7 @@ from tests.test_economy import (decode_object_array, fresh_account,
 
 CONSIGN_ITEM_SPEC = {0: "i", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i",
                      6: "i", 7: "i"}
-ITEM_ID = 1          # Health Potion (consumable)
+ITEM_ID = 9001       # 紧急止血药 (a REAL ItemData row the client can render)
 CONSIGN_TYPE = 0     # client GameDefine.ITEM_TYPE consumed by the sell UI
 
 
