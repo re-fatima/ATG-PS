@@ -402,6 +402,23 @@ def test_copy_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_survive_scene_flow_scenario():
+    """Survive run end-to-end through the ORIGINAL client: enter -> the
+    transport tower respawn (enter_teleport_point 251 must NOT scene-switch)
+    -> leave_copy_scene warps back to the city via enter_map. Pins the fixed
+    handler semantics with the real Mono sproto decoder."""
+    r = _run(os.path.join(SCENARIOS, "survive_scene_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc enter_survive_batttle [246] sent (fire-and-forget)" in out, out
+    assert "push npc_create [509] decoded=request" in out, out
+    assert "rpc enter_teleport_point [251] sent (fire-and-forget)" in out, out
+    assert "rpc leave_copy_scene [108] sent (fire-and-forget)" in out, out
+    assert "push enter_map [503] decoded=request" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_item_flow_scenario():
     """Item-state flows decoded by the ORIGINAL client: unequip_item (117)
     pushes update_item(525) + sync_backpack_item(592), change_item_state (240)
