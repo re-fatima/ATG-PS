@@ -129,6 +129,7 @@ class PvpHandlersMixin:
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: cdef["countdown"]})
         self._push_money_copy_reward(s, cdef)
+        self._push_exp_copy_info(s, cdef)
         log.info("char %s entered copy scene %s%s", row["name"], copy_id,
                  " (local)" if local else "")
 
@@ -162,6 +163,30 @@ class PvpHandlersMixin:
         s.push(P.NOTICE_MONEY_COPY_REWARD,
                {0: sproto.encode_object_array(
                    [P.encode_reward_item(1001, gold)])})
+
+    def _push_exp_copy_info(self, s: Session, cdef: dict) -> None:
+        """notice_copy_scene_info(683) for EXP copies (sub_type 12): the
+        client's ExpBattleInfoRootLogic.UpdateInfo renders the battle panel
+        from it (WaveLabel = parm1/GroupCount, EnemyLabel = parm2/
+        (WaveEnemyNum(index)*WaveCount), AllKillLabel = parm3/total), with
+        the time field as a server clock (server-seconds left on the group).
+        The DailyExpData id is the copy's map id (223-229).
+        """
+        if int(cdef.get("sub_type", 0)) != 12:
+            return
+        drow = next((r for r in GD.game_tables().get("DailyExpData", [])
+                     if r.get("ID") == s.copy_scene["map_id"]), None)
+        if drow is None:
+            return
+        group_time = max(1, int(drow.get("GroupTime") or 60))
+        s.push(P.NOTICE_COPY_SCENE_INFO, {
+            0: drow["ID"],              # id: DailyExpData row
+            1: 0,                       # index: wave within the group
+            2: int(time.time()) + group_time,
+            3: 0,                       # parm1: groups cleared
+            4: 0,                       # parm2: kills this wave
+            5: 0,                       # parm3: total kills
+        })
 
     def _scuffle_def(self):
         """(ScuffleData row, CopySceneData row) for the violent-street PVP copy."""

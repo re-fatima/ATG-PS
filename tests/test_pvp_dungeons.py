@@ -318,6 +318,40 @@ async def test_cash_copy_scene_handoff_and_local_kills(server):
 
 
 @pytest.mark.asyncio
+async def test_exp_copy_pushes_scene_info(server):
+    """EXP copies (sub_type 12) must push notice_copy_scene_info(683) on
+    entry: the client's ExpBattleInfoRootLogic renders the battle panel
+    (timer/kill counters) from it and without it the EXP stage shows a dead
+    panel even though the scene loaded."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "ExpCopy")
+    try:
+        exp = [cid for cid, d in economy.COPY_SCENES.items()
+               if int(d.get("sub_type", 0)) == 12]
+        assert exp
+        cdef = economy.COPY_SCENES[exp[0]]
+        drow = next(r for r in GD.game_tables().get("DailyExpData", [])
+                    if r.get("ID") == cdef["map_id"])
+        assert drow, "the EXP copy map must have a DailyExpData row"
+
+        srv.db._conn.execute(
+            "UPDATE characters SET level=? WHERE id=?", (10, char_id))
+        srv.db._conn.commit()
+
+        cd = await _enter_copy(c, str(exp[0]))
+        assert cd is not None
+        info = await c.next_push(P.NOTICE_COPY_SCENE_INFO)
+        assert info is not None, "EXP copy entry must push the battle panel info"
+        body = info.body
+        assert body[0] == cdef["map_id"], "id = the DailyExpData row id"
+        assert body[1] == 0, "starts at wave index 0"
+        assert body[2] > 0, "time = a server timestamp"
+        assert body[3] == 0 and body[4] == 0 and body[5] == 0
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_copy_scene_unknown_id_rejected(server):
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "LostDiver")
