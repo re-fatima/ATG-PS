@@ -734,7 +734,8 @@ def test_guild_scenario():
     assert "FAILURES=0" in re_summary(out), out
     assert "rpc request_guild_map_info [319] sent (fire-and-forget)" in out, out
     assert "push ret_request_guild_map_info [689] decoded=request" in out, out
-    assert "expect guild_map_info.101.state == 0" in out, out
+    # unowned city node reads state 1 (capturable) for a fresh character
+    assert "expect guild_map_info.101.state == 1" in out, out
     assert "rpc request_domin_info [310] sent (fire-and-forget)" in out, out
     assert "push ret_domin_info [684] decoded=request" in out, out
     assert "expect domin_infos.1.state == 0" in out, out

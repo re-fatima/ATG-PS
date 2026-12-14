@@ -5,6 +5,20 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — Mono sim suite unblocked; guild city `state` pinned
+
+- **The `tools/sim_client` suite now runs in the sandbox** (mono-runtime +
+  mono-mcs installed), so the ORIGINAL `Assembly-CSharp.dll` scenarios are no
+  longer skipped. Full run: **66 passed, 0 failed** (~5.5 min).
+- Running it surfaced one stale expectation: `guild.json` asserted
+  `guild_map_info.101.state == 0` for a fresh unguilded character, but the
+  server (correctly) sends **state 1**. Verified against
+  `analysis/GuildCityItemLogic.cs`: the capture button / OKCancelBox ->
+  `enter_guild_city_scene` (322) renders **only for state == 1** (city not
+  owned by my guild), while state 2 = owned node (claim button). Unowned
+  nodes must be state 1 or no player could ever attempt a capture.
+  Scenario + test assertion updated to state 1 with an explanatory note.
+
 ## 2026-12-10 (revival sweep) — equip_inhert EXP transfer preserves the source
 
 - **`equip_inhert` (184): both items now survive.** The v235 client's

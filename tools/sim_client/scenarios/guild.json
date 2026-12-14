@@ -28,13 +28,15 @@
     {"rpc": "map_ready", "mode": "fb", "request": {}},
     {"pump": 1.0},
 
-    {"rpc": "request_guild_map_info", "mode": "fb", "request": {}},
+    {"rpc": "request_guild_map_info", "mode": "fb",
+     "note": "State 1 = capturable (GuildCityItemLogic renders the capture button / OKCancelBox only for state==1, i.e. an unowned city); state 2 = owned. A fresh unguilded char sees every unowned node as state 1.",
+     "request": {}},
     {"wait_pushes": 2.0,
      "see": [{"tag": "ret_request_guild_map_info",
               "expect": {"guild_map_info.101.id": "101",
                          "guild_map_info.105.id": "105",
                          "guild_map_info.101.guildId": 0,
-                         "guild_map_info.101.state": 0}}]},
+                         "guild_map_info.101.state": 1}}]},
 
     {"rpc": "request_domin_info", "mode": "fb", "request": {}},
     {"wait_pushes": 2.0,
