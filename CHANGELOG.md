@@ -5,6 +5,38 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (account-progress sweep)
+
+- **Full garage model for mounts.** `ret_mount_info` / `RET_MOUNT_EQUIP` now
+  list EVERY owned car, not just the selected one — `PlayerCarRootLogic.Reset`
+  stores the push as `Dictionary<string, mount>` keyed by mount ID, so any
+  missing car would silently vanish from the panel. Ownership is the union of
+  the per-mount `car_colors` map (every purchase persists its default color)
+  plus the legacy `characters.car_id`. `use_mount` rides the garage and
+  `mount_use_color` accepts any owned car; a `MOUNT_EQUIP` id is a STRING.
+- **`tests/test_account_max.py::test_level1_to_maxed_account`** exercises a
+  full account lifecycle from a fresh level-1 character to a maxed one:
+  create → farm/level → appraise+enhance gear → profession/weapon skills
+  learned+leveled+pinned → badge fragment grant/merge/equip → buy every car +
+  ride + color → slot spins + pity → level/VIP/retrieve/welfare claims →
+  reconnect persistence on the SAME account and isolation from a second one.
+- **`economy.ITEMS` now defines every real ItemData row** (560 → 669), not just
+  price-bearing ones: reward-only rows the server actually grants (daily-active
+  chests 8901-8904, outfit equipment 60001-60006, mission items 90001-90015)
+  now carry baggable `type`/slot metadata for container routing + use-effects.
+  `_ITEM_TYPE_OF` mirrors `GameDefine.ITEM_TYPE`; currency/exp pseudo-rows
+  (1001-1004, 2001-2004) stay out of the bag (routed via `currency_item_currency`
+  / `add_exp`) and unknown-type priced rows keep the legacy consumable mapping.
+  `tests/test_item_integrity.py` pins the invariants: every non-synthetic
+  `ITEMS` id references a real ItemData row (client `GetItemDataByID`), every
+  grant-table id has a baggable definition, and currency pseudo-rows never bag.
+- **Level-gating parity.** `_require_char` re-reads the live character row for
+  level-gated handlers (level rewards, retrieve, shop windows, big packs) so
+  the pick-time snapshot never goes stale; starter gear tier follows the
+  starting level (LVL1 at 1-10 → LVL8 at 71-80); `START_LEVEL` config added.
+- Full suite: **299 python tests pass** (68 sim scenarios skipped here —
+  no `mono` in this environment); `tools/check_protocol_specs.py` 0 issues.
+
 ## 2026-12-10 (revival sweep) — sim suite back to green + real-ItemData copy rewards
 
 - **All 67 `tests/test_sim_client.py` scenarios pass again** (was 63 pass /

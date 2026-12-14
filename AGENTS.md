@@ -3,6 +3,29 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, account-progress sweep)
+
+- **`economy.ITEMS` defines EVERY real ItemData row** (669). Invariant to keep:
+  any id the server puts in a gameitem blob must exist in the APK `ItemData`
+  table (the client calls `DataManager.GetItemDataByID` and null-crashes
+  otherwise) AND in `economy.ITEMS` (for `type`/container/use routing).
+  `_ITEM_TYPE_OF` mirrors `GameDefine.ITEM_TYPE`; the currency/exp pseudo-rows
+  (1001-1004, 2001-2004) are deliberately excluded — they route via
+  `currency_item_currency` / `add_exp`, never `add_item`. The only non-ItemData
+  ids in ITEMS are the 13 legacy synthetic test items (1-40), never reachable
+  by a real client flow. `tests/test_item_integrity.py` pins all of this.
+- **Mounts = a garage, not one car.** The client stores `ret_mount_info` as a
+  `Dictionary<string, mount>` keyed by mount ID (`PlayerCarRootLogic.Reset`),
+  so the server must list EVERY owned car in the push. Ownership = union of the
+  per-mount `car_colors` map + legacy `characters.car_id`
+  (`_owned_car_ids`, `_mount_blobs`). `MOUNT_EQUIP` id is a STRING.
+- **Level-gated handlers read the live row.** `_require_char` re-fetches the
+  character by id instead of trusting the stale pick snapshot (level rewards,
+  retrieve, shop windows, big packs).
+- `tests/test_account_max.py` drives a fresh level-1 account to maxed across
+  every subsystem and back through a re-login; `START_LEVEL` config overrides
+  the creation level. Full suite 299 pass here (sim scenarios need mono).
+
 ## Latest changes (2026-12-10, slot odds now from the real table + shop wire Mono-verified)
 
 - **Slot machine outcomes are weighted by the REAL `SlotData` columns** —
