@@ -1,0 +1,42 @@
+{
+  "name": "welfare2_flow",
+  "description": "Welfare wire-map sweep under the ORIGINAL client: request_daily_active (261->649 read_map daily_actives/daily_rewards), request_daily_buy (258->646 read_map daily_buys), request_invest_pack (257->645 read_map invest_pack), require_vip_info (299->678 single vip obj). Each ret push has a NetReceiver handler (ret_request_daily_active_handler / ret_request_daily_buy_handler / ret_request_invest_pack_handler / ret_require_vip_info_handler) that WaitResponse-close + seats PlayerData.welfareData, so any map/object wire mismatch (the read_map-by-ID bug class) would desync the client. Also claims the daily-active score tier it CAN (level-1 band) — score is 0 on a fresh char so the require path should return ack 1 (not claimable), exercising the guard. Runs at ATG_START_LEVEL=1 so the daily-active reward band is rows 1-4 (LvMin 1..LvMax 20).",
+  "env": {"ATG_START_LEVEL": "1"},
+  "steps": [
+    {"rpc": "visitor", "request": {}, "save": [{"path": "id", "var": "accountId"}, {"path": "key", "var": "accountKey"}], "expect": {"state": 0}},
+    {"rpc": "verfiy", "request": {"id": "$accountId", "key": "$accountKey", "versionCode": "1.012.017"}, "save": [{"path": "session", "var": "sessionId"}], "expect": {"state": 0, "dataVersionCode": "235"}},
+    {"rpc": "login", "request": {"session": "$sessionId", "id": "$accountId", "logintype": 1, "version": "1.012.017", "unityVersion": "Unity4.7", "serverId": 1}, "expect": {"dataVersionCode": "235"}},
+    {"rpc": "character_list"},
+    {"rpc": "character_create", "request": {"character": {"name": "MonoWelf2", "profession": 0}}, "save": [{"path": "character.id", "var": "charId"}], "expect": {"errno": 0}},
+    {"rpc": "request_daily_active", "mode": "fb", "request": {},
+     "note": "ret_request_daily_active(649) push {daily_actives map, daily_rewards map, score} closes the 261 wait box"},
+    {"wait_pushes": 2.5, "see": [{"tag": "ret_request_daily_active", "expect": {
+       "daily_actives.10.ID": "10", "daily_actives.10.count": 0, "daily_actives.10.Type": 9,
+       "daily_actives.20.ID": "20", "daily_actives.20.Type": 4,
+       "daily_rewards.1.ID": "1", "daily_rewards.1.state": 0,
+       "daily_rewards.4.ID": "4", "daily_rewards.4.state": 0,
+       "score": 0}}]},
+    {"rpc": "require_daily_active_reward", "mode": "fb", "request": {"ID": "1"},
+     "note": "fresh char has score 0 < tier 1 threshold 50; server acks {0:1} (no push, no grant)"},
+    {"pump": 1.0},
+    {"rpc": "request_daily_buy", "mode": "fb", "request": {},
+     "note": "ret_request_daily_buy(646) read_map daily_buys keyed by ID"},
+    {"wait_pushes": 2.5, "see": [{"tag": "ret_request_daily_buy", "expect": {
+       "daily_buys.1.ID": "1", "daily_buys.1.state": 0,
+       "daily_buys.3.ID": "3", "daily_buys.3.state": 0}}]},
+    {"rpc": "request_invest_pack", "mode": "fb", "request": {},
+     "note": "ret_request_invest_pack(645) read_map invest_pack keyed by ID; all 17 rows unowned (state -1)"},
+    {"wait_pushes": 2.5, "see": [{"tag": "ret_request_invest_pack", "expect": {
+       "invest_pack.0.ID": "0", "invest_pack.0.state": -1,
+       "invest_pack.1.ID": "1", "invest_pack.1.state": -1,
+       "invest_pack.9.ID": "9", "invest_pack.9.state": -1}}]},
+    {"rpc": "require_vip_info", "mode": "fb", "request": {},
+     "note": "ret_require_vip_info(678) single vip obj {id,count,state}; monthly card id '1' starts unowned (state -1)"},
+    {"wait_pushes": 2.5, "see": [{"tag": "ret_require_vip_info", "expect": {
+       "vip.id": "1", "vip.count": 0, "vip.state": -1}}]},
+    {"rpc": "require_vip_reward", "mode": "fb", "request": {},
+     "note": "card not owned -> the 300/679 claim stays dormant; server acks empty and does NOT push 679"},
+    {"pump": 1.0},
+    {"rpc": "character_list"}
+  ]
+}

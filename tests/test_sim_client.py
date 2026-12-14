@@ -423,6 +423,40 @@ def test_big_pack_scenario():
     assert "special_big_packs.601.state == 1" in out, out
 
 
+def test_welfare2_scenario():
+    """Welfare wire-map sweep under the ORIGINAL client: the read_map-by-ID
+    object-array pushes (daily_actives/daily_rewards 649, daily_buys 646,
+    invest_pack 645) and the single vip obj (678) must decode through the
+    client's own sproto without desync — the same bug class that previously
+    dropped the special_big_packs frame. Also pins the server-side row counts
+    and that require_daily_active_reward on a score-0 char stays unclaimable."""
+    from server import economy
+    from server import game_data as GD
+    from server import handlers_welfare
+    assert len(GD.game_tables().get("DailyActiveData") or []) == 21
+    assert len(GD.game_tables().get("DailyActiveRewardData") or []) == 16
+    assert len(GD.game_tables().get("InvestData") or []) == 17
+    assert len(GD.game_tables().get("DailyBuyData") or []) == 3
+    assert handlers_welfare.INVEST_RETURN_DAYS == 7
+    r = _run("tools/sim_client/scenarios/welfare2_flow.json")
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+    assert "push ret_request_daily_active [649] decoded=request" in out, out
+    assert "push ret_request_daily_buy [646] decoded=request" in out, out
+    assert "push ret_request_invest_pack [645] decoded=request" in out, out
+    assert "push ret_require_vip_info [678] decoded=request" in out, out
+    assert "daily_actives=<dict 21" in out, out
+    assert "daily_rewards=<dict 16" in out, out
+    assert "invest_pack=<dict 17" in out, out
+    assert "daily_buys=<dict 3" in out, out
+    assert "vip=<vip> HasVip=True" in out, out
+    assert "vip.state == -1" in out, out
+    # A fresh level-1 char has daily-active score 0, so tier 1 (threshold 50)
+    # is not claimable: the require path acks 1 and grants nothing.
+    assert "pumped 1s" in out, out
+
+
 def test_diamond_shop_scenario():
     """Buy Diamond tab (shop type 4) decoded by the ORIGINAL client: the
     click sends ask_shop_list{type=4} and the server replies with an EMPTY

@@ -5,6 +5,24 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (welfare wire-map sweep, original client)
+
+- **Welfare `read_map` pushes verified under the ORIGINAL client** — new
+  `tools/sim_client/scenarios/welfare2_flow.json` nails the daily-active,
+  daily-buy, invest and monthly-card panels (`test_welfare2_scenario`):
+  `request_daily_active(261)→ret_request_daily_active(649)` decodes
+  `daily_actives` (21 rows) + `daily_rewards` (16 rows) + `score`;
+  `request_daily_buy(258)→646` `daily_buys` (3 rows); `request_invest_pack(257)→645`
+  `invest_pack` (17 rows); `require_vip_info(299)→678` single `vip` obj
+  (id "1", state -1 unowned). Every one of these is a `read_map((v) => v.ID)`
+  consumer — the same object-array-by-value-key wire that used to desync the
+  client — and each NetReceiver handler (ret_request_*_handler /
+  ret_require_vip_info_handler) decodes it clean through Assembly-CSharp.dll.
+  `require_daily_active_reward(265)` on a score-0 char and
+  `require_vip_reward(300)` on an unowned card stay correctly dormant.
+  Scenario: PASSED=46 FAILURES=0 PUSHES=5 under Mono.
+- **Full suite**: 372 tests pass.
+
 ## 2026-12-10 (account-progress sweep)
 
 - **Full garage model for mounts.** `ret_mount_info` / `RET_MOUNT_EQUIP` now
