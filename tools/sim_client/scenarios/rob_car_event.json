@@ -1,0 +1,115 @@
+{
+ "name": "rob_car_event",
+ "timeout": 12.0,
+ "steps": [
+  {
+   "rpc": "visitor",
+   "request": {},
+   "save": [
+    {
+     "path": "id",
+     "var": "accountId"
+    },
+    {
+     "path": "key",
+     "var": "accountKey"
+    }
+   ],
+   "expect": {
+    "state": 0
+   }
+  },
+  {
+   "rpc": "verfiy",
+   "request": {
+    "id": "$accountId",
+    "key": "$accountKey",
+    "versionCode": "1.012.017"
+   },
+   "save": [
+    {
+     "path": "session",
+     "var": "sessionId"
+    }
+   ],
+   "expect": {
+    "state": 0,
+    "dataVersionCode": "235"
+   }
+  },
+  {
+   "rpc": "login",
+   "request": {
+    "session": "$sessionId",
+    "id": "$accountId",
+    "logintype": 1,
+    "version": "1.012.017",
+    "unityVersion": "Unity4.7",
+    "serverId": 1,
+    "time": "$now"
+   }
+  },
+  {
+   "rpc": "character_list"
+  },
+  {
+   "rpc": "character_create",
+   "request": {
+    "character": {
+     "name": "MonoCarJack",
+     "profession": 1
+    }
+   },
+   "save": [
+    {
+     "path": "character.id",
+     "var": "charId"
+    }
+   ],
+   "expect": {
+    "errno": 0
+   }
+  },
+  {
+   "rpc": "character_pick",
+   "request": {
+    "id": "$charId"
+   },
+   "expect": {
+    "errno": 1
+   }
+  },
+  {
+   "wait_pushes": 4.0,
+   "see": [
+    {
+     "tag": "enter_map"
+    },
+    {
+     "tag": "main_player_create"
+    }
+   ]
+  },
+  {
+   "rpc": "local_npc_die",
+   "mode": "fb",
+   "note": "ROB_CAR event after a random-car theft (CitySimController sends {type} with no npcid); the server acks empty so the STRING npcid field is never fed an int.",
+   "request": {
+    "type": 2
+   }
+  },
+  {
+   "rpc": "local_npc_die",
+   "mode": "fb",
+   "request": {
+    "type": 6
+   }
+  },
+  {
+   "pump": 1.0
+  },
+  {
+   "rpc": "character_list"
+  }
+ ]
+}

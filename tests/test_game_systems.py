@@ -141,6 +141,27 @@ async def test_npc_counter_attack_uses_damage_board_push(server):
 
 
 @pytest.mark.asyncio
+async def test_local_npc_die_rob_car_event_acks_empty(server):
+    """local_npc_die (307) is the client's ROB_CAR/TARGET_ROB_CAR mission
+    event (CitySimController sends {type=2/6} with NO npcid). Field 0 is the
+    STRING npcid in the request class, so the reply must be EMPTY — an int
+    at tag 0 desyncs the Mono decode (read_string vs integer). The npc-miss
+    shape must ack empty too, never a typed-error frame."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "CarJack")
+    # rob-car event: {type: 2}, no npcid
+    resp = await c.rpc(P.LOCAL_NPC_DIE, {3: 2})
+    assert resp.body == {}
+    # TARGET_ROB_CAR event: {type: 6}
+    resp = await c.rpc(P.LOCAL_NPC_DIE, {3: 6})
+    assert resp.body == {}
+    # npc-death shape with a row id that is not on the world: empty ack
+    resp = await c.rpc(P.LOCAL_NPC_DIE, {0: "999999", 1: 0, 2: 0, 3: 0})
+    assert resp.body == {}
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_equip_and_unequip_flow(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Fashionista")

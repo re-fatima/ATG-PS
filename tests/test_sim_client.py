@@ -1408,3 +1408,17 @@ def test_guild_city_capture_scenario():
     assert "push count_down [553] decoded=" in out, out
     assert "pump decode exception" not in out, out
     assert r.returncode == 0, (out + r.stderr)
+
+
+def test_rob_car_event_scenario():
+    """local_npc_die (307) rob-car mission event through the REAL Mono
+    client: CitySimController sends {type=2/6} with no npcid after a car
+    theft. The server must ack EMPTY (field 0 is the STRING npcid in the
+    request class, so an int reply would desync); the transport must keep
+    decoding the final character_list probe cleanly."""
+    r = _run(os.path.join(SCENARIOS, "rob_car_event.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc local_npc_die [307] sent (fire-and-forget)" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)

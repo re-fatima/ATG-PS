@@ -3459,7 +3459,31 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                  npc_id, exp, gold)
 
     async def h_local_npc_die(self, s: Session, msg) -> None:
-        # client-confirmed npc death (copy scenes); treat as an attack result
+        """local_npc_die (307, fire-and-forget) — two client shapes.
+
+        * Rob-car MISSION EVENT: CitySimController sends `{type=2}` after
+          stealing a random car / `{type=6}` after a TARGET_ROB_CAR theft
+          (`isCurMissionTypeEnable(ROB_CAR/TARGET_ROB_CAR)`), with no npcid.
+          Field 0 is the STRING npcid in the request class, so the old
+          `{0:<int>}` bounce here desynced the Mono decode — ack empty.
+        * NPC-death confirm: `{npcid, x, z}` for the solo-copy kill flow —
+          handed to the attack path only when that npc is actually on the
+          world (else empty ack, never a typed-error frame).
+        """
+        wp = s.world_player
+        if wp is None:
+            return
+        ev_type = self._int(msg.body.get(3), 0)
+        if not msg.body.get(0) and ev_type in (2, 6):
+            log.info("char %d rob-car event type=%d", wp.char_id, ev_type)
+            s.respond(msg, {})
+            return
+        npc_id = self._int(msg.body.get(0))
+        npc = None if npc_id is None else self.server.world.get_npc(
+            wp.map_id, npc_id)
+        if npc is None:
+            s.respond(msg, {})
+            return
         await self.h_attack_local_npc(s, msg)
 
     def _add_title_exp(self, char_id: int, amount: int) -> tuple:

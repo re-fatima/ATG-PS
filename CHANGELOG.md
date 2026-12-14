@@ -5,6 +5,22 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — local_npc_die rob-car event wired
+
+- **`local_npc_die` (307) is NOT the solo-copy NPC-death report only.** The
+  v235 `CitySimController` ALSO uses it as the ROB_CAR / TARGET_ROB_CAR
+  MISSION EVENT: after stealing a random car it sends `{type=2}`, after a
+  target-car theft `{type=6}` (`isCurMissionTypeEnable(ROB_CAR/TARGET_ROB_CAR)`),
+  with **no npcid**. Field 0 is the STRING npcid in `local_npc_die.request`,
+  so the old `{0:<int>}` bounce here fed an integer into a string-slot
+  (`read_string`) — the exact wire-class of bug that desyncs sproto. The
+  handler now branches:
+  - Rob-car shape (`{type=2/6}`, no npcid) → logged, acked EMPTY.
+  - NPC shape with no matching world npc → acked EMPTY (never a typed-error
+    frame), only real world-npc ids reach the kill/attack path.
+- Tests: `test_local_npc_die_rob_car_event_acks_empty`
+  (`tests/test_game_systems.py`) and the `rob_car_event.json` Mono scenario
+  (307 fb ×2 → clean stream) registered as `test_rob_car_event_scenario`.
 
 ## 2026-12-10 (revival sweep) — guild city capture wired end-to-end
 

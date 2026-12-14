@@ -1909,6 +1909,15 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   (`consign_items.1.itemId`). Tests: `test_inherit_flow_scenario`,
   `test_consign_sale_flow_scenario` in tests/test_sim_client.py.
 
+## Latest changes (2026-12-10, revival sweep)
+
+- **`local_npc_die` (307) rob-car MISSION EVENT.** `CitySimController` uses
+  tag 307 for more than NPC deaths: after stealing a random car it sends
+  `{type=2}`, after a TARGET_ROB_CAR theft `{type=6}` (no npcid). Field 0 of
+  `local_npc_die.request` is the STRING `npcid`, so the handler acks those
+  EMPTY (an int bounce there desyncs read_string). A world-npc-miss ack is
+  empty too; only real ids reach the kill/attack path.
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235
