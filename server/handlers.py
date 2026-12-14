@@ -1875,13 +1875,17 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
             return
         item_id = brow["item_id"]
-        count = msg.body.get(1, 1)
         idef = economy.ITEMS.get(item_id, {})
         if idef.get("type") in ("equipment", "badge", "fashion"):
             # never let use_item destroy gear; the client only sends it for
             # consumables/packs and sends equip via equip_item instead.
             s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
             return
+        # SprotoType.use_item is {indexId(0), x(1), z(2)} — field 1/2 are the
+        # DANCE_TOOL placement position (ObjMainPlayer.UseDanceItem), NOT a
+        # quantity. Every other use sends only {0: indexId}; a use always
+        # consumes exactly one item (the real client has no bulk-use RPC).
+        count = 1
         if brow["count"] < count:
             s.push(P.RET_USE_ITEM, {0: 0, 1: index_id})
             return
@@ -1895,8 +1899,56 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         else:
             s.push(P.UPDATE_ITEM, P.encode_update_item(
                 P.CONTAINER_ITEM_BACKPACK, index_id))
-        self._apply_item_use(s, char_id, item_id)
+        if idef.get("item_type") == "28":
+            # DANCE_TOOL: place the world sound box (Function -> CityDanceData
+            # NpcID) at the reported x/z; _apply_item_use has no branch for
+            # it (no server-side stat change on consumption).
+            self._place_sound_box(s, row, idef,
+                                  self._int(msg.body.get(1)),
+                                  self._int(msg.body.get(2)))
+        else:
+            self._apply_item_use(s, char_id, item_id)
         self._sync_backpack(s, char_id)
+
+    def _place_sound_box(self, s: Session, row, idef: dict, x, z) -> None:
+        """Place a dance-tool sound box (ItemData 6001/6002) at x/z.
+
+        The item's Function column is the CityDanceData id (102 个人尬舞 /
+        104 公会尬舞) whose NpcID (80001/80002 = Sound1/Sound2, NpcData
+        FunctionType 3) is the world object other players see. We spawn that
+        NPC, broadcast npc_create to everyone on the map (including the
+        placer — the client itself never creates a local box), and remove it
+        after the dance's DurationTime via a scheduled local_npc_die.
+        """
+        wp = s.world_player
+        if wp is None or x is None or z is None:
+            return
+        dance_id = str(idef.get("use_effect") or "")
+        cd = next((r for r in GD.city_dance_rows()
+                   if str(r.get("ID")) == dance_id), None)
+        npcid = str((cd or {}).get("NpcID") or "")
+        if not npcid:
+            return
+        try:
+            economy.npc_kind_for_row(npcid)
+        except KeyError:
+            return
+        pos = {"x": x / 100.0, "y": 0.0, "z": z / 100.0, "o": 0.0}
+        npc = self.server.world.spawn_npc(int(npcid), wp.map_id, pos)
+        self.server.world.broadcast_raw(wp.map_id, P.NPC_CREATE,
+                                        P.encode_npc_create(npc.blob()))
+        delay = max(30, int((cd or {}).get("DurationTime") or 1800))
+        asyncio.create_task(self._despawn_sound_box(wp.map_id, npc.npc_id))
+        log.info("%s placed sound box %s@(%.2f,%.2f) npc=%s (%ds)",
+                 row["name"], dance_id, pos["x"], pos["z"], npcid, delay)
+
+    async def _despawn_sound_box(self, map_id: str, npc_id: int) -> None:
+        await asyncio.sleep(1800)
+        npc = self.server.world.npcs.get(map_id, {}).pop(npc_id, None)
+        if npc is not None:
+            npcid = economy.NPC_KINDS.get(npc.kind, {}).get("npcdataid", "")
+            self.server.world.broadcast(map_id, P.LOCAL_NPC_DIE,
+                                        {0: npcid, 3: 0})
 
     def _apply_item_use(self, s: Session, char_id: int, item_id: int) -> None:
         """Apply a use_item's server-side effect from its real ItemData.
@@ -1941,6 +1993,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             t_level, t_exp = self._add_title_exp(char_id, amount)
             self._refresh_attr_push(s, char_id,
                                     title_level=t_level, title_exp=t_exp)
+        elif itype == "19":
+            # EXCHANGE (car voucher, ItemData 9301..9307): the Function
+            # column is the CarData mount id; persist it as the owned mount so
+            # request_mount_info still lists it after the client's local
+            # GetCarUIRoot exchange (the client's SetMountState is volatile).
+            if economy.mount_data(amount):
+                db.buy_car(char_id, amount)
+                fresh = db.get_character(char_id)
+                if fresh is not None:
+                    s.push(P.RET_MOUNT_INFO, {
+                        0: sproto.encode_object_array(
+                            self._mount_blobs(fresh))})
+                self._refresh_attr_push(s, char_id)
+                log.info("char %s exchanged voucher %d -> mount %d",
+                         char_id, item_id, amount)
 
     async def h_sell_item(self, s: Session, msg) -> None:
         row = self._require_char(s)

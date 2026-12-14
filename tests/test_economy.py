@@ -210,10 +210,15 @@ async def test_use_item_consumes_from_backpack(server):
     assert resp.body[0] == 1
     assert srv.db.get_item_count(char_id, 1) == 2
 
-    # using more than owned fails
-    resp = await c.push_rpc(P.USE_ITEM, {0: idx, 1: 99}, P.RET_USE_ITEM)
+    # SprotoType.use_item field 1 is x (placement position), never a count:
+    # a use always consumes exactly one item.
+    await c.push_rpc(P.USE_ITEM, {0: idx, 1: 99}, P.RET_USE_ITEM)
+    assert srv.db.get_item_count(char_id, 1) == 1
+
+    # a bogus index fails defensively
+    resp = await c.push_rpc(P.USE_ITEM, {0: 999999}, P.RET_USE_ITEM)
     assert resp.body[0] == 0
-    assert srv.db.get_item_count(char_id, 1) == 2
+    assert srv.db.get_item_count(char_id, 1) == 1
 
     await c.close()
 
