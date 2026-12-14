@@ -9,7 +9,7 @@ revival backend + on-device runtime redirect.
   matrix runs every suite**: 368 tests pass (299 python/e2e + 69
   `tests/test_sim_client.py` scenarios through real `Assembly-CSharp.dll`
   under Mono). `tools/sim_client/run_sim_client.py` pins `ATG_START_LEVEL=80`
-  — the 67 scenario JSONs were authored against the old level-80 default and
+  — the scenario JSONs were authored against the old level-80 default and
   e.g. `equip_flow` buys a LVL1 chest expecting it to swap the WORN starter
   chest into the bag, which only differs when starting > level 10. The
   standalone server default stays `ATG_START_LEVEL=1` for real gameplay.
