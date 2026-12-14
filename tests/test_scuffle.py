@@ -97,6 +97,40 @@ async def test_scuffle_level_gate_then_enter(server):
 
 
 @pytest.mark.asyncio
+async def test_scuffle_leave_warps_back_to_origin(server):
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "ScuffleLeave")
+    _set_level(srv, char_id, 19)
+    wp = _session(srv, char_id).world_player
+    city = wp.map_id
+    assert city in srv.world.maps and char_id in srv.world.maps[city], \
+        "sanity: the player starts registered in the city roster"
+
+    resp = await c.rpc(P.ENTER_SCUFFLE_BATTLE, {0: "1201", 1: 0})
+    assert resp.body[0] == "1201"
+    assert wp.map_id == "1201"
+    assert char_id in srv.world.maps.get("1201", {}), \
+        "scuffle entry moved the roster into the scuffle map"
+    assert char_id not in srv.world.maps.get(city, {}), \
+        "...and left the city roster"
+    em0 = await c.next_push(P.ENTER_MAP)
+    assert em0 is not None and em0.body[0] == "1201", \
+        "drain the entry-handoff push first"
+
+    resp = await c.rpc(P.LEAVE_COPY_SCENE, {})
+    assert resp.body[0] == 0
+    assert wp.map_id == city, "leave_copy_scene must warp back to the origin"
+    assert char_id in srv.world.maps.get(city, {}), \
+        "the player is re-registered in the city roster"
+    assert char_id not in srv.world.maps.get("1201", {}), \
+        "and removed from the scuffle roster"
+    em = await c.next_push(P.ENTER_MAP)
+    assert em is not None and em.body[0] == city, \
+        "the return handoff pushes enter_map to the origin map"
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_scuffle_daily_cap(server):
     srv, _gate, game_port = server
     c, char_id = await login_and_pick(game_port, "Scuffler2")

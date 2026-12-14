@@ -468,13 +468,23 @@ class PvpHandlersMixin:
         # gets back to the city after a copy is enter_map(503), the same
         # scene handoff as the entry.
         if wp is not None and return_map and return_map in GD.map_ids():
+            # scene-switch entries (scuffle/survive/shop interiors) left the
+            # origin roster and joined the copy map, so re-register on the
+            # way out; in-place copies were never moved, so this is a no-op.
+            self.server.world.leave(wp)
             wp.map_id = return_map
             if return_pos:
                 wp.pos = return_pos
+            self.server.world.join(wp)
             s.pending_world_player = wp
             s.push(P.ENTER_MAP, {0: wp.map_id, 1: wp.line_index or 0,
                                  2: config.LINE_COUNT})
             self._push_main_player_create(s, wp)
+            for other in self.server.world.others(return_map, row["id"]):
+                s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
+            self.server.world.broadcast_raw(return_map, P.AOI_ADD,
+                                            W.encode_aoi_add(wp),
+                                            exclude=row["id"])
             log.info("char %s returned from copy to map %s", row["name"],
                      return_map)
 
