@@ -40,6 +40,26 @@ listed per commit.
   pins `ATG_START_LEVEL=80` (scenarios were authored against the old
   level-80 default; standalone server default stays `1`).
 
+## 2026-12-10 (diamond shop + empty-shop wire fix) — original-client verified
+
+- **"Buy Diamond" tab (shop type 4) audited & verified under the original
+  client.** `ShopUIRootLogic.OnClickBuyDiamondBtn` sends `ask_shop_list{type=4}`
+  and `ret_ask_shop_list_handler` routes it into `BuyDiamondRootLogic.Reset`,
+  which maps each `shop_item.ID` to a client-side `PurchaseData` row and
+  `BuyDiamondItem.Reset` dereferences it UNGUARDED. The stripped APK ships no
+  `PurchaseData` table, so any non-empty shop list would hand the client a null
+  row and crash the panel. The server therefore answers type 4 with an EMPTY
+  shop list; new `tools/sim_client/scenarios/diamond_shop_flow.json` proves the
+  empty frame decodes through the original `Assembly-CSharp.dll` under Mono
+  (`ret_ask_shop_list` type=4, `HasShop_list=false`, wait box closes).
+- **Fixed a latent wire bug the scenario caught**: the unknown-shop-type branch
+  pushed `{3: None}` and `sproto.encode_object` raises `SprotoError` on None,
+  so asking for a shop type outside SHOPS (e.g. the diamond tab) CRASHED the
+  handler/session. Field 3 is now omitted entirely (absent field -> the client's
+  `HasShop_list=false`). Grep-verified no other push body uses a literal None.
+- Full suite: **368 passed, 0 skipped (9:27)** — 299 python/e2e + 69 sim
+  scenarios through the original client under Mono.
+
 ## 2026-12-10 (revival sweep) — sim suite back to green + real-ItemData copy rewards
 
 - **All 67 `tests/test_sim_client.py` scenarios pass again** (was 63 pass /

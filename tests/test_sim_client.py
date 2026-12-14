@@ -386,6 +386,23 @@ def test_inventory_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_diamond_shop_scenario():
+    """Buy Diamond tab (shop type 4) decoded by the ORIGINAL client: the
+    click sends ask_shop_list{type=4} and the server replies with an EMPTY
+    shop_list (HasShop_list=false). The stripped APK ships no PurchaseData
+    table, so any product row would map to a null PurchaseData and crash
+    BuyDiamondItem.Reset / PopDiamondBuyRootLogic.Reset. The empty shape must
+    survive the client's own decode (wait box closes, panel renders empty)."""
+    r = _run(os.path.join(SCENARIOS, "diamond_shop_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc ask_shop_list [143] sent (fire-and-forget)" in out, out
+    assert "push ret_ask_shop_list [554] decoded=request" in out, out
+    assert "expect type == 4" in out, out
+    assert "expect HasShop_list == False" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_mission_flow_scenario():
     """Accept/complete a mission cycle (112/113 -> 520/521) decoded by the
     ORIGINAL client: the server's mission push after accept (ret_accept_mission

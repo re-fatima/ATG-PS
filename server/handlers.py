@@ -2331,9 +2331,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 shop = economy.SHOPS.get(shop_type)
                 goods = shop["goods"] if shop else None
             if goods is None:
+                # type 4 = "Buy Diamond" recharge tab
+                # (ShopUIRootLogic.OnClickBuyDiamondBtn -> ask_shop_list{type=4}
+                # -> ret_ask_shop_list_handler.Reset on BuyDiamond/PopDiamondBuy):
+                # each shop_item.ID maps to a client-side PurchaseData via
+                # DataManager.GetPurchaseDataBuyId, and BuyDiamondItem.Reset
+                # dereferences it unguarded. The stripped APK ships NO
+                # PurchaseData table, so ANY non-empty shop list would hand the
+                # client a null row and crash the panel. Empty (no shop_list,
+                # HasShop_list=false) is the correct, safe shape here: the
+                # wait box closes and the panel renders with no products.
                 # ret_ask_shop_list(554) {type, curPage, maxPage, shop_list, subType}
-                s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1,
-                                             3: None, 4: 0})
+                # The shop_list field (3) is OMITTED, not None: encode_object
+                # raises on None and the client reads an absent field as
+                # HasShop_list=false (see the type-4 note above).
+                s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1, 4: 0})
                 return
             if shop_type == 1:
                 # EQUIP_SHOP has no client-side class filter (ShopTabRootLogic
