@@ -251,6 +251,63 @@ async def test_money_copy_pushes_reward(server):
 
 
 @pytest.mark.asyncio
+async def test_cash_copy_scene_handoff_and_local_kills(server):
+    """The two halves of "cash stage never starts": entering a REAL copy must
+    push enter_map(503) to the copy's map so the client LoadScene's out of
+    the city (CopySceneChange), AND local-copy kills (the client reports
+    objNPC.ServerId — a client UUID, never a server WorldNpc id) must still
+    drive the wave counter to the copy's reward."""
+    import asyncio as _asyncio
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "CashHandoff")
+    cash = [cid for cid, d in economy.COPY_SCENES.items()
+            if int(d.get("sub_type", 0)) == 11]
+    assert cash
+    cdef = economy.COPY_SCENES[cash[0]]
+
+    await c.send_fb(P.ENTER_COPY_SCENE, {0: str(cash[0])})
+
+    # scene handoff: the client can only enter by loading the copy map
+    em = await c.next_push(P.ENTER_MAP)
+    assert em is not None, "copy entry must push enter_map to swap scenes"
+    assert em.body[0] == cdef["map_id"], "enter_map targets the copy's map"
+    assert await c.next_push(P.MAIN_PLAYER_CREATE) is not None, \
+        "copy entry must create the main player"
+
+    # map_ready during the copy must NOT re-kick the world/city entry
+    await c.send_fb(P.MAP_READY, {})
+    assert await c.next_push(P.ENTER_MAP, timeout=0.5) is None, \
+        "map_ready in a copy must not re-enter the world"
+
+    sess = _server_session(srv, char_id)
+    assert sess is not None and sess.copy_scene and sess.copy_scene["local"]
+
+    gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+    waves_total = len(cdef["waves"])
+    guard = 0
+    while sess.copy_scene is not None and guard < 500:
+        guard += 1
+        state = sess.copy_scene
+        need = max(1, state.get("wave_remaining", 1))
+        for i in range(need):
+            # local mob: ServerId is a client UUID, npcdataid is the real
+            # NpcData kind (cash copies patrol NPC type 1)
+            resp = await c.rpc(P.SINGLE_COPY_SCENE_NPC_DIE,
+                               {0: (state["wave"] * 100000 + i + 1),
+                                1: "1", 2: 100, 3: 100, 4: 1})
+            assert resp.body[0] == 0, "local copy kills must be accepted"
+        deadline = _asyncio.get_event_loop().time() + 1.0
+        while sess.copy_scene is not None and \
+                sess.copy_scene["wave"] <= state["wave"] and \
+                _asyncio.get_event_loop().time() < deadline:
+            await _asyncio.sleep(0.02)
+    assert sess.copy_scene is None, "copy must finish after all waves"
+    assert srv.db.get_progress(char_id, "copy_best_%s" % cash[0]) == waves_total
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) > gold_before
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_copy_scene_unknown_id_rejected(server):
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "LostDiver")

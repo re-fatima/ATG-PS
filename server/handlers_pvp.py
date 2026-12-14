@@ -84,17 +84,45 @@ class PvpHandlersMixin:
         used_key = "copy_used_%d_%s" % (copy_id, day)
         used = db.get_progress(char_id, used_key)
         db.set_progress(char_id, used_key, used + 1)
+        # A real CopySceneData row drives a LOCAL scene map (the client
+        # self-spawns the copy's npcs from SneakingMissionData/scene props and
+        # reports every kill via single_copy_scene_npc_die with whatever
+        # ServerId the local UUID engine gave it). The two legacy dev rows
+        # (1, 2) have no MapId/SubType, so they keep the server-npc wave flow.
+        local = bool(cdef.get("sub_type")) and \
+            cdef.get("map_id") in GD.map_ids()
         s.copy_scene = {
             "copy_id": copy_id,
             "wave": 0,
             "waves": cdef["waves"],
             "reward": cdef["reward"],
             "npc_ids": [],
+            "local": local,
+            "map_id": cdef.get("map_id") or str(copy_id),
         }
+        # Scene handoff: enter_copy_scene is a one-way Send<T> with no
+        # response class. The ONLY way the client leaves the city is the same
+        # enter_map(503) + main_player_create(504) pair the world entry and
+        # enter_new_map use (the map's MapType picks the copy SceneManager
+        # via GameManager.LoadScenneManager, e.g. CASH_DAILY_COPY ->
+        # CashSneakingSceneManager); npc_create/count_down/money-reward are
+        # buffered by the client and land in the copy scene after it loads.
+        # Without enter_map CopySceneChange expires at 10 s and the entry is a
+        # silent no-op — the "activities listed but cash stage never starts".
+        wp = s.world_player
+        if wp is not None and s.copy_scene["map_id"] in GD.map_ids():
+            wp.map_id = s.copy_scene["map_id"]
+            wp.line_index = 0
+            # route the post-scene model map_ready away from h_map_ready's
+            # from_db path (which would re-kick the whole world entry)
+            s.pending_world_player = wp
+            s.push(P.ENTER_MAP, {0: wp.map_id, 1: 0, 2: config.LINE_COUNT})
+            self._push_main_player_create(s, wp)
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: cdef["countdown"]})
         self._push_money_copy_reward(s, cdef)
-        log.info("char %s entered copy scene %s", row["name"], copy_id)
+        log.info("char %s entered copy scene %s%s", row["name"], copy_id,
+                 " (local)" if local else "")
 
     async def _push_copy_wave(self, s: Session) -> None:
         """Spawn the next wave's NPCs as npc_create pushes."""
@@ -103,6 +131,7 @@ class PvpHandlersMixin:
             return
         kinds = state["waves"][state["wave"]]
         state["npc_ids"] = []
+        state["wave_remaining"] = len(kinds)
         for kind in kinds:
             npc = W.WorldNpc(kind, "copy_%d" % state["copy_id"],
                              {"x": 400, "y": 0, "z": 400, "o": 0})
@@ -269,11 +298,25 @@ class PvpHandlersMixin:
         # matches any WorldNpc.npc_id — that rejected every copy kill and
         # froze the copy at wave 1).
         npc_id = self._int(msg.body.get(0))
+        kind_str = str(msg.body.get(1) or "")
         state = self._copy_state(s)
-        if state is None or npc_id not in state["npc_ids"]:
+        if state is None:
             s.respond(msg, {0: 2})
             return
-        state["npc_ids"].remove(npc_id)
+        # Server-npc waves (legacy dev copies 1/2): the reported characterId
+        # must be one of the WorldNpc ids we pushed (the doc below). Real
+        # local copies (cash/exp/equip — the client self-spawns from the
+        # scene and reports objNPC.ServerId, a client UUID) accept ANY kill;
+        # the wave_remaining counter drives progression instead.
+        is_local = bool(state.get("local"))
+        if not (is_local or npc_id in state["npc_ids"]):
+            s.respond(msg, {0: 2})
+            return
+        if npc_id in state["npc_ids"]:
+            state["npc_ids"].remove(npc_id)
+        if is_local:
+            state["wave_remaining"] = max(
+                0, state.get("wave_remaining", 1) - 1)
         db = self.server.db
         # bar-fight (copy_id -2): credit the killer on the fight's damage
         # board with the killed NPC's real HP (the board is polled every 2 s
@@ -288,7 +331,10 @@ class PvpHandlersMixin:
                     self.server.battle.set_last_kill(
                         "bar", state.get("bar_aid", ""), row["name"])
                     break
-        kind_def = economy.NPC_KINDS.get(1, {})
+        # Payout keys on the reported NpcData id (npcdataid) so a real copy
+        # mob pays its own row's gold/exp; unknown kinds fall back to kind 1.
+        kind_id = int(kind_str) if kind_str.isdigit() else None
+        kind_def = economy.NPC_KINDS.get(kind_id, economy.NPC_KINDS.get(1, {}))
         db.add_currency(char_id, economy.CURRENCY_GOLD,
                         kind_def.get("gold", 80) // 2)
         exp = kind_def.get("exp", 40) // 2
@@ -303,7 +349,9 @@ class PvpHandlersMixin:
         # progression via enter_survive_batttle and the run's finish is
         # concluded by its countdown timer (survive_end_task).
         is_survive = state.get("copy_id") == -1
-        if not state["npc_ids"]:
+        remaining = state.get("wave_remaining", 0)
+        cleared = (not state["npc_ids"]) if not is_local else remaining <= 0
+        if cleared:
             if state["wave"] < len(state["waves"]):
                 s.push(P.NEXT_WAVE, {0: state["wave"] + 1})
                 await self._push_copy_wave(s)

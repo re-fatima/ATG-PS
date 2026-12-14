@@ -1154,6 +1154,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 wp.title_level, wp.title_exp = _t["level"], _t["exp"]
         if wp is None:
             return
+        # map_ready for a COPY scene (enter_copy_scene pushed enter_map to
+        # the copy's map): the copy manager drives the scene locally, so just
+        # acknowledge — re-entering the world here would drag the client back
+        # to the city mid-copy.
+        if s.copy_scene is not None:
+            s.pending_world_player = None
+            s.world_player = wp
+            s.world_entered = True
+            return
         s.pending_world_player = None
         s.world_player = wp
         s.world_entered = True
