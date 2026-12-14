@@ -190,3 +190,50 @@ async def test_survive_enter_spawns_escalating_waves(server):
     finally:
         economy.SURVIVE["countdown"] = old
     await c.close()
+
+
+@pytest.mark.asyncio
+async def test_teleport_tower_respawns_in_survive_map(server):
+    """enter_teleport_point (251) must respawn INSIDE the current map.
+
+    SurvivalBattleSceneManager.OnArriveTelePortPoint sends it on reaching a
+    transport tower mid-run. The old handler expelled the player to the main
+    city while the run kept playing client-side; now it picks a random
+    RelifePos slot of the survive map and never switches scenes.
+    """
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "TowerHop")
+    assert c is not None and char_id
+    old = economy.SURVIVE["countdown"]
+    economy.SURVIVE["countdown"] = 60
+    try:
+        resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: "1001", 1: 0})
+        assert resp.body[0] == "1001"
+        await c.next_push(P.ENTER_MAP)      # drain the handoff
+
+        sess = None
+        for m in srv.world.maps.values():
+            for wp in m.values():
+                if wp.char_id == char_id:
+                    sess = wp.conn
+        wp = sess.world_player
+        assert wp.map_id == "1101", "survive run holds the player on map 1101"
+
+        resp = await c.rpc(P.ENTER_TELEPORT_POINT, {0: 99})
+        assert resp.body[0] == 0
+        assert wp.map_id == "1101", \
+            "teleport tower respawns inside the survive map, not the city"
+        assert (wp.pos["x"], wp.pos["y"], wp.pos["z"]) in {
+            p[:3] for p in _relife_points(srv, "1101")}, \
+            "the new position is one of map 1101's RelifePos slots"
+    finally:
+        economy.SURVIVE["countdown"] = old
+    await c.close()
+
+
+def _relife_points(srv, map_id):
+    from server import game_data as GD
+    row = next((r for r in (GD.game_tables().get("MapInfoData") or [])
+                if r.get("ID") == map_id), None)
+    vals = [int(v) for v in (row or {}).get("RelifePos", "").split("#") if v]
+    return [tuple(vals[i:i + 4]) for i in range(0, len(vals), 4)]

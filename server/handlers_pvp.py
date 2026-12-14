@@ -1164,33 +1164,54 @@ class PvpHandlersMixin:
             2: sproto.encode_integer_array(counts),
         })
 
+    def _relife_points(self, map_id: str):
+        """Respawn slots for a map — MapInfoData.RelifePos, `#`-separated.
+
+        Survive maps encode (x,y,z,o) quadruples (1102 is
+        "3200#30#-3900#0#-5000#30#..."); plain maps store 3-tuples. Returns a
+        list of (x, y, z, o) or [] when the map has no re-life slots.
+        """
+        row = next((r for r in (GD.game_tables().get("MapInfoData") or [])
+                    if r.get("ID") == str(map_id)), None)
+        raw = (row or {}).get("RelifePos") or ""
+        vals = [int(v) for v in raw.split("#") if v.strip()]
+        if not vals:
+            return []
+        if len(vals) % 4 == 0:
+            return [tuple(vals[i:i + 4]) for i in range(0, len(vals), 4)]
+        if len(vals) % 3 == 0:
+            return [(v[0], v[1], v[2], 0) for v in
+                    (vals[i:i + 3] for i in range(0, len(vals), 3))]
+        return [(vals[0], vals[1] if len(vals) > 1 else 0,
+                 vals[2] if len(vals) > 2 else 0, 0)]
+
     async def h_enter_teleport_point(self, s: Session, msg) -> None:
-        """enter_teleport_point — send the player back to the home map."""
+        """enter_teleport_point — respawn at a random RelifePos of the map.
+
+        SurvivalBattleSceneManager.OnArriveTelePortPoint sends it when the
+        player reaches a transport tower mid-run (request.index = the
+        randomized mRelifePosList pick). The old handler EXPELLED the player
+        to the main city — the run kept playing client-side against a
+        WorldPlayer the server had moved — so respawn in place instead: pick
+        one of the current map's RelifePos slots, persist it, never switch.
+        """
         wp = s.world_player
         row = self._require_char(s)
         if wp is None or row is None:
             s.respond(msg, {0: 1})
             return
-        old_map = wp.map_id
-        self.server.world.leave(wp)
-        wp.map_id = economy.MAIN_CITY_MAP
-        # land at the canonical main-city birth position (never map "1" or
-        # 0,0,0 — both send the client's navmesh to an arbitrary spot).
-        wp.pos = dict(economy.MAIN_CITY_SPAWN)
-        self.server.db.save_position(
-            row["id"], economy.MAIN_CITY_MAP,
-            wp.pos["x"], wp.pos["y"], wp.pos["z"], wp.pos["o"])
-        self.server.world.join(wp)
+        points = self._relife_points(wp.map_id)
+        if points:
+            px, py, pz, po = random.choice(points)
+            wp.pos = {"x": px, "y": py, "z": pz, "o": po}
+            self.server.db.save_position(row["id"], wp.map_id,
+                                         px, py, pz, po)
+            self.server.world.broadcast_raw(
+                wp.map_id, P.AOI_UPDATE_MOVE, W.encode_aoi_update_move(wp),
+                exclude=wp.char_id)
+            log.info("%s hit a teleport tower in map %s -> %s",
+                     row["name"], wp.map_id, wp.pos)
         s.respond(msg, {0: 0})
-        for other in self.server.world.others(economy.MAIN_CITY_MAP, wp.char_id):
-            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
-        for npc in self.server.world.npcs_in(economy.MAIN_CITY_MAP):
-            s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast_raw(economy.MAIN_CITY_MAP, P.AOI_ADD,
-                                    	W.encode_aoi_add(wp),
-                                    exclude=wp.char_id)
-        log.info("%s teleported %s -> %s", row["name"], old_map,
-                 economy.MAIN_CITY_MAP)
 
     async def h_update_player_map_info(self, s: Session, msg) -> None:
         """Answer with a player's current map.
