@@ -106,7 +106,7 @@ async def test_normal_retrieve_charges_and_grants(server):
     try:
         await register_and_login(c, game_port)
         char_id = await create_character(c, "DailyRetry")
-        srv.db.add_exp(char_id, 2_000_000)       # past every row's gate
+        srv.db.add_exp(char_id, 10**12)          # past every row's gate
         assert srv.db.get_character(char_id)["level"] > 26
 
         rows = await _open_retrieve(c, char_id)

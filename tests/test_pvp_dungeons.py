@@ -232,6 +232,7 @@ async def test_money_copy_pushes_reward(server):
     """
     srv, _gate, game_port = server
     c, char_id = await login_and_pick(game_port, "CashCopy")
+    srv.db.add_exp(char_id, 10**12)        # sub_type-11 copies gate on level
     try:
         cash_copies = [cid for cid, d in economy.COPY_SCENES.items()
                        if int(d.get("sub_type", 0)) == 11]
@@ -260,6 +261,7 @@ async def test_cash_copy_scene_handoff_and_local_kills(server):
     import asyncio as _asyncio
     srv, _gate, game_port = server
     c, char_id = await login_and_pick(game_port, "CashHandoff")
+    srv.db.add_exp(char_id, 10**12)        # cash copy gates on level
     cash = [cid for cid, d in economy.COPY_SCENES.items()
             if int(d.get("sub_type", 0)) == 11]
     assert cash
@@ -521,6 +523,7 @@ async def test_car_chase_reward_push(server):
     pushes car_copy_result(608) so the client opens the CarRewardPage."""
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Racer2")
+    srv.db.add_exp(char_id, 10**12)        # car-chase copy gates on level
     car_copy = next(cid for cid, d in economy.COPY_SCENES.items()
                     if d.get("sub_type") == 7)
     cdef = economy.COPY_SCENES[car_copy]
@@ -598,6 +601,7 @@ async def test_buy_big_pack(server):
     """buy_big_pack grants the real BigPackageData row, once per player."""
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "PackBuyer")
+    srv.db.add_exp(char_id, 10**12)        # pack 401 needs level >= 5
 
     resp = await c.rpc(P.BUY_BIG_PACK, {0: "999"})
     assert resp.body[0] == "2", "unknown pack rejected"  # string ack
@@ -937,6 +941,7 @@ async def test_real_pvp_register_matches_pair(server):
 async def test_tower_climb_and_rewards(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Climber")
+    srv.db.add_exp(char_id, 10**12)        # tower reward exp must stay raw
     # top up so the diamond wipe (10) + reset (20) fit, isolating the tower
     # state logic from the starting-currency default
     srv.db.add_currency(char_id, economy.CURRENCY_DIAMOND, 100)

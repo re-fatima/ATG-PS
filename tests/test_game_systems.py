@@ -1082,6 +1082,7 @@ async def test_shop_purchase_limit_and_cur_num(server):
     c, char_id = await login_and_pick(game_port, "ShopLimiter")
     try:
         db.add_currency(char_id, economy.CURRENCY_INGOT, 5000)
+        db.add_exp(char_id, 10**12)         # goods 10008 has a level window
 
         # goods 10008 (tool shop, item 9203): Limit 2, price 400 ingot
         resp = await c.rpc(P.ASK_SHOP_LIST, {0: 0, 1: 1})

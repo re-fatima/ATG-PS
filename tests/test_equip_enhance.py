@@ -65,6 +65,7 @@ async def test_enhance_all_to_target_level(server):
     try:
         await register_and_login(c, game_port)
         char_id = await create_character(c, "EnhanceAll")
+        srv.db.add_exp(char_id, 2_000_000)   # level >= 3 (enhance cap = level)
         srv.db.add_item(char_id, 10001, 1)
         srv.db.add_item(char_id, 3001, 10_000_000)
         srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 20_000_000_000)

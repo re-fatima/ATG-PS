@@ -829,7 +829,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     equip=self.server.db.list_equipped_quality(cur["id"]))
                 s.respond(msg, {0: overview, 1: 0})
                 return
-        start_level = 80
+        start_level = config.START_LEVEL
         row = self.server.db.create_character(s.account_id or 0, name, sex=sex,
                                               level=start_level,
                                               profession=profession)
@@ -946,7 +946,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         quality tier is derived from their score (GD._appraised_quality), so
         a piece's colour/quality always matches its attributes. The worn
         pieces live in equip_slots only — never duplicated into the bag."""
-        tier = random.randint(1, 8)
+        # Starter gear tier follows the starting level (LVL1 at level 1-10,
+        # up to LVL8 at 71-80) so a fresh character gets age-appropriate gear
+        # that scales with its world-entry stats instead of a random top-tier
+        # hand-out.
+        tier = min(8, max(1, (level + 9) // 10))
         base = (profession + 1) * 10000 + (tier - 1) * 100
         gear = {}
         attrs = {}
@@ -1509,10 +1513,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # economy helpers
     # ------------------------------------------------------------------
     def _require_char(self, s: Session):
-        """Return the picked character row, or None (client not ready)."""
+        """Return the picked character row, or None (client not ready).
+
+        The pick-time snapshot goes stale the moment the world mutates the
+        character (exp/level-ups, currency spends): level-gated handlers
+        (level rewards, retrieve, shop windows, big packs) must read the live
+        row, so re-fetch by id and keep the session handle fresh.
+        """
         row = getattr(s, "picked_character", None)
         if row is not None:
-            return row
+            fresh = self.server.db.get_character(row["id"]) or row
+            s.picked_character = fresh
+            return fresh
         rows = self.server.db.list_characters(s.account_id or 0)
         return rows[0] if rows else None
 
@@ -5428,11 +5440,23 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
     # ------------------------------------------------------------------
     # mounts / cars
     # ------------------------------------------------------------------
-    def _mount_color_state(self, row) -> tuple:
-        """({color_id: 0/1}, select) for the owned car's full color list
+    def _owned_car_ids(self, char_id: int) -> list:
+        """All owned car ids (garage): the per-mount car_colors map (every
+        purchase persists its default color there), plus characters.car_id for
+        saves that predate the map."""
+        ids = set((self.server.db.get_car_colors(char_id) or {}).keys())
+        row = dict(self.server.db.get_character(char_id) or {})
+        cid = row.get("car_id")
+        if cid is not None:
+            ids.add(str(cid))
+        return sorted(ids, key=int)
+
+    def _mount_color_state(self, row, car_id=None) -> tuple:
+        """({color_id: 0/1}, select) for one owned car's full color list
         (MountData.ColorStr). The default color is always owned."""
         row = dict(row)
-        car_id = row.get("car_id")
+        if car_id is None:
+            car_id = row.get("car_id")
         if not car_id:
             return {}, ""
         entry = (self.server.db.get_car_colors(row["id"]) or {}).get(
@@ -5449,14 +5473,20 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         return colors, select
 
     def _mount_blobs(self, row) -> list:
-        """One encoded SprotoType.mount per owned car (state 2 = riding)."""
+        """One encoded SprotoType.mount per OWNED car (state 2 = riding).
+
+        The client car panel (PlayerCarRootLogic.Reset) stores
+        ret_mount_info.mount_info as a Dictionary<string, mount> keyed by each
+        mount's ID, so every garage car must ride the push, not just the
+        currently selected one."""
         row = dict(row)
-        car_id = row.get("car_id")
-        if not car_id:
-            return []
-        colors, select = self._mount_color_state(row)
-        state = 2 if row.get("using_car") == car_id else 1
-        return [P.encode_mount(car_id, state, colors, select)]
+        ids = self._owned_car_ids(row.get("id"))
+        blobs = []
+        for cid in ids:
+            colors, select = self._mount_color_state(row, int(cid))
+            state = 2 if row.get("using_car") == int(cid) else 1
+            blobs.append(P.encode_mount(int(cid), state, colors, select))
+        return blobs
 
     async def h_request_mount_info(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -5502,7 +5532,8 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         row = db.get_character(row["id"]) or row   # live car_id/using_car
         mount_id = msg.body.get(0)
         color_id = msg.body.get(1)
-        if not mount_id or not color_id or str(dict(row).get("car_id")) != str(mount_id):
+        if not mount_id or not color_id or \
+                str(mount_id) not in [str(c) for c in self._owned_car_ids(row["id"])]:
             return
         if str(color_id) not in economy.mount_color_ids(mount_id):
             return
@@ -5545,7 +5576,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         if row is None:
             s.respond(msg, {0: 1})
             return
-        cars = db.list_cars(row["id"])
+        cars = self._owned_car_ids(row["id"])
         if not cars:
             s.respond(msg, {0: 2})   # no car owned
             return
@@ -5553,7 +5584,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         # already equipped (using_car), defaulting to the first owned car.
         car_id = self._int(msg.body.get(0))
         if car_id is None:
-            car_id = cars[0]["using_car"] or cars[0]["car_id"]
+            car_id = db.get_character(row["id"])["using_car"] or int(cars[0])
         db.set_using_car(row["id"], car_id)
         s.respond(msg, {0: 0})
         wp = s.world_player

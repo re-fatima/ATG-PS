@@ -41,6 +41,8 @@ UNITY_VERSION = "Unity4.7"
 
 # character level cap (number of BaseLvData rows in the APK table)
 MAX_LEVEL = int(os.environ.get("ATG_MAX_LEVEL", "80"))
+# starting level for a brand-new character (1 = normal creation behavior).
+START_LEVEL = int(os.environ.get("ATG_START_LEVEL", "1"))
 # Concurrent-login cap. None = unlimited. When the live connection count
 # reaches MAX_ONLINE, new logins are rejected with the client's
 # login_max_count(578) push ("too many players on this server, please wait")

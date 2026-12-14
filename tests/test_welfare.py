@@ -99,6 +99,7 @@ async def test_daily_active_score_and_claim(server):
     try:
         await register_and_login(c, game_port)
         char_id = await create_character(c, "Active")
+        srv.db.add_exp(char_id, 10**12)     # tier-13 range needs level 61+
         assert srv.db.get_character(char_id)["level"] >= 61  # tier 13 range
 
         # complete five distinct score-10 tasks (score is awarded once per
