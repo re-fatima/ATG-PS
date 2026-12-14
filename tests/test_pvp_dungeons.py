@@ -1165,13 +1165,21 @@ async def test_map_and_line_helpers(server):
         "as the STRING mapInfoId field and desync the client"
     assert a_id not in [p.char_id for p in
                         srv.world.maps.get("11", {}).values()]
+    wp = srv.sessions[a_id].world_player
+    assert wp.map_id == "1", "enter_new_map moved the player to map 1"
+    pos_before = tuple(wp.pos[k] for k in ("x", "y", "z"))
+    # enter_teleport_point is the survive run's transport tower: it respawns
+    # IN PLACE (the map's RelifePos) and is never a scene switch home.
     resp = await a.rpc(P.ENTER_TELEPORT_POINT, {0: 1})
     assert resp.body[0] == 0
-    assert a_id in [p.char_id for p in srv.world.maps.get("11", {}).values()]
+    assert wp.map_id == "1", \
+        "teleport tower respawns inside the current map, not the city"
+    assert tuple(wp.pos[k] for k in ("x", "y", "z")) == pos_before, \
+        "map 1 has no RelifePos slots so the position is untouched"
 
     # request carries a characterId; response is {state, mapid(string)}
     resp = await a.rpc(P.UPDATE_PLAYER_MAP_INFO, {0: a_id})
-    assert resp.body[0] == 0 and resp.body[1] == "11"
+    assert resp.body[0] == 0 and resp.body[1] == "1"
     await a.close()
     await b.close()
 
