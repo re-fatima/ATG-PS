@@ -42,10 +42,9 @@
       "expect": {"character.id": 1} },
 
     { "rpc": "enter_teleport_point", "mode": "fb",
-      "note": "SurvivalBattleSceneManager sends the warp; reply {0:0} pushes on tag 251 and decodes as int field 0 (no desync); the char lands at the main-city spawn.",
+      "note": "SurvivalBattleSceneManager sends the warp; reply {0:0} pushes on tag 251 and decodes as int field 0 (no desync). The handler respawns the player IN PLACE (no map switch), so no fresh npc_create burst is expected here.",
       "request": {"x": 0, "y": 0, "z": 0, "index": 1} },
-    { "wait_pushes": 2.0,
-      "see": [ {"tag": "npc_create"} ] },
+    { "pump": 1.5 },
 
     { "drain": true },
     { "rpc": "character_list" }

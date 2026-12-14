@@ -37,6 +37,9 @@
     { "rpc": "enter_new_map", "mode": "fb",
       "note": "back to the main city — the local NPCs re-spawn for the returning player",
       "request": {"mapInfoId": "11"} },
+    { "rpc": "map_ready", "mode": "fb",
+      "note": "the scene handoff (enter_map+main_player_create) is completed by map_ready, which re-joins the world and pushes the destination NPC burst",
+      "request": {} },
     { "wait_pushes": 3.0,
       "see": [ {"tag": "npc_create"} ] },
 

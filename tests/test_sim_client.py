@@ -337,7 +337,7 @@ def test_shop_scenario():
     assert "FAILURES=0" in re_summary(out), out
     assert "rpc ask_shop_list [143] sent (fire-and-forget)" in out, out
     assert "push ret_ask_shop_list [554] decoded=request" in out, out
-    assert "expect maxPage == 5" in out, out          # real EQUIP_SHOP: 97 rows
+    assert "expect maxPage == 3" in out, out  # EQUIP_SHOP class-filtered (prof 1): 47 rows
     assert "expect shop_list.Count == 20" in out, out
     assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
     assert "push ret_buy_shop_item [652] decoded=request" in out, out
@@ -438,11 +438,12 @@ def test_item_flow_scenario():
 def test_equip_flow_scenario():
     """Equip/unequip state decoded by the ORIGINAL client: buy_shop_item (144)
     drops the armor into the equipment bag (update_item 525), equip_item (116)
-    pops it (525 no item), returns the previously worn slot-1 piece to the bag
+    pops it (525 no item), returns the previously worn piece to the bag
     (525 item) and adds the piece to the worn container (525 container=1
-    indexId=10001), then refreshes the attribute blob (aoi_update_attribute
-    510). Uses {"drain":true} so the world-entry burst's 525/510 pushes can't
-    satisfy these per-push assertions."""
+    indexId=10002 — the bought Chest Lv.1 is EquipData slot 2), then
+    refreshes the attribute blob (aoi_update_attribute 510). Uses
+    {"drain":true} so the world-entry burst's 525/510 pushes can't satisfy
+    these per-push assertions."""
     r = _run(os.path.join(SCENARIOS, "equip_flow.json"))
     out = r.stdout
     assert "FAILURES=0" in re_summary(out), out
@@ -451,7 +452,7 @@ def test_equip_flow_scenario():
     assert "push update_item [525] decoded=request" in out, out
     assert "rpc equip_item [116] sent (fire-and-forget)" in out, out
     assert "expect containertype == 1" in out, out
-    assert "expect indexId == 10001" in out, out
+    assert "expect indexId == 10002" in out, out
     assert "push aoi_update_attribute [510] decoded=request" in out, out
     assert "expect HasCharacter == True" in out, out
     assert r.returncode == 0, (out + r.stderr)
@@ -512,7 +513,7 @@ def test_pack_open_flow_scenario():
     assert "rpc buy_shop_item [144] sent (fire-and-forget)" in out, out
     assert "rpc open_item_package [224] sent (fire-and-forget)" in out, out
     assert "push ret_open_item_package [617] decoded=request" in out, out
-    assert "expect items.Count == 2" in out, out
+    assert "expect items.Count == 1" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
 
@@ -977,7 +978,7 @@ def test_consign_sale_flow_scenario():
     assert "expect success == 0" in out, out
     assert "expect HasGameitem == False" in out, out
     assert "saved listingId = 1" in out, out
-    assert "expect consign_items.1.itemId == 3" in out, out
+    assert "expect consign_items.1.itemId == 20003" in out, out
     assert "expect id == 1" in out, out
     assert r.returncode == 0, (out + r.stderr)
 
@@ -1295,12 +1296,15 @@ def _seed_consign_listing(tmp_db):
         try:
             from tests.test_economy import login_and_pick
             seller, seller_id = await login_and_pick(port, "CSeller")
-            srv.db.add_item(seller_id, 1, 20)          # health potion stack
+            # 50001 = real ItemData badge row; h_consign_sale_item refuses
+            # non-ItemData ids because the auction rides the id into every
+            # buyer's bag (Bag tabs NullReference on unknown ids).
+            srv.db.add_item(seller_id, 50001, 20)
             srv.db.add_currency(seller_id, 1, 5000)    # cash for commission
             idx = None
             rows = srv.db.list_items(seller_id)
             for r in rows:
-                if r["item_id"] == 1:
+                if r["item_id"] == 50001:
                     idx = r["id"]
                     break
             assert idx is not None
@@ -1373,17 +1377,17 @@ def test_consign_populated_market_original_client():
                 {"wait_pushes": 2.0,
                  "see": [{"tag": "ret_consign_ask_items_info",
                           "expect": {"curPage": 1, "maxPage": 1, "success": 0,
-                                     "consign_items.%d.itemId" % lid: "1",
+                                     "consign_items.%d.itemId" % lid: "50001",
                                      "consign_items.%d.stack" % lid: 4,
                                      "consign_items.%d.price" % lid: 3,
                                      "consign_items.%d.time" % lid: 1,
                                      "consign_items.%d.quality" % lid: q}}]},
                 {"rpc": "consign_buy_item", "mode": "fb",
-                 "request": {"id": lid, "itemId": "1"}},
+                 "request": {"id": lid, "itemId": "50001"}},
                 {"wait_pushes": 2.0,
                  "see": [{"tag": "ret_consign_buy_item",
                           "expect": {"id": lid, "success": 0,
-                                     "itemId": "1"}}]},
+                                     "itemId": "50001"}}]},
                 {"pump": 0.5},
                 {"rpc": "character_list"}
             ],
@@ -1394,7 +1398,7 @@ def test_consign_populated_market_original_client():
             cwd=ROOT, capture_output=True, text=True, timeout=180)
         out = r.stdout
         assert "FAILURES=0" in re_summary(out), out
-        assert f"expect consign_items.{lid}.itemId == 1" in out, out
+        assert f"expect consign_items.{lid}.itemId == 50001" in out, out
         assert f"expect consign_items.{lid}.stack == 4" in out, out
         assert f"expect consign_items.{lid}.price == 3" in out, out
         assert f"expect consign_items.{lid}.time == 1" in out, out

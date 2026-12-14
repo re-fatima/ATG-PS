@@ -2192,19 +2192,24 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     # shop
     # ------------------------------------------------------------------
-    @staticmethod
-    def _sell_to_profession(item_id: int) -> int | None:
-        """Profession affinity of a shop good: EquipData.job for equipped
-        armor (0 Batfighter, 1 Boxer, 2 Gunner), None for class-free goods
-        (weapons job -1, badges/fashion/potions). ShopTabRootLogic has NO
-        client-side class filter — it renders whatever ask_shop_list returns,
-        so the equip shop must serve only the buyer's own armour set."""
-        erow = GD.equip_row(item_id) or {}
-        job = erow.get("job")
-        if job is None or int(job) < 0:
-            return None
-        return int(job)
 
+    @staticmethod
+    def _sell_to_profession(item_id) -> int | None:
+        """Profession an equip row is locked to (EquipData.job 0/1/2), or None
+        for class-free goods (starter crates, badges, weapons via class? no —
+        weapons are class-locked too but never appear in the equip shop).
+        h_ask_shop_list uses this to serve only the buyer's own armor set."""
+        idef = economy.ITEMS.get(int(item_id), {})
+        if idef.get("type") == "equipment":
+            job = idef.get("job")
+            if job is not None and int(job) >= 0:
+                return int(job)
+            row = GD.equip_row(int(item_id))
+            if row is not None and row.get("job") is not None:
+                job = int(row["job"])
+                if job >= 0:
+                    return job
+        return None
 
     async def h_ask_shop_list(self, s: Session, msg) -> None:
             shop_type = msg.body.get(0, 0)
@@ -2219,9 +2224,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1,
                                              3: None, 4: 0})
                 return
-            if shop_type == 1:   # EQUIP_SHOP: only this class's armour + class-free
+            if shop_type == 1:
+                # EQUIP_SHOP has no client-side class filter (ShopTabRootLogic
+                # renders whatever ask_shop_list returns): serve only the
+                # buyer's own profession armor plus class-free rows.
                 row = self._require_char(s)
-                prof = int(row["profession"]) if row else 0
+                prof = int(row["profession"]) if row is not None else 0
                 goods = [g for g in goods
                          if self._sell_to_profession(g["item_id"])
                          in (None, prof)]
@@ -3276,6 +3284,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.add_item(char_id, item_id, -count)
         contents = idef.get("contents", {})
         gold = idef.get("gold", 0)
+        if not contents and not gold and int(idef.get("use_effect") or 0) == 74000:
+            # Batfighter装备包 (Starter Crate): ItemData Function 74000 grants a
+            # RANDOM melee (profession-1 / fists) weapon, tier 1-8 ("械斗1-8阶全随").
+            tier = random.randint(0, 7)
+            contents = {20001 + tier * 100: 1}
         if gold:
             db.add_currency(char_id, economy.CURRENCY_GOLD, gold * count)
         stacks = []

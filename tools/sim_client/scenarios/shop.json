@@ -30,7 +30,7 @@
     { "wait_pushes": 4.0,
       "see": [ {"tag": "ret_ask_shop_list",
                 "expect": {"HasShop_list": true, "type": 1,
-                           "curPage": 1, "maxPage": 5,
+                           "curPage": 1, "maxPage": 3,
                            "shop_list.Count": 20}} ] },
     { "rpc": "buy_shop_item", "mode": "fb",
       "request": {"ID": "101", "itemCount": 1, "type": 0} },

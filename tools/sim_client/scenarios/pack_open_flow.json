@@ -41,7 +41,7 @@
      "request": {"indexId": "$crateIdx", "count": 1}},
     {"wait_pushes": 4.0,
      "see": [{"tag": "ret_open_item_package",
-              "expect": {"HasItems": true, "items.Count": 2}}]},
+              "expect": {"HasItems": true, "items.Count": 1}}]},
     {"pump": 0.5},
 
     {"rpc": "character_list"}

@@ -47,7 +47,7 @@
               "expect": {"containertype": 0, "HasGameitem": true}}]},
     {"wait_pushes": 4.0,
      "see": [{"tag": "update_item",
-              "expect": {"containertype": 1, "indexId": 10001,
+              "expect": {"containertype": 1, "indexId": 10002,
                          "HasGameitem": true}}]},
     {"wait_pushes": 4.0,
      "see": [{"tag": "aoi_update_attribute",

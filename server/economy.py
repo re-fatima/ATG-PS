@@ -677,13 +677,13 @@ COPY_SCENES = {
         "name": "Back Alley Brawl",
         "waves": [[1, 1], [1, 1, 2]],
         "countdown": 60,
-        "reward": {"gold": 1500, "diamond": 1, "items": {1: 2}, "exp": 120},
+        "reward": {"gold": 1500, "diamond": 1, "items": {9001: 2}, "exp": 120},
     },
     2: {
         "name": "Docks Raid",
         "waves": [[2, 1], [2, 2], [3]],
         "countdown": 90,
-        "reward": {"gold": 5000, "diamond": 3, "items": {20: 1}, "exp": 400},
+        "reward": {"gold": 5000, "diamond": 3, "items": {50001: 1}, "exp": 400},
     },
 }
 
@@ -719,7 +719,9 @@ def _show_reward(reward_id):
 
 def _copy_default_reward(sub_type):
     """Type-1 daily copy fallback payout keyed by the panel tab."""
-    base = {"gold": 1500, "diamond": 1, "items": {1: 2}, "exp": 120}
+    # Item grants must be REAL ItemData rows (client Bag tabs NullReference
+    # on unknown ids): 9001 紧急止血药 potion, 3001 零散配件 enhance material.
+    base = {"gold": 1500, "diamond": 1, "items": {9001: 2}, "exp": 120}
     by_sub = {
         7: {"gold": 1500, "exp": 120},        # car copies
         11: {"gold": 3000, "exp": 100},       # gold copies
