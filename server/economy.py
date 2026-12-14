@@ -99,7 +99,7 @@ _ITEM_TYPE_OF = {
 
 def _ec_int(value, default=0) -> int:
     """Tolerant int parse for CSV table cells (blank -> default)."""
-    value = (value or "").strip()
+    value = str(value or "").strip()
     if value == "":
         return default
     try:
@@ -139,6 +139,29 @@ for _iid, _row in GD.item_table().items():
                        "item_type": _itype}
         if _effect:
             ITEMS[_iid]["use_effect"] = _effect
+
+# Real equipment rows (ItemType 2) that shipped outside the curated
+    # REAL_WEAPONS/REAL_ARMOR sets (e.g. IAP packs grant 10407/20407 weapons)
+    # were left without slot/subtype: h_equip_item (idef["slot"]) raised and
+    # h_equip_inhert rejected them against same-slot pieces. The client groups
+    # inherit candidates by ItemData.SubType (== the EquipData position), so
+    # derive the slot from the real row and fall back to ItemData.SubType.
+    if _typ == "equipment" and _iid in ITEMS:
+        _equip_row = GD.equip_row(_iid) or {}
+        _pos = _equip_row.get("position")
+        if _pos is None:
+            _pos = _ec_int(_row.get("SubType"), None)
+        if _pos is None:
+            _pos = 0
+        _it = ITEMS[_iid]
+        _it.setdefault("slot", int(_pos))
+        _it.setdefault("subtype", int(_pos))
+        if _equip_row.get("job") is not None and int(_equip_row["job"]) >= 0:
+            _it.setdefault("job", int(_equip_row["job"]))
+        if "power" not in _it and _ec_int(
+                _equip_row.get("basestatus")) == 1001:
+            _it.setdefault("power", _ec_int(_equip_row.get("bsv")))
+        ITEMS[_iid] = _it
 
 # --- cars --------------------------------------------------------------------
 # legacy placeholder cars (shop goods 901-903 reference ids 1-3)

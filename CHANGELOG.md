@@ -5,6 +5,23 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — IAP-pack equipment slot backfill
+
+- **Big-pack/IAP equipment rows (e.g. 10407/20407 from `check_purchase`) were
+  missing `slot`/`subtype`.** ItemData rows outside the curated
+  REAL_WEAPONS/REAL_ARMOR sets got only name/price from the enrichment loop,
+  so `h_equip_item` (`idef["slot"]`) raised a KeyError on equipping them and
+  `h_equip_inhert` rejected them as "different slot" (`state 2`) against a
+  same-slot starting weapon — even though the client (InhertUIRootLogic)
+  groups candidates by ItemData.SubType (`"0"` = weapon), which these rows
+  share with a starting weapon.
+- The enrichment loop now derives `slot`/`subtype` from the real EquipData
+  `position` (falling back to ItemData.SubType) and backfills weapon `power`
+  (`basestatus 1001` -> bsv) + `job` for locked armor. `_ec_int` tolerates
+  already-int cells. Regression tests: `test_inherit_pack_weapon_pairs_with_same_slot`,
+  `test_equip_iap_pack_weapon` (both fail pre-fix, pass post-fix).
+  Full suite green: 274 python + 66 mono sim tests.
+
 ## 2026-12-10 (revival sweep) — Mono sim suite unblocked; guild city `state` pinned
 
 - **The `tools/sim_client` suite now runs in the sandbox** (mono-runtime +

@@ -1933,6 +1933,19 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   EMPTY (an int bounce there desyncs read_string). A world-npc-miss ack is
   empty too; only real ids reach the kill/attack path.
 
+## Latest changes (2026-12-10, IAP-pack equipment backfill)
+
+- **IAP-pack equipment rows needed slot/subtype.** `economy.ITEMS` only gets
+  slot/subtype for the curated REAL_WEAPONS/REAL_ARMOR sets; ItemData rows
+  outside them (e.g. big-pack weapons 10407/20407 granted via
+  `check_purchase(266)`) used to lack `slot`/`subtype`, so `h_equip_item`
+  KeyError'd on `idef["slot"]` and `h_equip_inhert` rejected same-slot pairs
+  (`state 2`) the client offers (InhertUIRootLogic groups by ItemData.SubType
+  `"0"`). The enrichment loop now derives slot/subtype/power/job from the real
+  EquipData `position`/`basestatus`/`job`, falling back to ItemData.SubType;
+  `_ec_int` tolerates int cells. Regression tests added under
+  `tests/test_equip_inhert.py` (fail pre-fix).
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235

@@ -99,6 +99,53 @@ async def test_inherit_rejects_cross_slot(server):
 
 
 @pytest.mark.asyncio
+async def test_inherit_pack_weapon_pairs_with_same_slot(server):
+    """IAP-pack weapons (10407/20407) are real EquipData position-0 rows that
+    shipped OUTSIDE the curated REAL_WEAPONS set, so they used to carry no
+    subtype. InhertUIRootLogic groups candidates by ItemData.SubType ('0' =
+    weapon, same as a starting weapon), so the server must pair them too."""
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "PackSrc")
+        srv.db.add_item(char_id, 10407, 1)   # big-pack weapon (position 0)
+        srv.db.add_item(char_id, 10001, 1)   # curated weapon, same slot
+        srv.db.set_item_attr(char_id, 10407, level=1)
+        srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 1000)
+        src = srv.db.get_item_index(char_id, 10407)
+        dst = srv.db.get_item_index(char_id, 10001)
+
+        resp = await c.rpc(P.EQUIP_INHERT,
+                           {0: src, 1: 0, 2: dst, 3: 0})
+        assert resp.body[0] == 0
+        assert srv.db.get_item_count(char_id, 10407) == 1
+        assert srv.db.get_item_count(char_id, 10001) == 1
+        attrs = srv.db.list_item_attrs(char_id)
+        assert int(attrs[10001].get("level", 0)) == 1
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_equip_iap_pack_weapon(server):
+    """Equipping an IAP-pack weapon (10407, slot 0) must not crash the
+    handler (idef['slot'] used to KeyError on the un-curated row)."""
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "PackWeap")
+        srv.db.add_item(char_id, 10407, 1)
+        idx = srv.db.get_item_index(char_id, 10407)
+        resp = await c.rpc(P.EQUIP_ITEM, {0: idx})
+        assert resp.body[0] == 0
+        assert srv.db.get_equipped(char_id, 0) == 10407
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_inherit_rejects_empty_source(server):
     srv, _gate, game_port = server
     c = await _connect(game_port)
