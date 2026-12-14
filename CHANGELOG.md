@@ -34,8 +34,11 @@ listed per commit.
   level-gated handlers (level rewards, retrieve, shop windows, big packs) so
   the pick-time snapshot never goes stale; starter gear tier follows the
   starting level (LVL1 at 1-10 → LVL8 at 71-80); `START_LEVEL` config added.
-- Full suite: **299 python tests pass** (68 sim scenarios skipped here —
-  no `mono` in this environment); `tools/check_protocol_specs.py` 0 issues.
+- **Verification matrix fully green in-environment**: 367 tests pass (299
+  python/e2e + 68 original-client sim scenarios run under Mono against the
+  live server); `tools/check_protocol_specs.py` 0 issues. The sim harness
+  pins `ATG_START_LEVEL=80` (scenarios were authored against the old
+  level-80 default; standalone server default stays `1`).
 
 ## 2026-12-10 (revival sweep) — sim suite back to green + real-ItemData copy rewards
 

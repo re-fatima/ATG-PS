@@ -24,7 +24,10 @@ revival backend + on-device runtime redirect.
   retrieve, shop windows, big packs).
 - `tests/test_account_max.py` drives a fresh level-1 account to maxed across
   every subsystem and back through a re-login; `START_LEVEL` config overrides
-  the creation level. Full suite 299 pass here (sim scenarios need mono).
+  the creation level. **Full suite 367 pass in-environment (Mono 6.12
+  installed): 299 python/e2e + 68 original-client sim scenarios.** The sim
+  harness pins `ATG_START_LEVEL=80` (`run_sim_client.py`); the standalone
+  server default stays `1`. `tools/check_protocol_specs.py` 0 issues.
 
 ## Latest changes (2026-12-10, slot odds now from the real table + shop wire Mono-verified)
 
