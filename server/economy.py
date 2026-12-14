@@ -730,6 +730,48 @@ def _copy_default_reward(sub_type):
     return by_sub.get(int(sub_type) if sub_type else 0, base)
 
 
+def _exp_waves(map_id):
+    """Real daily-EXP wave ladder from the DailyExpData row (sub_type 12).
+
+    An EXP stage is GroupCount groups of WaveCount waves each; wave w inside
+    a group carries GroupNpcCount[w] monsters whose NpcData id is Monsters[w]
+    (e.g. map 223 = 7 groups x 4 waves of 5/10/15/20 thugs 2231-2234, 350
+    kills total). Our extracted NpcData lacks the specific 223x rows, so
+    unknown ids fall back to the generic kind so the waves stay spawnable.
+    Returns None when the row is absent (no ladder override).
+    """
+    drow = next((r for r in (GD.game_tables().get("DailyExpData") or [])
+                 if r.get("ID") == str(map_id)), None)
+    if drow is None:
+        return None
+    try:
+        wc = max(1, int(drow.get("WaveCount") or 1))
+        gc = max(1, int(drow.get("GroupCount") or 1))
+        counts = [int(x) for x in str(drow.get("GroupNpcCount") or "").split("#") if x]
+        kinds = [int(x) for x in str(drow.get("Monsters") or "").split("#") if x]
+    except ValueError:
+        return None
+    if not counts:
+        return None
+
+    def _kind(monster_id: int) -> int:
+        try:
+            kind = npc_kind_for_row(monster_id)
+        except KeyError:
+            return 1
+        # a brand-new registered kind carries its own id; an existing kind
+        # dict is keyed by its monster id already.
+        return int(kind.get("id", monster_id))
+
+    waves = []
+    for _ in range(gc):
+        for w in range(wc):
+            n = counts[w] if w < len(counts) else counts[-1]
+            raw = kinds[w] if w < len(kinds) else (kinds[-1] if kinds else 1)
+            waves.append([_kind(raw)] * n)
+    return waves
+
+
 def _build_copy_scene_table():
     table = {}
     for r in (GD.game_tables().get("CopySceneData") or []):
@@ -743,17 +785,22 @@ def _build_copy_scene_table():
         if reward is None:
             reward = _copy_default_reward(r.get("SubType"))
         wave_count = max(2, int(r.get("Parm1") or 2))
+        map_id = str(r.get("MapId") or cid)
+        waves = [[1, 1], [1, 1, 2]] + [[1] * 3] * (wave_count - 2)
+        if int(r.get("SubType") or 0) == 12:
+            exp_waves = _exp_waves(map_id)
+            if exp_waves:
+                waves = exp_waves
         table[cid] = {
             "name": GD.localize(r.get("Name") or ""),
-            "map_id": str(r.get("MapId") or cid),
+            "map_id": map_id,
             "sub_type": int(r.get("SubType") or 0),
             "min_level": int(r.get("MinLevel") or 0),
             "max_level": int(r.get("MaxLevel") or 80),
             "max_players": int(r.get("MaxPlayNum") or 3),
             "can_wipe": bool(r.get("CanWipeOut")),
             "countdown": max(30, int(r.get("WaitTime") or 5) * 60),
-            "waves": [[1, 1], [1, 1, 2]] +
-                     [[1] * 3] * (wave_count - 2),
+            "waves": waves,
             "reward": reward,
         }
     return table

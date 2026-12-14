@@ -129,7 +129,6 @@ class PvpHandlersMixin:
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: cdef["countdown"]})
         self._push_money_copy_reward(s, cdef)
-        self._push_exp_copy_info(s, cdef)
         log.info("char %s entered copy scene %s%s", row["name"], copy_id,
                  " (local)" if local else "")
 
@@ -141,6 +140,8 @@ class PvpHandlersMixin:
         kinds = state["waves"][state["wave"]]
         state["npc_ids"] = []
         state["wave_remaining"] = len(kinds)
+        state["kills_wave"] = 0          # fresh wave resets the panel counter
+        state.setdefault("kills_total", 0)
         for kind in kinds:
             npc = W.WorldNpc(kind, "copy_%d" % state["copy_id"],
                              {"x": 400, "y": 0, "z": 400, "o": 0})
@@ -148,6 +149,9 @@ class PvpHandlersMixin:
             self.server.world.npcs.setdefault(npc.map_id, {})[npc.npc_id] = npc
             s.push(P.NPC_CREATE, {0: npc.blob()})
         state["wave"] += 1
+        cdef = economy.COPY_SCENES.get(state["copy_id"])
+        if cdef is not None:
+            self._push_exp_copy_info(s, cdef)
 
     def _push_money_copy_reward(self, s: Session, cdef: dict) -> None:
         """notice_money_copy_reward(615) for the gold "cash" copies
@@ -164,13 +168,26 @@ class PvpHandlersMixin:
                {0: sproto.encode_object_array(
                    [P.encode_reward_item(1001, gold)])})
 
+    def _exp_wave_progress(self, s: Session, drow: dict) -> tuple:
+        """(index, groups_cleared) for the active EXP wave.
+
+        `copy_scene.wave` counts flattened waves (0 before the first spawn, 1
+        while the first wave runs, …), and the ladder is GroupCount groups of
+        WaveCount waves — so the wave-within-group and the group tally fall
+        straight out of it.
+        """
+        wc = max(1, int(drow.get("WaveCount") or 1))
+        flat = max(0, int(s.copy_scene.get("wave", 0)) - 1)
+        return flat % wc, flat // wc
+
     def _push_exp_copy_info(self, s: Session, cdef: dict) -> None:
         """notice_copy_scene_info(683) for EXP copies (sub_type 12): the
         client's ExpBattleInfoRootLogic.UpdateInfo renders the battle panel
         from it (WaveLabel = parm1/GroupCount, EnemyLabel = parm2/
-        (WaveEnemyNum(index)*WaveCount), AllKillLabel = parm3/total), with
+        (GetWaveEnemyNum(index)*WaveCount), AllKillLabel = parm3/total), with
         the time field as a server clock (server-seconds left on the group).
-        The DailyExpData id is the copy's map id (223-229).
+        The DailyExpData id is the copy's map id (223-229). Re-pushed on
+        every kill and wave advance so the counters tick live.
         """
         if int(cdef.get("sub_type", 0)) != 12:
             return
@@ -179,13 +196,14 @@ class PvpHandlersMixin:
         if drow is None:
             return
         group_time = max(1, int(drow.get("GroupTime") or 60))
+        index, groups = self._exp_wave_progress(s, drow)
         s.push(P.NOTICE_COPY_SCENE_INFO, {
             0: drow["ID"],              # id: DailyExpData row
-            1: 0,                       # index: wave within the group
-            2: int(time.time()) + group_time,
-            3: 0,                       # parm1: groups cleared
-            4: 0,                       # parm2: kills this wave
-            5: 0,                       # parm3: total kills
+            1: index,                   # index: wave within the group
+            2: int(time.time()) + group_time,   # time: group deadline
+            3: groups,                  # parm1: groups cleared
+            4: s.copy_scene.get("kills_wave", 0),   # parm2: kills this wave
+            5: s.copy_scene.get("kills_total", 0),  # parm3: total kills
         })
 
     def _scuffle_def(self):
@@ -391,6 +409,13 @@ class PvpHandlersMixin:
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             char_id, hp, exp_left, level, max_hp))
         self._sync_backpack(s, char_id)
+        # live EXP-panel ticks: every accepted kill advances parm2/parm3 so
+        # ExpBattleInfoRootLogic's kill labels count up during the run.
+        cdef = economy.COPY_SCENES.get(state["copy_id"])
+        if cdef is not None and int(cdef.get("sub_type", 0)) == 12:
+            state["kills_wave"] = state.get("kills_wave", 0) + 1
+            state["kills_total"] = state.get("kills_total", 0) + 1
+            self._push_exp_copy_info(s, cdef)
         # wave cleared -> push the next one (or finish). Survive runs
         # (copy_id -1) never auto-complete: the client reports its own floor
         # progression via enter_survive_batttle and the run's finish is

@@ -352,6 +352,61 @@ async def test_exp_copy_pushes_scene_info(server):
 
 
 @pytest.mark.asyncio
+async def test_exp_copy_wave_ladder_pushes_live_info(server):
+    """The EXP ladder (DailyExpData groups x waves) drives the panel live:
+    each accepted kill pushes an updated notice_copy_scene_info(683) and a
+    cleared wave advances the wave index / resets the per-wave counter while
+    the run tally keeps climbing."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "ExpLadder")
+    try:
+        exp = sorted(cid for cid, d in economy.COPY_SCENES.items()
+                     if int(d.get("sub_type", 0)) == 12)
+        cdef = economy.COPY_SCENES[exp[0]]
+        drow = next(r for r in GD.game_tables().get("DailyExpData", [])
+                    if r.get("ID") == cdef["map_id"])
+        first_wave_n = int(
+            str(drow.get("GroupNpcCount") or "1").split("#")[0])
+        # the real ladder overrides the default two-wave dev ladder
+        assert len(cdef["waves"]) == \
+            int(drow.get("GroupCount")) * int(drow.get("WaveCount")), \
+            "exp copy waves must mirror the DailyExpData ladder"
+
+        srv.db._conn.execute(
+            "UPDATE characters SET level=? WHERE id=?", (10, char_id))
+        srv.db._conn.commit()
+
+        cd = await _enter_copy(c, str(exp[0]))
+        assert cd is not None
+        await c.next_push(P.NOTICE_COPY_SCENE_INFO)
+
+        async def kill() -> dict:
+            await c.send_fb(P.SINGLE_COPY_SCENE_NPC_DIE,
+                            {0: 999000 + n[0], 1: "1", 2: 0, 3: 0, 4: 0})
+            f = await c.next_push(P.NOTICE_COPY_SCENE_INFO)
+            assert f is not None, "every accepted kill must refresh the panel"
+            return f.body
+
+        n = [0]
+        last = None
+        for k in range(1, first_wave_n + 1):
+            n[0] += 1
+            last = await kill()
+            assert last[1] == 0, "still the first wave of group 0"
+            assert last[4] == k, "parm2 = kills this wave"
+            assert last[5] == k, "parm3 = total kills"
+        # the final kill of the wave clears it -> wave 2 of group 0
+        nw = await c.next_push(P.NEXT_WAVE)
+        assert nw is not None and nw.body[0] == 2
+        post = await c.next_push(P.NOTICE_COPY_SCENE_INFO)
+        assert post.body[1] == 1, "wave index advanced inside the group"
+        assert post.body[4] == 0, "fresh wave resets the per-wave counter"
+        assert post.body[5] == first_wave_n, "run tally keeps climbing"
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_copy_scene_unknown_id_rejected(server):
     srv, gate_port, game_port = server
     c, _ = await login_and_pick(game_port, "LostDiver")
