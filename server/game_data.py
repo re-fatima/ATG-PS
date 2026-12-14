@@ -862,6 +862,7 @@ def _welfare_tables() -> dict:
             "dance": [r for r in d.get("DanceData", []) if r.get("ID")],
             "city_dance": [r for r in d.get("CityDanceData", [])
                            if r.get("ID")],
+            "escort": [r for r in d.get("EscortData", []) if r.get("ID")],
         }
         for key in _WELFARE:
             _WELFARE[key].sort(key=lambda r: int(r["ID"]))
@@ -911,6 +912,17 @@ def monthly_card_by_id(card_id) -> dict:
 
 def dance_rows() -> list:
     return _welfare_tables()["dance"]
+
+
+def escort_rows() -> list:
+    return _welfare_tables()["escort"]
+
+
+def escort_by_id(escort_id) -> dict:
+    for r in escort_rows():
+        if r.get("ID") == str(escort_id):
+            return r
+    return {}
 
 
 def dance_by_id(dance_id) -> dict:

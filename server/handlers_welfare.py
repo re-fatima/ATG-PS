@@ -363,6 +363,25 @@ class WelfareHandlersMixin:
                 for aid, atype, hhmm in self.ACTIVITY_ROWS
                 if hhmm is not None and atype == 4}
 
+    def _escort_cur(self, char_id: int, aid: str) -> int:
+        """Remaining daily plays for an escort (Type 1) / robbery (Type 2)
+        activity row, sourced from its EscortData.MaxPlayNum.
+
+        The client never mints these attempts itself: ActivityData reads
+        `activity_info.CurNum` and gates the activity panel button AND
+        `MissionManager.CanAcceptMission` (for Class 4/5 escort/robbery
+        missions) on `CurNum > 0` (ActivityData.cs:448). A permanently-zero
+        pool therefore locks every escort/robbery mission, so each day the
+        player gets the row's MaxPlayNum attempts. (Decrementing after an
+        actual escort run has no observed client request yet — see the
+        grant_activity_reward(620)/send_escort_info(621) notes.)
+        """
+        row = next((r for r in GD.escort_rows()
+                    if str(r.get("ID")) == str(aid)), None)
+        if row is None:
+            return 0
+        return max(0, int(row.get("MaxPlayNum") or 0))
+
     def _activity_blobs(self, char_id: int) -> list:
         now = int(time.time())
         blobs = []
@@ -379,7 +398,11 @@ class WelfareHandlersMixin:
                 state = self._bar_fight_state(char_id, aid)
                 sign = 1 if state == 2 else 0
             cur = 0
-            if atype == 8:
+            if atype in (1, 2):
+                # escort / robbery: seed the daily attempt pool so the panel
+                # shows "cur/MaxPlayNum" and the missions become acceptable
+                cur = self._escort_cur(char_id, aid)
+            elif atype == 8:
                 # sexy mini-game: CurNum = plays today (client also bumps its
                 # own ActivityData copy each time update_sex_mini_score runs)
                 cur = self._sex_plays(char_id)

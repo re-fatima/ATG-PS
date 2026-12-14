@@ -153,6 +153,10 @@ async def test_activity_info_panel(server):
         assert by_id["30001"][2] == 1 and by_id["30002"][2] == 2
         assert by_id["1101"][2] == 7 and by_id["101"][2] == 3
         assert by_id["1"][2] == 4
+        # escort / robbery attempt pools seed from EscortData.MaxPlayNum so
+        # CanAcceptMission's CurNum>0 gate lets Class 4/5 missions through
+        assert by_id["30001"][1] == 2, "escort pool = EscortData.MaxPlayNum"
+        assert by_id["30002"][1] == 1, "robbery pool = EscortData.MaxPlayNum"
         # SexMiniData row 1301 = activity type 8, permanently open
         assert by_id["1301"][2] == 8 and by_id["1301"][3] == 1
         assert by_id["1301"][1] == 0, "no sexy-mini plays on a fresh save"

@@ -21,7 +21,24 @@ listed per commit.
   `require_daily_active_reward(265)` on a score-0 char and
   `require_vip_reward(300)` on an unowned card stay correctly dormant.
   Scenario: PASSED=46 FAILURES=0 PUSHES=5 under Mono.
-- **Full suite**: 372 tests pass.
+
+## 2026-12-10 (escort attempt pool, original client)
+
+- **Escort/robbery activities seed a real daily attempt pool**
+  (`handlers_welfare.py::_escort_cur`, new `GD.escort_rows()`): `CurNum` on
+  the `ret_request_activity_info(619)` escort rows comes from
+  `EscortData.MaxPlayNum` (2 for escort 30001, 1 for robbery 30002) instead
+  of a permanent 0. The client never mints these attempts itself —
+  `ActivityData` gates the activity panel button AND
+  `MissionManager.CanAcceptMission` for Class 4/5 escort/robbery missions on
+  `activity_info.CurNum > 0` (ActivityData.cs:448) — so the 0-pool locked
+  every escort/robbery mission. `welfare.json` now asserts
+  `activity_info.30001.CurNum == 2` decoded through Assembly-CSharp.dll;
+  `test_activity_info_panel` pins the pools.
+- Next gap (documented in FEATURE_COVERAGE): the server-side escort
+  accept/complete wiring + the `grant_activity_reward(620)` /
+  `send_escort_info(621)` end-of-run pushes that let the convoy finish.
+- **Full suite**: 373 tests pass.
 
 ## 2026-12-10 (account-progress sweep)
 
