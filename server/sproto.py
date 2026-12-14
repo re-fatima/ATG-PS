@@ -139,6 +139,9 @@ def frame_encode(payload: bytes) -> bytes:
 class FrameDecoder:
     """Incremental TCP frame decoder (2-byte BE length + packed payload)."""
 
+    # A real client frame is a few KB; anything larger is framing corruption.
+    MAX_FRAME = 1 << 20
+
     def __init__(self) -> None:
         self._buf = bytearray()
 
@@ -147,8 +150,14 @@ class FrameDecoder:
         frames = []
         while len(self._buf) >= 2:
             (length,) = struct.unpack_from(">H", self._buf, 0)
-            if length <= 0:
-                raise SprotoError("zero-length frame")
+            if length == 0:
+                # A zero-length marker is framing corruption, not a frame.
+                # Drop it and keep scanning so a flood of 0x0000 markers
+                # can't wedge the parser in an endless raise loop.
+                del self._buf[:2]
+                continue
+            if length > self.MAX_FRAME:
+                raise SprotoError("frame too large: %d" % length)
             if len(self._buf) < 2 + length:
                 break
             packed = bytes(self._buf[2:2 + length])

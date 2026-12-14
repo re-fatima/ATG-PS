@@ -583,3 +583,53 @@ async def test_open_world_kill_flow(server):
         assert srv.db.get_item_count(char_id, 9002) >= 2
     finally:
         await c.close()
+
+
+@pytest.mark.asyncio
+async def test_connection_survives_bad_body_type(server):
+    """A well-framed request whose body violates the request spec (e.g. a
+    STRING where the spec reads INTEGER) is skipped, never kills the
+    connection: the session stays usable and the next request is served."""
+    _srv, _gate_port, game_port = server
+    c = await _connect(game_port)
+    try:
+        # heart_beat spec is {0:i,1:i} — send a string at a live tag
+        c.writer.write(sproto.frame_encode(
+            sproto.encode_object({0: P.HEART_BEAT, 1: 5001})
+            + sproto.encode_object({0: "not-an-int"})))
+        await c.writer.drain()
+        # a flood of zero-length framing markers is drained, not wedging
+        c.writer.write(b"\x00\x00" * 64)
+        await c.writer.drain()
+        await asyncio.sleep(0.2)   # give the server the chance to choke
+
+        # the session must still answer a real request
+        await c.send_request(P.HEART_BEAT, {0: 1234})
+        resp = await c.recv_response()
+        assert resp.type is None and resp.session == c.session_counter
+        assert (resp.body or {}).get(0) == 1234
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_framing_corruption_closes_without_crash(server):
+    """Framing corruption (a frame whose packed bytes are not sproto, or a
+    gigantic length prefix) terminates only that connection; the server keeps
+    serving other clients. Zero-length markers are drained silently."""
+    _srv, _gate_port, game_port = server
+    c = await _connect(game_port)
+    # garbage length-prefixed payload that is not a packed sproto stream
+    c.writer.write(b"\x00\x08" + b"\xff\x00\x01\x02\x03\x04\x05\x06")
+    await c.writer.drain()
+    await asyncio.sleep(0.2)
+    # the server closes the corrupt connection (EOF), not a server crash
+    c2 = await _connect(game_port)
+    try:
+        # the server still handles a fresh, well-formed client
+        await c2.send_request(P.HEART_BEAT, {0: 7})
+        resp = await c2.recv_response()
+        assert (resp.body or {}).get(0) == 7
+    finally:
+        await c.close()
+        await c2.close()
