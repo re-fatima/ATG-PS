@@ -924,6 +924,24 @@ def city_dance_rows() -> list:
     return _welfare_tables()["city_dance"]
 
 
+def city_dance_by_id(dance_id) -> dict:
+    """Look up a CityDanceData row by its string ID."""
+    want = str(dance_id)
+    for r in _welfare_tables()["city_dance"]:
+        if str(r.get("ID") or "") == want:
+            return r
+    return None
+
+
+def city_dance_start_times(row: dict) -> list:
+    """CityDanceData StartTime '#'-separated seconds-of-day -> sorted ints."""
+    raw = str((row or {}).get("StartTime") or "")
+    try:
+        return sorted(int(t) for t in raw.split("#") if t.strip())
+    except ValueError:
+        return []
+
+
 # Guild / guild-city content tables (real v1.19 Data.bundle CSVs).
 _GUILD = None
 

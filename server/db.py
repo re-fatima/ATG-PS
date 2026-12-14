@@ -150,6 +150,8 @@ CREATE TABLE IF NOT EXISTS guilds (
     all_contribute INTEGER NOT NULL DEFAULT 0,     -- lifetime guild contribution
     is_need_appro INTEGER NOT NULL DEFAULT 0,      -- 1 = join requires approval
     icon        INTEGER NOT NULL DEFAULT 0,
+    dance_index INTEGER NOT NULL DEFAULT 0,        -- guild dance slot (1-based, 0 none)
+    dance_tool_end INTEGER NOT NULL DEFAULT 0,     -- guild dance sound-box expiry (unix)
     created_at  INTEGER NOT NULL
 );
 
@@ -424,6 +426,14 @@ class Database:
         if "icon" not in gcols:
             self._conn.execute(
                 "ALTER TABLE guilds ADD COLUMN icon INTEGER NOT NULL DEFAULT 0")
+        if "dance_index" not in gcols:
+            self._conn.execute(
+                "ALTER TABLE guilds ADD COLUMN dance_index INTEGER"
+                " NOT NULL DEFAULT 0")
+        if "dance_tool_end" not in gcols:
+            self._conn.execute(
+                "ALTER TABLE guilds ADD COLUMN dance_tool_end INTEGER"
+                " NOT NULL DEFAULT 0")
         mcols = {r["name"] for r in self._conn.execute(
             "PRAGMA table_info(guild_members)")}
         if "contribute" not in mcols:
@@ -1173,6 +1183,28 @@ class Database:
             "SELECT * FROM guild_members WHERE guild_id = ? ORDER BY job, name",
             (guild_id,),
         ).fetchall()
+
+    def get_guild_dance_state(self, guild_id: int) -> dict:
+        row = self._conn.execute(
+            "SELECT dance_index, dance_tool_end FROM guilds WHERE id = ?",
+            (guild_id,),
+        ).fetchone()
+        if not row:
+            return {"dance_index": 0, "dance_tool_end": 0}
+        return {"dance_index": int(row["dance_index"] or 0),
+                "dance_tool_end": int(row["dance_tool_end"] or 0)}
+
+    def set_guild_dance_index(self, guild_id: int, dance_index: int) -> None:
+        self._conn.execute(
+            "UPDATE guilds SET dance_index = ? WHERE id = ?",
+            (int(dance_index), guild_id))
+        self._conn.commit()
+
+    def set_guild_dance_tool_end(self, guild_id: int, end: int) -> None:
+        self._conn.execute(
+            "UPDATE guilds SET dance_tool_end = ? WHERE id = ?",
+            (int(end), guild_id))
+        self._conn.commit()
 
     def get_guild_member(self, guild_id: int, char_id: int):
         return self._conn.execute(

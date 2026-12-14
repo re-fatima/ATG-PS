@@ -487,9 +487,15 @@ class GuildBattleHandlersMixin:
             return
         # guild_battle_info (field 1) is omitted until a guild enters a
         # weekly battle round; the client only adds that line when present.
+        # field 3 = the guild's dance_state_info (selected slot + window state),
+        # consumed by GuildActivityRootLogic's guild-dance line.
         s.push(P.RET_REQUEST_GUILD_BOSS, {
             0: sproto.encode_object_array(self._guild_boss_blobs()),
             2: int(g["level"]) if g else 0,
+            3: self._guild_dance_blob(g) if g else self._dance_state_blob(
+                "103", 0, 0, 0, 0,
+                int((GD.city_dance_by_id("103") or {})
+                    .get("DurationTime") or 1800)),
             4: sproto.encode_object_array(self._guild_map_blobs(s)),
         })
         s.respond(msg, {})
@@ -708,11 +714,45 @@ class GuildBattleHandlersMixin:
             wp.conn.push(P.RET_REQUEST_GUILD_MAP_INFO, {0: blobs})
 
     async def h_update_guild_dance_time(self, s: Session, msg) -> None:
-        # Client-side dance-scene timer sync; nothing persistent server-side.
-        row = self._require_char(s)
-        if row is not None:
-            log.info("char %s guild dance time=%s",
-                     row["name"], str(msg.body.get(0) or 0))
+        """Guild chief picks a dance slot (GuildActivityRootLogic
+        OnClickConfirmBtn sends {index: 1-based}). Persist it and push a
+        refreshed ret_request_guild_boss so the open panel updates its line.
+        Guarded against a mid-window slot switch (OnClickChangeTimeBtn does
+        the same checks client-side; the server enforces them too)."""
+        db = self.server.db
+        row, g = self._require_guild(s)
+        if row is None or g is None:
+            s.respond(msg, {})
+            return
+        me = db.get_guild_member(g["id"], row["id"])
+        if me is None or int(me["job"]) != 0:
+            log.info("char %s non-chief guild dance time change denied",
+                     row["name"])
+            s.respond(msg, {})
+            return
+        idx = int(msg.body.get(0) or 0)
+        danc = GD.city_dance_by_id("103") or {}
+        times = game_data.city_dance_start_times(danc)
+        if not times or not (0 < idx <= len(times)):
+            s.respond(msg, {})
+            return
+        now = int(time.time())
+        if (now % 86400) in range(times[idx - 1],
+                                  times[idx - 1]
+                                  + int(danc.get("DurationTime") or 1800)):
+            # a dance is running in the selected slot (RefreshTimeStart >0 on
+            # the slot being changed) — block the swap
+            s.respond(msg, {})
+            return
+        db.set_guild_dance_index(g["id"], idx)
+        log.info("char %s set guild %s dance time slot %d",
+                 row["name"], g["name"], idx)
+        s.push(P.RET_REQUEST_GUILD_BOSS, {
+            0: sproto.encode_object_array(self._guild_boss_blobs()),
+            2: int(g["level"]) or 0,
+            3: self._guild_dance_blob(g),
+            4: sproto.encode_object_array(self._guild_map_blobs(s)),
+        })
         s.respond(msg, {})
 
     def _spawn_guard_npc(self, s: Session, kind: int, level: int) -> W.WorldNpc:

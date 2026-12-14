@@ -40,6 +40,11 @@ from .session import Session
 
 log = logging.getLogger("atg.handlers.welfare")
 
+
+def _split_start_times(row: dict) -> list:
+    return GD.city_dance_start_times(row)
+
+
 # Number of daily returns each invest pack pays out before it completes.
 INVEST_RETURN_DAYS = 7
 
@@ -550,13 +555,15 @@ class WelfareHandlersMixin:
         wf = self.server.db.get_char_data(char_id).get("welfare") or {}
         d = wf.get("dance") or {}
         return {"cur": str(d.get("cur") or ""),
-                "special": int(d.get("special") or 0)}
+                "special": int(d.get("special") or 0),
+                "tool_end": dict(d.get("tool_end") or {})}
 
     def _save_dance_ledger(self, char_id: int, d: dict) -> None:
         db = self.server.db
         data = db.get_char_data(char_id)
         wf = data.setdefault("welfare", {})
-        wf["dance"] = {"cur": d["cur"], "special": d["special"]}
+        wf["dance"] = {"cur": d["cur"], "special": d["special"],
+                       "tool_end": d.get("tool_end") or {}}
         db.set_char_data(char_id, data)
 
     def _dance_blobs(self, char_id: int) -> list:
@@ -627,23 +634,96 @@ class WelfareHandlersMixin:
             self._save_dance_ledger(row["id"], d)
         s.respond(msg, {})
 
-    def _dance_state_blobs(self) -> list:
+    def _dance_state_blob(self, did: str, state: int, start: int = 0,
+                          end: int = 0, parm: int = 0, duration: int = 0,
+                          reset_time: int = 0, parm2: int = 0) -> bytes:
+        """encode a SprotoType.dance_state_info (uuid0 ID1 start2 end3
+        state4 parm5 duration6 reset7 parm2 8)."""
+        return P._enc.encode_object({
+            0: int(did) if did.isdigit() else 0, 1: str(did), 2: start,
+            3: end, 4: state, 5: parm, 6: duration, 7: reset_time,
+            8: parm2})
+
+    def _guild_dance_blob(self, g) -> bytes:
+        """Guild dance slot (CityDanceData 103) for a member's guild.
+
+        parm = the guild's selected slot (1-based; 0 = none chosen yet so the
+        chief must pick one). state = 1 while the chosen daily window runs;
+        reset_time carries the running window's end (in-window countdown).
+        """
+        db = self.server.db
+        danc = GD.city_dance_by_id("103") or {}
+        duration = int(danc.get("DurationTime") or 1800)
+        st = db.get_guild_dance_state(g["id"]) if g else \
+            {"dance_index": 0, "dance_tool_end": 0}
+        idx = int(st["dance_index"] or 0)
+        now = int(time.time())
+        if idx <= 0 or not (idx <= len(_split_start_times(danc))):
+            return self._dance_state_blob("103", 0, 0, 0, 0, duration)
+        sec = _split_start_times(danc)[idx - 1]
+        day0 = now - (now % 86400)
+        start = day0 + sec
+        if start <= now < start + duration:
+            return self._dance_state_blob("103", 1, start, start + duration,
+                                          idx, duration,
+                                          reset_time=start + duration)
+        nxt = start if start > now else day0 + 86400 + sec
+        return self._dance_state_blob("103", 0, nxt, nxt + duration, idx,
+                                      duration)
+
+    def _dance_state_blobs(self, char_id: int = None) -> list:
+        """dance_state_info list for sync_dance_state_info(686).
+
+        Rows 101 (free) stay always-available; rows 102/104 (tool dances)
+        only show a live window while the placed sound box is up, so the
+        dance button's CD reflects an actual placement; row 103 carries the
+        player's guild slot when in a guild.
+        """
         blobs = []
         now = int(time.time())
-        for i, row in enumerate(GD.city_dance_rows()):
+        db = self.server.db
+        g = None
+        tool = {}
+        if char_id is not None:
+            g = db.get_guild_by_member(char_id)
+            d = self._dance_ledger(char_id)
+            tool = d.get("tool_end") or {}
+        for row in GD.city_dance_rows():
             rid = str(row.get("ID") or "")
             dur = int(row.get("DurationTime") or 0)
-            blobs.append(P._enc.encode_object({
-                0: int(rid), 1: rid, 2: now, 3: now + dur,
-                4: 1, 5: 0, 6: dur, 7: 0, 8: 0}))
+            if rid == "102":
+                end = int(tool.get("102") or 0)
+                if end > now:
+                    blobs.append(self._dance_state_blob(
+                        "102", 1, end - dur, end, 0, dur))
+                else:
+                    blobs.append(self._dance_state_blob("102", 0, 0, 0, 0, dur))
+            elif rid == "103":
+                blobs.append(self._guild_dance_blob(g))
+            elif rid == "104":
+                gst = db.get_guild_dance_state(g["id"]) if g else \
+                    {"dance_tool_end": 0}
+                end = int(gst.get("dance_tool_end") or 0)
+                if g and end > now:
+                    blobs.append(self._dance_state_blob(
+                        "104", 1, end - dur, end, 0, dur, parm2=g["id"]))
+                else:
+                    blobs.append(self._dance_state_blob("104", 0, 0, 0, 0, dur))
+            else:
+                blobs.append(self._dance_state_blob(rid, 1, now, now + dur,
+                                                   0, dur))
         return blobs
+
+    def _push_dance_state(self, s: Session, char_id: int) -> None:
+        """Push sync_dance_state_info for one character's dance windows."""
+        s.push(P.SYNC_DANCE_STATE_INFO, {
+            0: 1, 1: 1,
+            2: sproto.encode_object_array(self._dance_state_blobs(char_id))})
 
     async def h_request_dance_state_info(self, s: Session, msg) -> None:
         row = self._require_char(s)
         if row is not None:
-            s.push(P.SYNC_DANCE_STATE_INFO, {
-                0: 1, 1: 1,
-                2: sproto.encode_object_array(self._dance_state_blobs())})
+            self._push_dance_state(s, row["id"])
         s.respond(msg, {})
 
     async def h_play_social_dance(self, s: Session, msg) -> None:

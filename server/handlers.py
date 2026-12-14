@@ -1938,12 +1938,41 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.world.broadcast_raw(wp.map_id, P.NPC_CREATE,
                                         P.encode_npc_create(npc.blob()))
         delay = max(30, int((cd or {}).get("DurationTime") or 1800))
-        asyncio.create_task(self._despawn_sound_box(wp.map_id, npc.npc_id))
+        asyncio.create_task(self._despawn_sound_box(wp.map_id, npc.npc_id,
+                                                    delay))
+        self._record_tool_dance(s, row, dance_id, delay)
         log.info("%s placed sound box %s@(%.2f,%.2f) npc=%s (%ds)",
                  row["name"], dance_id, pos["x"], pos["z"], npcid, delay)
 
-    async def _despawn_sound_box(self, map_id: str, npc_id: int) -> None:
-        await asyncio.sleep(1800)
+    def _record_tool_dance(self, s: Session, row, dance_id: str,
+                           delay: int) -> None:
+        """Persist the tool-dance active window for the dance-button CD.
+
+        CityDanceData 102 (personal tool) rides the character's welfare dance
+        ledger; 104 (guild tool) is guild-scoped and re-pushed to every online
+        guild member so their GangToolItem CD starts together.
+        """
+        db = self.server.db
+        end = int(time.time()) + delay
+        if dance_id == "102":
+            d = self._dance_ledger(row["id"])
+            tool = dict(d.get("tool_end") or {})
+            tool["102"] = end
+            d["tool_end"] = tool
+            self._save_dance_ledger(row["id"], d)
+            self._push_dance_state(s, row["id"])
+        elif dance_id == "104":
+            g = db.get_guild_by_member(row["id"])
+            if g is None:
+                return
+            db.set_guild_dance_tool_end(g["id"], end)
+            for wp in self.server.world.players():
+                if db.get_guild_member(g["id"], wp.char_id) is not None:
+                    self._push_dance_state(wp.conn, wp.char_id)
+
+    async def _despawn_sound_box(self, map_id: str, npc_id: int,
+                                 delay: int = 1800) -> None:
+        await asyncio.sleep(int(delay))
         npc = self.server.world.npcs.get(map_id, {}).pop(npc_id, None)
         if npc is not None:
             npcid = economy.NPC_KINDS.get(npc.kind, {}).get("npcdataid", "")

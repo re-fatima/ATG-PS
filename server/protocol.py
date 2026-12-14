@@ -1578,7 +1578,9 @@ RESPONSE_SPECS = {
     # SprotoType decode switch order (see handlers.h_info_burst)
     RET_REQUEST_ACTIVITY_INFO: {0: "oa"},
     RET_REQUEST_DANCE_INFO: {0: "s", 1: "oa", 2: "i"},
-    RET_REQUEST_GUILD_BOSS: {0: "oa", 2: "i", 4: "oa"},
+    RET_REQUEST_GUILD_BOSS: {0: "oa", 2: "i", 3: "o", 4: "oa"},
+    # field 3 = dance_state_info: the guild's selected dance slot (parm) and
+    # window state, fed to GuildActivityRootLogic's guild-dance line.
     RET_REQUEST_30_DAY_INFO: {0: "i", 1: "i", 2: "i", 3: "b", 4: "b", 5: "i",
                               6: "s"},
     RET_REQUEST_SIGN_WEEK_INFO: {0: "i", 1: "b", 2: "b"},
