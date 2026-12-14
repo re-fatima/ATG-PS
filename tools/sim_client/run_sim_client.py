@@ -61,6 +61,12 @@ def main():
     # The harness keeps its single connection alive without entering the world,
     # so the v235 gate->game handoff close must stay off here.
     env["ATG_GATE_HANDOFF"] = "0"
+    # The 67 scenario JSONs were authored and reviewed against the level-80
+    # default world (e.g. equip_flow swaps a bought LVL1 chest for the worn
+    # starter chest, which only differs from the LVL1 chest when characters
+    # start above level ~10). Pin the harness to that world explicitly; the
+    # standalone server default remains ATG_START_LEVEL=1 for real gameplay.
+    env["ATG_START_LEVEL"] = "80"
     if not args.no_fresh:
         env["ATG_FRESH_DB"] = "1"
 
