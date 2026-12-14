@@ -3,6 +3,26 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, sim suite green + real-ItemData copy rewards)
+
+- **All 67 `tests/test_sim_client.py` scenarios pass** (was 63 pass / 4 fail;
+  the four were stale seed/scenario data, not server bugs):
+  `shop.json` ENTER_SHOP maxPage is 3 now (prof-1 EQUIP_SHOP = 47 rows after
+  the class filter, not the old 97-row / 5-page count); `trip_flow` /
+  `character_info_flow` had to hop BACK to map 11 so the `npc_create` (509)
+  re-spawn push fires (map 1 has no NPCs — see NPC_SPAWNS below);
+  `test_consign_populated_market_original_client` now seeds a REAL ItemData
+  listing (50001 badge) because `h_consign_sale_item` refuses non-ItemData ids
+  (the auction id rides into every buyer's bag -> Bag NullReference).
+- **Server-wide real-ItemData grant audit:** every `add_item(...)` call site,
+  every shop goods table, ShowRewardData slot, NPC loot and legacy copy
+  fallback now references a real ItemData row. Fixed `_copy_default_reward`
+  (base used legacy item 1 -> now real potion 9001) and the two legacy copy
+  fixtures (1, 2) that granted items 1 / 20.
+- **Batfighter starter crate** (`open_item_package`, ItemData Function 74000)
+  grants a random real LVL1-8 fists weapon (20001 + tier*100).
+- Full suite: 285 python + 67 Mono; spec audit 0 issues.
+
 ## Latest changes (2026-12-14, batch 9 — survive run completion + Mono-verified)
 
 - **`enter_teleport_point` (251) is an IN-MAP respawn, not a warp home.**

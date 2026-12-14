@@ -5,6 +5,36 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — sim suite back to green + real-ItemData copy rewards
+
+- **All 67 `tests/test_sim_client.py` scenarios pass again** (was 63 pass /
+  4 fail). The four failures were stale seed/scenario data, not server bugs:
+  - `shop.json` pinned the old un-filtered EQUIP_SHOP page count (`maxPage 5`);
+    after the class filter the prof-1 shop is 47 rows = 3 pages. Scenario +
+    test assertion now pin `maxPage == 3`.
+  - `trip_flow.json` / `character_info_flow.json` never returned to the main
+    city, so the `npc_create (509)` re-spawn push could not fire. Both now hop
+    back to map 11 (and the teleport-point step) so the re-entry burst lands.
+  - `test_consign_populated_market_original_client` seeded the consign market
+    with legacy item 1 (non-ItemData). `h_consign_sale_item` correctly refuses
+    such listings (the auction id rides into every buyer's bag and a
+    non-ItemData id NullReferences the Bag tabs), so the seed used to fail on
+    `ret_consign_sale_item.body[1] != 0`. The seed now lists a real ItemData
+    row (50001 badge); the whole populate+query+buy round-trip passes on the
+    ORIGINAL client.
+- **Legacy rewards stopped granting non-ItemData ids.** `_copy_default_reward`
+  and the two legacy copy fixtures (1, 2) granted items `1` / `20` that have no
+  ItemData row — an actual client-freeze class. They now grant real rows:
+  `9001` (紧急止血药 potion) and `50001` (badge); the daily-copy base fallback
+  uses `9001` too. A server-wide audit confirms every `add_item(...)` call
+  site and every shop/ShowRewardData/NPC-loot grant references a real ItemData
+  id.
+- **Batfighter starter crate** (`h_open_item_package`, ItemData `Function`
+  74000) now grants a random real LVL1-8 fists weapon (`20001 + tier*100`)
+  instead of nothing.
+- Full suite: **285 python + 67 original-client mono scenarios pass**;
+  `tools/check_protocol_specs.py` 0 issues.
+
 ## 2026-12-10 (revival sweep) — IAP-pack equipment slot backfill
 
 - **Big-pack/IAP equipment rows (e.g. 10407/20407 from `check_purchase`) were
