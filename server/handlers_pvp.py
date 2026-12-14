@@ -241,6 +241,13 @@ class PvpHandlersMixin:
             return
         old_map = wp.map_id
         self.server.world.leave(wp)
+        if not s.in_copy_scene:
+            # remember the origin so leave_copy_scene can warp the player
+            # back out of the scuffle scene (same catch as copy scenes).
+            s.copy_return_map = old_map
+            s.copy_return_pos = dict(wp.pos) if isinstance(wp.pos, dict) \
+                else wp.pos
+        s.in_copy_scene = True
         wp.map_id = map_id
         wp.pos = {"x": 400, "y": 0, "z": 400, "o": 0}
         self.server.db.save_position(char_id, map_id, 400, 0, 400, 0)
@@ -248,6 +255,13 @@ class PvpHandlersMixin:
         # reply through enter_scuffle_batttle.request ({ID(s,0), floor(i,1)}):
         # the client decodes every 273 frame with that request class.
         s.respond(msg, {0: copy_id, 1: floor})
+        # The scuffle is its own scene (FB_duoPai_1/2; ScuffleAreaSceneManager
+        # reads CurrentMapInofData on init) and the UI sets CopySceneChange=true
+        # meaning it expects the server to switch scenes — without this
+        # enter_map the change expires and the entry is a silent no-op.
+        s.pending_world_player = wp
+        s.push(P.ENTER_MAP, {0: wp.map_id, 1: 0, 2: config.LINE_COUNT})
+        self._push_main_player_create(s, wp)
         for other in self.server.world.others(map_id, char_id):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
@@ -1055,6 +1069,13 @@ class PvpHandlersMixin:
                                      wp.pos["y"], wp.pos["z"], wp.pos["o"])
         self.server.world.join(wp)
         self._ack(s, msg, 0)
+        # Shop interiors are distinct scenes (MapInfoData Type 28, e.g.
+        # FB_wuQiShangDian_1); ActivityPoint sets CopySceneChange=true and
+        # the client loads the new scene only from an enter_map push —
+        # without it walking through a shop door is a silent no-op.
+        s.pending_world_player = wp
+        s.push(P.ENTER_MAP, {0: wp.map_id, 1: 0, 2: config.LINE_COUNT})
+        self._push_main_player_create(s, wp)
         for other in self.server.world.others(map_id, wp.char_id):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):

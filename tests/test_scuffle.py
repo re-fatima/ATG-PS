@@ -76,6 +76,9 @@ async def test_scuffle_level_gate_then_enter(server):
 
     sess = _session(srv, char_id)
     assert sess is not None and sess.world_player.map_id == "1201"
+    em = await c.next_push(P.ENTER_MAP)
+    assert em is not None and em.body[0] == "1201", \
+        "scuffle entry must hand off the scene via enter_map"
 
     # the daily panel's CurNum (MaxPlayNum 10) was decremented once
     from server import economy
@@ -87,6 +90,9 @@ async def test_scuffle_level_gate_then_enter(server):
     assert resp.body[0] == "1201"   # echoes ID through the request class
     assert sess.world_player.map_id == "1202"
     assert char_id in srv.world.maps.get("1202", {})
+    em2 = await c.next_push(P.ENTER_MAP)
+    assert em2 is not None and em2.body[0] == "1202", \
+        "scuffle floor 1 handoff targets map 1202"
     await c.close()
 
 
