@@ -3,6 +3,34 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-14, batch 9 — survive run completion + Mono-verified)
+
+- **`enter_teleport_point` (251) is an IN-MAP respawn, not a warp home.**
+  `SurvivalBattleSceneManager.OnArriveTelePortPoint` sends it when the player
+  reaches a transport tower mid-run; the old handler `world.leave()`d the
+  player to the main city and never pushed `enter_map`, so the run kept
+  playing client-side against a relocated WorldPlayer. It now picks a random
+  `MapInfoData.RelifePos` slot of the CURRENT map (survive maps 1101/1102
+  encode `(x,y,z,o)` quadruples, plain maps 3-tuples), persists it, broadcasts
+  the new spot, and never switches scenes. Verified by
+  `tests/test_wild_survive.py::test_teleport_tower_respawns_in_survive_map` and
+  the Mono harness scenario `tools/sim_client/scenarios/survive_scene_flow.json`
+  (enter_survive_batttle -> tower respawn -> leave_copy_scene -> enter_map back
+  to the city, 23 checks / 0 failures through the real dll).
+- **`leave_copy_scene` re-registers the player after scene-switch entries.**
+  Scuffle/survive/shop interiors `world.leave()` the origin roster and join the
+  copy map; the old leave handler only rewrote `wp.map_id` and pushed
+  `enter_map`, leaving the player orphaned (absent from the city roster, no AOI
+  broadcast). Now it leaves the current roster and re-joins the origin with an
+  AOI broadcast.
+- **Survive battles hand off the scene.** Daily bar-fight button (type 7) only
+  sends `enter_survive_batttle`; the server ports the player using
+  `SurviveBattleData.MapID` (1101/1102) because `SurvivalBattleSceneManager`
+  reads `CurrentMapInofData.Param1` on Init.
+- **`mono-runtime` now installed in the sandbox** — the full original-client
+  sim suite (`tests/test_sim_client.py`, ~70 scenarios) RUNS here instead of
+  skipping (they auto-skip when `mono`/`tools/sim_client/bin` are missing).
+
 ## Latest changes (2026-12-10, batch 8c — auto-match queue ranks + escort research)
 
 - **`update_queue_rank` (577) now emitted** (`server/handlers_team.py`): when a
