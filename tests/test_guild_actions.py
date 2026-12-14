@@ -38,6 +38,48 @@ BOSS_SPEC = {0: "s", 1: "i", 2: "i", 3: "i", 4: "oa"}
 
 
 @pytest.mark.asyncio
+async def test_guild_membership_admin_and_leave(server):
+    """Guild membership admin: req_seting_guild_appro {guildId, isNeedAppro}
+    is leader-only; guild_leave {characterId} is sent only by NON-chief
+    members (Guild.CanLeaveGuild() returns false for JOB_Chief) and the
+    server answers with the ret_guild_leave (565) push {guildId, dismissTime}
+    plus clears the char's guild row."""
+    from tests.test_guild_economy import _new_guild
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "AdminSoc")
+    db = srv.db
+    try:
+        # SetGuildNeedAppro -> {guildId, isNeedAppro}
+        resp = await leader.rpc(P.REQ_SETING_GUILD_APPRO,
+                                {0: guild_id, 1: True})
+        assert resp.body[0] == 0
+        assert db.get_guild(guild_id)["is_need_appro"] == 1
+        resp = await leader.rpc(P.REQ_SETING_GUILD_APPRO,
+                                {0: guild_id, 1: False})
+        assert resp.body[0] == 0
+        assert db.get_guild(guild_id)["is_need_appro"] == 0
+        # a non-leader member cannot change the policy
+        resp = await member.rpc(P.REQ_SETING_GUILD_APPRO,
+                                {0: guild_id, 1: True})
+        assert resp.body[0] == 2
+
+        # member leaves -> ret_guild_leave push {guildId, dismissTime}
+        await member.send_request(P.GUILD_LEAVE, {0: member_id})
+        frame = await member.next_push(P.RET_GUILD_LEAVE)
+        assert frame is not None
+        assert frame.body[0] == guild_id
+        assert frame.body[1] == 0
+        assert db.get_guild_by_member(member_id) is None
+        assert db.get_guild_member(guild_id, member_id) is None
+        # the leader stays in the guild
+        assert db.get_guild_member(guild_id, leader_id) is not None
+    finally:
+        await leader.close()
+        await member.close()
+
+
+@pytest.mark.asyncio
 async def test_open_guild_boss_subpanel(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "BossOpener")

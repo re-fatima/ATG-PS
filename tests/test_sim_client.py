@@ -1422,3 +1422,32 @@ def test_rob_car_event_scenario():
     assert "rpc local_npc_die [307] sent (fire-and-forget)" in out, out
     assert "pump decode exception" not in out, out
     assert r.returncode == 0, (out + r.stderr)
+
+
+def test_guild_social_flow_scenario():
+    """Single-player guild admin: create -> req_seting_guild_appro {guildId,
+    isNeedAppro} through the REAL Mono client (SetGuildNeedAppro is leader-only
+    and reachable in solo). As in the v235 client, GUILD_LEAVE is NOT sent by
+    the chief (CanLeaveGuild is false for JOB_Chief), so it is exercised only
+    by the multi-player python test."""
+    r = _run(os.path.join(SCENARIOS, "guild_social_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc guild_create [146] sent (fire-and-forget)" in out, out
+    assert "rpc req_seting_guild_appro [173] sent (fire-and-forget)" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
+def test_rank_pvp_zombie_die_scenario():
+    """Ladder win via rank_pvp_other_player_die (137): RankPVPLocalSceneManager
+    .SuccessMission() sends it with an EMPTY request class (no fields) when
+    the zombie opponent dies — NOT the {characterId, damage} attack shape.
+    The server must force the win and push tiantti_result + rank_pvp_reward."""
+    r = _run(os.path.join(SCENARIOS, "rank_pvp_zombie_die.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc rank_pvp_other_player_die [137] sent (fire-and-forget)" in out, out
+    assert "expect win == True" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)

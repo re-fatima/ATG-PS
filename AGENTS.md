@@ -1911,6 +1911,15 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
 
 ## Latest changes (2026-12-10, revival sweep)
 
+- **Ladder force-win = `rank_pvp_other_player_die` (137, EMPTY body)**, sent
+  by `RankPVPLocalSceneManager.SuccessMission()` when the zombie dies; NOT the
+  {characterId, damage} attack shape (136). `guild_leave` (148) is only sent
+  by non-chief members (`CanLeaveGuild` false for `JOB_Chief`); `req_seting_guild_appro`
+  (173) `{guildId, isNeedAppro}` is leader-only. Mono scenarios:
+  `rank_pvp_zombie_die.json`, `guild_social_flow.json`.
+
+## Latest changes (2026-12-10, revival sweep)
+
 - **`local_npc_die` (307) rob-car MISSION EVENT.** `CitySimController` uses
   tag 307 for more than NPC deaths: after stealing a random car it sends
   `{type=2}`, after a TARGET_ROB_CAR theft `{type=6}` (no npcid). Field 0 of

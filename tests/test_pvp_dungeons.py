@@ -700,6 +700,40 @@ async def test_rank_pvp_ladder_flow(server):
 
 
 @pytest.mark.asyncio
+async def test_rank_pvp_other_player_die_force_win(server):
+    """Ladder win via rank_pvp_other_player_die (137, EMPTY request body):
+    RankPVPLocalSceneManager.SuccessMission() fires it when the zombie
+    opponent dies (the client request class has NO fields). The server forces
+    the win and pushes tiantti_result + rank_pvp_reward."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "ZombieWin")
+    try:
+        await c.send_request(P.REQUEST_RANDOM_RANK_PVP_OPPONENT, {})
+        ret = await _collect_push(c, P.RET_REQUEST_RANDOM_RANK_PVP_OPPONENT)
+        assert ret is not None
+        card = sproto.decode_typed(ret.body[1][0], {0: "i"})
+        target = card[0]
+        await c.send_request(P.SELECT_PK_CHARACTER, {0: target})
+        assert await _collect_push(c, P.RANK_PVP_CREATE_ZOMBIE_USER) is not None
+        assert await _collect_push(c, P.RANK_PVP_START) is not None
+
+        # 137 empty body (success mission) -> ladder resolved as a win
+        resp = await c.rpc(P.RANK_PVP_OTHER_PLAYER_DIE, {})
+        assert resp.body[1] == 0, "opponent hp 0 after force kill"
+
+        result = await _collect_push(c, P.TIANTTI_RESULT)
+        assert result is not None
+        assert result.body[0] == 1, "win"
+        reward = await _collect_push(c, P.RANK_PVP_REWARD)
+        assert reward is not None
+        assert reward.body[0] == economy.RANK_PVP["win_gold"]
+        wins = srv.db.get_progress(char_id, "pvp_wins")
+        assert wins == 1
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_real_pvp_register_matches_pair(server):
     """real_pvp_register(138) toggles the live 1v1 queue; two queued players
     are paired and both receive real_pvp_state(548)+real_pvp_start(549).

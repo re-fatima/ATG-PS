@@ -5,6 +5,23 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — guild admin + ladder force-win coverage
+
+- **`rank_pvp_other_player_die` (137) is the ladder force-win RPC**:
+  `RankPVPLocalSceneManager.SuccessMission()` sends it with an EMPTY request
+  when the zombie opponent dies (client class has NO fields — not the
+  `{characterId, damage}` attack shape). The server now has an e2e test
+  (`test_rank_pvp_other_player_die_force_win`) and a Mono scenario
+  (`rank_pvp_zombie_die.json`) proving the win + tiantti_result +
+  rank_pvp_reward pushes.
+- **Guild membership admin coverage**: `req_seting_guild_appro` (173) is
+  leader-only (member replies `{0:2}`); `guild_leave` (148) is only sent by
+  NON-chief members (`Guild.CanLeaveGuild()` is false for `JOB_Chief`) and the
+  server answers with the `ret_guild_leave` (565) push `{guildId, dismissTime}`.
+  Multi-player python test in `tests/test_guild_actions.py`; the
+  `guild_social_flow.json` Mono scenario drives the solo-reachable
+  create + set-appro path.
+
 ## 2026-12-10 (revival sweep) — local_npc_die rob-car event wired
 
 - **`local_npc_die` (307) is NOT the solo-copy NPC-death report only.** The
