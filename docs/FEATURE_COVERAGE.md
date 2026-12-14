@@ -253,3 +253,41 @@ not "forgot to wire it"; re-evaluate when a live multi-client capture exists.
 This registry is the honest boundary: anything not listed here that carries a
 `ReqSpec`/`RespSpec` has a handler with tests derived from the decompiled
 classes in `analysis/SprotoType/`.
+
+## Client-flow gap resolutions (GAP-26)
+
+The 26 request tags that had no scenario coverage and `response_reference=None`.
+Every tag now has a disposition: a python e2e test (multi-player flows are
+covered in the python harness, which spins up N real clients), a Mono scenario
+(the tag is single-player-sendable), or a documented reason it cannot be sent
+standalone. New mono scenarios: `rob_car_event.json` (307), `guild_social_flow.json`
+(146/173), `rank_pvp_zombie_die.json` (137).
+
+| Tag | Name | Disposition |
+|----|------|-------------|
+| 0 | container_equip_backpack | Backpack RPC; python `test_game_systems.py` (inventory) — session-shaped |
+| 1 | container_equippack | Equip-pack RPC; python `test_game_systems.py` (inventory) |
+| 110 | ret_invite_join_team | Team invite; multi-player — python `test_team.py` |
+| 128 | local_character_attack | In-world PvP attack; python `test_world_entry.py` (server-authoritative HP) |
+| 137 | rank_pvp_other_player_die | Ladder force-win {EMPTY}; mono `rank_pvp_zombie_die.json` + python `test_pvp_dungeons.py` |
+| 138 | real_pvp_register | Registered-but-never-sent on 138 (real-pvp pair is client-triggered via sim); python `test_pvp_dungeons.py` |
+| 147 | guild_join | Guild join; multi-player — python `test_guild_economy.py` |
+| 148 | guild_leave | LeaveGuild {characterId}; non-chief only (`CanLeaveGuild` false for JOB_Chief) — python `test_guild_actions.py` |
+| 149 | guild_kick | Leader kick; python `test_game_systems.py` |
+| 150 | guild_job_change | ChangeMemberJob {characterId, jobId}; python `test_guild_economy.py` |
+| 154 | guild_approve_resverve | Agree/DisagreeJoinGuild {characterId, isAgree}; python `test_guild_economy.py` |
+| 158 | approve_resverve_friend | Friend-request approve; python `test_friends.py` |
+| 161 | req_join_team | Team apply; python `test_team.py` |
+| 162 | apply_join_result | Team-apply verdict; python `test_team.py` |
+| 164 | team_kick | Team kick; python `test_team.py` |
+| 173 | req_seting_guild_appro | SetGuildNeedAppro {guildId, isNeedAppro}; mono `guild_social_flow.json` + python `test_guild_actions.py` |
+| 215 | enter_multi_copy_scene_confirm | Team-copy confirm popup; python `test_team.py` |
+| 217 | ret_ask_confirm_multi_copy_scene | Team-copy confirm ack; python `test_team.py` |
+| 246 | enter_survive_batttle | Survive wave enter (client typo name); python `test_wild_survive.py` |
+| 247 | guild_invite | Guild invite + push 639; python `test_guild_economy.py` |
+| 248 | req_other_team | View other team; python `test_team.py` |
+| 273 | enter_scuffle_batttle | Scuffle-copy enter (client typo name); python `test_scuffle.py` |
+| 276 | enter_single_exp_scene | Registered-but-never-sent; stub ack — python `test_inhert_attrs.py` |
+| 292 | req_guild_battle_guess | Guild-battle guess query; python `test_guild_battle.py` |
+| 307 | local_npc_die | Rob-car mission event {type} + kill report {npcid}; mono `rob_car_event.json` + python `test_game_systems.py` |
+| 320 | request_guild_map_reward | City-capture claim (322 guard kill -> 320/690); python `test_guild_battle.py` |

@@ -5,6 +5,22 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (revival sweep) — GAP-26 closed
+
+- **All 26 no-scenario client-flow tags now have a disposition** recorded in
+  `docs/FEATURE_COVERAGE.md` (GAP-26 table). The last two uncovered tags were
+  multi-player guild membership RPCs, now e2e-tested:
+  - `guild_approve_resverve` (154): approval-gated guilds admit joiners as
+    Candidates (job 4); the leader's Agree/DisagreeJoinGuild `{characterId,
+    isAgree}` promotes them (ret push `{characterId, isAgree, state}`) or
+    removes them.
+  - `guild_job_change` (150): ChangeMemberJob `{characterId, jobId}`; the
+    one-way alias (589) means the read-back IS the `ret_guild_job_change`
+    push `{characterId, job, state}`.
+- Registered-but-never-sent tags (138 `real_pvp_register`,
+  276 `enter_single_exp_scene`) verified to have NO v235 call site (only
+  Protocol.cs + SprotoType definitions) before recording their disposition.
+
 ## 2026-12-10 (revival sweep) — guild admin + ladder force-win coverage
 
 - **`rank_pvp_other_player_die` (137) is the ladder force-win RPC**:

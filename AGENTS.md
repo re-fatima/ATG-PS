@@ -1911,6 +1911,12 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
 
 ## Latest changes (2026-12-10, revival sweep)
 
+- **GAP-26 closed**: all 26 client-flow-gap tags disproposed in
+  `docs/FEATURE_COVERAGE.md`. Approval-gated guilds admit joiners as
+  Candidate (job 4); `guild_approve_resverve` (154) = the leader's
+  Agree/DisagreeJoinGuild verdict (ret 591 `{characterId,isAgree,state}`);
+  `guild_job_change` (150) = ChangeMemberJob `{characterId,jobId}` and its
+  rpc read-back IS the alias push ret 589 `{characterId,job,state}`.
 - **Ladder force-win = `rank_pvp_other_player_die` (137, EMPTY body)**, sent
   by `RankPVPLocalSceneManager.SuccessMission()` when the zombie dies; NOT the
   {characterId, damage} attack shape (136). `guild_leave` (148) is only sent

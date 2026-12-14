@@ -383,3 +383,59 @@ async def test_guild_new_member_push_carries_member_info(server):
     await leader.close()
     await member.close()
     await joiner.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_approve_reserve_and_job_change(server):
+    """guild_approve_resverve (154): a Candidate (job 4, guild requires
+    approval) is promoted to Member (job 3) or kicked; guild_job_change (150)
+    {characterId, jobId} promotes a member to a higher rank — both answered
+    by full ret pushes {characterId, isAgree/job, state}."""
+    srv, gate_port, game_port = server
+    leader, member, guild_id, leader_id, member_id = \
+        await _new_guild(srv, game_port, "Aprv")
+    # all open membership notifications drained below use per-joiner pushes
+    await leader.drain(0.3)
+    await member.drain(0.3)
+
+    # requirement approval -> joiners land as Candidates
+    resp = await leader.rpc(P.REQ_SETING_GUILD_APPRO,
+                            {0: guild_id, 1: True})
+    assert resp.body[0] == 0
+    cand, cand_id = await login_and_pick(
+        game_port, "Cand", account=fresh_account(srv))
+    resp = await cand.rpc(P.GUILD_JOIN, {0: guild_id})
+    assert resp.body[0] == guild_id
+    row = srv.db.get_guild_member(guild_id, cand_id)
+    assert row["job"] == 4, "joiner is a Candidate when approval required"
+    await leader.drain(0.3)
+
+    # leader approves -> Member
+    resp = await leader.rpc(P.GUILD_APPROVE_RESVERVE, {0: cand_id, 1: 1})
+    assert resp.body[0] == 0
+    ret = await leader.next_push(P.RET_GUILD_APPROVE_RESVERVE)
+    assert ret is not None and ret.body[0] == cand_id
+    assert ret.body[1] == 1 and ret.body[2] is True
+    assert srv.db.get_guild_member(guild_id, cand_id)["job"] == 3
+
+    # leader promotes the approved member to a higher rank; the rpc is
+    # ONE-WAY (alias 589) so the response we read IS the ret_guild_job_change
+    # push {characterId, job, state}
+    resp = await leader.rpc(P.GUILD_JOB_CHANGE, {0: cand_id, 1: 2})
+    assert resp.body[0] == cand_id
+    assert resp.body[1] == 2 and resp.body[2] is True
+    assert srv.db.get_guild_member(guild_id, cand_id)["job"] == 2
+
+    # reject the next candidate -> removed from the guild
+    cand2, cand2_id = await login_and_pick(
+        game_port, "Cand2", account=fresh_account(srv))
+    await cand2.rpc(P.GUILD_JOIN, {0: guild_id})
+    await leader.drain(0.3)
+    resp = await leader.rpc(P.GUILD_APPROVE_RESVERVE, {0: cand2_id, 1: 0})
+    assert resp.body[0] == 0
+    assert srv.db.get_guild_member(guild_id, cand2_id) is None
+
+    await leader.close()
+    await member.close()
+    await cand.close()
+    await cand2.close()
