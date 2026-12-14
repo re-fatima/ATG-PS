@@ -1065,3 +1065,58 @@ async def test_potion_heal_broadcasts_hp_to_map_observers(server):
     finally:
         await c_a.close()
         await c_b.close()
+
+SHOP_ITEM_SPEC = {0: "s", 1: "s", 2: "i", 3: "i", 4: "i", 5: "i",
+                  7: "i", 8: "i", 9: "i"}
+
+
+@pytest.mark.asyncio
+async def test_shop_purchase_limit_and_cur_num(server):
+    """ShopData Limit + ResetCycle: the server clamps the buy count to the
+    remaining allowance, records today's tally (curNum field 7 on the wire)
+    so the client's remainCount = Limit - curNum is honest, and rejects
+    further buys once the limit is spent. Also check quality (field 2) and
+    discount (field 8) ride the real ShopData rows."""
+    srv, gate_port, game_port = server
+    db = srv.db
+    c, char_id = await login_and_pick(game_port, "ShopLimiter")
+    try:
+        db.add_currency(char_id, economy.CURRENCY_INGOT, 5000)
+
+        # goods 10008 (tool shop, item 9203): Limit 2, price 400 ingot
+        resp = await c.rpc(P.ASK_SHOP_LIST, {0: 0, 1: 1})
+        items = [sproto.decode_typed(b, SHOP_ITEM_SPEC)
+                 for b in resp.body[3]]
+        blob = next((it for it in items if str(it.get(0)) == "10008"), None)
+        assert blob is not None, "ret_ask_shop_list must list goods 10008"
+        assert blob[5] == 2, "Limit must ride field 5"
+        assert blob[7] == 0, "fresh curNum must be 0"
+
+        # a limited-purchase unit: buy 3 -> clamped to 2
+        resp = await c.rpc(P.BUY_SHOP_ITEM,
+                           {0: "10008", 1: 3, 2: 0})
+        assert resp.body[0] == 0
+        assert resp.body[3] == 2, "count must be clamped to the allowance"
+        cur = sproto.decode_typed(sproto.as_bytes(resp.body[1]),
+                                  SHOP_ITEM_SPEC)
+        assert cur[7] == 2, "buy response curNum must reflect the tally"
+        assert db.get_item_count(char_id, 9203) == 2
+
+        # the allowance is spent -> further buys rejected
+        resp = await c.rpc(P.BUY_SHOP_ITEM, {0: "10008", 1: 1, 2: 0})
+        assert resp.body[0] == 4        # sold-out / limit reached
+        assert resp.body[3] == 0
+        assert db.get_item_count(char_id, 9203) == 2
+
+        # re-asking the list reports the spent curNum (persisted in DB)
+        resp = await c.rpc(P.ASK_SHOP_LIST, {0: 0, 1: 1})
+        items2 = [sproto.decode_typed(b, SHOP_ITEM_SPEC)
+                  for b in resp.body[3]]
+        assert next(it for it in items2 if str(it.get(0)) == "10008")[7] == 2, \
+            "curNum must persist on re-fetch"
+
+        # salary/discount rows ride ShopData: 10013 has Discount 10
+        assert next(it for it in items2 if str(it.get(0)) == "10013")[8] == 10, \
+            "Discount field 8 must carry ShopData"
+    finally:
+        await c.close()

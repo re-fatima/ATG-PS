@@ -206,6 +206,7 @@ def _build_real_shop(shop_id: int) -> list:
         if not goods_id or not item_id:
             continue
         price_type = int(r.get("PriceType") or 0)
+        discount = _ec_int(r.get("Discount"))
         goods.append({
             "goods_id": goods_id,
             "item_id": item_id,
@@ -214,6 +215,10 @@ def _build_real_shop(shop_id: int) -> list:
             "price": int(r.get("Price") or 0),
             "price_type": price_type,
             "limit": int(r.get("Limit") or 0),
+            # ShopData.Quality is the shop's own EQUIP_QUALITY display tier
+            # (ShopItemBtnLogic casts item.Quality straight to the sprite).
+            "quality": _ec_int(r.get("Quality")),
+            "discount": discount if 0 < discount < 100 else 0,
             "min_level": int(r.get("MinLevel") or 0),
             "max_level": int(r.get("MaxLevel") or 0),
         })
@@ -377,6 +382,7 @@ def _build_guild_shop():
         if not goods_id or not item_id:
             continue
         price_type = int(r.get("PriceType") or 0)
+        discount = _ec_int(r.get("Discount"))
         goods.append({
             "goods_id": goods_id,
             "item_id": item_id,
@@ -386,6 +392,8 @@ def _build_guild_shop():
             "price": int(r.get("Price") or 0),
             "price_type": price_type,
             "limit": int(r.get("Limit") or 0),
+            "quality": _ec_int(r.get("Quality")),
+            "discount": discount if 0 < discount < 100 else 0,
             "min_level": int(r.get("MinLevel") or 0),
             "max_level": int(r.get("MaxLevel") or 0),
         })
@@ -934,6 +942,13 @@ def day_key() -> str:
     """Local calendar day key (YYYY-MM-DD) for daily-reset progress keys."""
     import time
     return time.strftime("%Y-%m-%d")
+
+
+def shop_purchase_key(goods_id: int) -> str:
+    """Day-scoped purchase-ledger key for a shop goods (ShopData items with a
+    Limit + ResetCycle). The client shows `remainCount = Limit - curNum` and
+    caps its buy box on it, so the server must recount per cycle."""
+    return "shop_bought_%s_%s" % (goods_id, day_key())
 
 
 # --- big packs / daily buy (buy_big_pack 272) --------------------------------

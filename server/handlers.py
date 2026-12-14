@@ -2309,6 +2309,22 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     return job
         return None
 
+    def _encode_shop_item(self, good: dict, cur_num: int = 0) -> bytes:
+        """One shop_item blob (client shop_item.cs): fields 0=ID, 1=ItemID,
+        2=Quality, 3=PriceType, 4=Price, 5=Limit, 6=curNum, 7=Discount,
+        8=Class. Quality is ShopData.Quality (the EQUIP_QUALITY tier the
+        ShopItemBtnLogic sprite casts for equip goods) falling back to the
+        ItemData quality; Discount is sent only for real sales rows."""
+        return P.encode_shop_item(
+            good["goods_id"], good["item_id"],
+            economy.PRICE_TYPE_BY_CURRENCY.get(good["currency"], 0),
+            good["price"],
+            limit=good.get("limit", 0),
+            cur_num=cur_num,
+            discount=good.get("discount", 0),
+            quality=good.get("quality")
+            or economy.ITEMS.get(good["item_id"], {}).get("quality", 0))
+
     async def h_ask_shop_list(self, s: Session, msg) -> None:
             shop_type = msg.body.get(0, 0)
             cur_page = max(1, int(msg.body.get(1, 1)))
@@ -2334,13 +2350,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             page_size = 20
             start = (cur_page - 1) * page_size
             page = goods[start:start + page_size]
-            blobs = [P.encode_shop_item(
-                        g["goods_id"], g["item_id"],
-                        economy.PRICE_TYPE_BY_CURRENCY.get(g["currency"], 0),
-                        g["price"],
-                        limit=g.get("limit", 0),
-                        quality=economy.ITEMS.get(g["item_id"], {})
-                        .get("quality", 0))
+            row = self._require_char(s)
+            db = self.server.db if row is not None else None
+            blobs = [self._encode_shop_item(
+                        g, db.get_progress(row["id"],
+                                           economy.shop_purchase_key(g["goods_id"]))
+                        if db is not None else 0)
                      for g in page]
             max_page = max(1, -(-len(goods) // page_size))
             s.push(P.RET_ASK_SHOP_LIST, {
@@ -2354,6 +2369,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {})
             return
         char_id = row["id"]
+        db = self.server.db
         # client sends goods "ID" as a STRING (SprotoType.buy_shop_item)
         goods_id = self._int(msg.body.get(0))
         count = max(1, msg.body.get(1, 1))
@@ -2377,8 +2393,24 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.respond(msg, {})
             s.push(P.RET_BUY_SHOP_ITEM, {0: 6, 2: shop_type, 3: count})
             return
+        # Purchase cap (ShopData.Limit / client remainCount = Limit - curNum):
+        # the count is clamped to the remaining allowance so the displayed
+        # limit is authoritative, and today's tally is recorded per goods.
+        limit = good.get("limit", 0)
+        bought = 0
+        if limit:
+            bought = db.get_progress(
+                char_id, economy.shop_purchase_key(goods_id))
+            before = count
+            count = min(count, max(0, limit - bought))
+            if count < before:
+                log.info("char %d goods %d capped %d->%d (limit %d, bought %d)",
+                         char_id, goods_id, before, count, limit, bought)
+            if count < 1:
+                s.respond(msg, {})
+                s.push(P.RET_BUY_SHOP_ITEM, {0: 4, 2: shop_type, 3: 0})
+                return
         total = good["price"] * count
-        db = self.server.db
         if db.get_currency(char_id, good["currency"]) < total:
             s.respond(msg, {})
             s.push(P.RET_BUY_SHOP_ITEM, {0: 3, 2: shop_type, 3: count})
@@ -2398,16 +2430,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._sync_backpack(s, char_id)
         self._progress_buy_missions(s, char_id, good["item_id"],
                                     good["count"] * count)
+        # record today's tally so the shop's curNum (Limit - remain) reflects
+        # it across reconnects; reset naturally via the day-scoped key.
+        if limit:
+            db.set_progress(char_id, economy.shop_purchase_key(goods_id),
+                            bought + count)
         # the client consumes ret_buy_shop_item(652): state + updated item
         s.respond(msg, {})
         s.push(P.RET_BUY_SHOP_ITEM, {
             0: 0,
-            1: P.encode_shop_item(
-                good["goods_id"], good["item_id"],
-                economy.PRICE_TYPE_BY_CURRENCY.get(good["currency"], 0),
-                good["price"], limit=good.get("limit", 0),
-                quality=economy.ITEMS.get(good["item_id"], {})
-                .get("quality", 0)),
+            1: self._encode_shop_item(good, bought + count if limit else 0),
             2: shop_type,
             3: count,
         })
