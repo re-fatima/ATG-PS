@@ -3,6 +3,36 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, slot odds now from the real table + shop wire Mono-verified)
+
+- **Slot machine outcomes are weighted by the REAL `SlotData` columns** —
+  `Prob` for a paid spin and `Prob_Free` for a free spin (`SlotData.cs`
+  declares both). `_roll_slot_row(free)` (handlers_pvp.py) reads them instead
+  of the old guessed `row_weights`/`rank4_weight`/`rank5_weight`; a 0/empty
+  weight excludes the row and row 9999 (no RewardMap) can never be returned
+  (client Substring-crashes on an empty pattern). `h_spin_slot` passes the
+  free flag so free spins roll against `Prob_Free`. Test
+  `test_slot_roll_uses_real_slotdata_prob` pins the weight vector to the
+  table; Mono `slot.json` (53 asserts) still passes. Committed `79402d9`.
+- **Shop wire format Mono-verified against the ORIGINAL client** (committed
+  `ee21d2f`, sim suite now 68 scenarios): `shop_item` rides wire tags
+  0=ID(string), 1=ItemID(string), 2=Quality, 3=PriceType, 4=Price, 5=Limit,
+  **6=unused**, 7=curNum, 8=Discount, 9=Class; `P.encode_shop_item` matches
+  the decompiled `shop_item.cs` decode (no crash). New data-driven
+  `tools/sim_client/scenarios/shop_wire_flow.json` (visitor → verfiy → login
+  → ask_shop_list paging → buy_shop_item) asserts the decode through
+  `Assembly-CSharp.dll`.
+- **Noop endpoints re-confirmed as registered-but-NEVER-SENT** (no `Send<>`
+  call site in the dump): `request_guild_reward`(196), `enter_single_exp_scene`
+  (276), `use_dance_sound_box`(314), `equip_inlay`(304), `gather_team`(177),
+  `ask_pickup_item`(119), plus empty-body RPCs 545-549/578/670. Each carries a
+  valid REQUEST_SPEC so a stray frame decodes and is logged; `h_noop` acks
+  (pinned by `test_unused_endpoints_ack_without_error`). `equip_inlay` is a
+  real protocol (gameitem has an `inlay` field-10 map) with no UI driver in
+  the dump — not guessed.
+- Removed dead `Handlers._roll_quality()` (superseded by attr-score-derived
+  quality via `GD._appraised_quality`).
+
 ## Latest changes (2026-12-10, sim suite green + real-ItemData copy rewards)
 
 - **All 67 `tests/test_sim_client.py` scenarios pass** (was 63 pass / 4 fail;

@@ -870,22 +870,6 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             equip=self.server.db.list_equipped_quality(row["id"]))
         s.respond(msg, {0: overview, 1: 0})
 
-    @staticmethod
-    def _roll_quality() -> int:
-        """Weighted quality tier 0..5 (QualityData white..red)."""
-        r = random.random()
-        if r < 0.40:
-            return 0   # white
-        if r < 0.70:
-            return 1   # green
-        if r < 0.88:
-            return 2   # blue
-        if r < 0.97:
-            return 3   # purple
-        if r < 0.995:
-            return 4  # orange
-        return 5       # red
-
     # random attribute pool: attribute id -> per-level value factor
     _RANDOM_ATTR_FACTORS = {
         1001: 1.2,     # ATK
