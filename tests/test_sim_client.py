@@ -347,6 +347,24 @@ def test_shop_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_shop_wire_scenario():
+    """ShopData-derived fields ride the REAL client's shop_item decode:
+    ask_shop_list pages 47 equip rows (prof 2) into 20-item pages and the
+    client's read_obj<shop_item> parses the ShopData Limit/curNum/Price/
+    PriceType tags from ret_buy_shop_item without a decode crash."""
+    r = _run(os.path.join(SCENARIOS, "shop_wire_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "rpc ask_shop_list [143] sent (fire-and-forget)" in out, out
+    assert "push ret_buy_shop_item [652] decoded=request" in out, out
+    assert "expect shop_list.Count == 20" in out, out
+    assert "expect shop_item.ItemID == 9001" in out, out
+    assert "expect shop_item.PriceType == 0" in out, out
+    assert "expect shop_item.Limit == 0" in out, out
+    assert "expect shop_item.curNum == 0" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_inventory_scenario():
     """Buy -> use -> sell inventory cycle decoded by the ORIGINAL client:
     the buy pushes update_item(525) with the granted gameitem (indexId saved

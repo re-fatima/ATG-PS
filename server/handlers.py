@@ -2310,11 +2310,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         return None
 
     def _encode_shop_item(self, good: dict, cur_num: int = 0) -> bytes:
-        """One shop_item blob (client shop_item.cs): fields 0=ID, 1=ItemID,
-        2=Quality, 3=PriceType, 4=Price, 5=Limit, 6=curNum, 7=Discount,
-        8=Class. Quality is ShopData.Quality (the EQUIP_QUALITY tier the
-        ShopItemBtnLogic sprite casts for equip goods) falling back to the
-        ItemData quality; Discount is sent only for real sales rows."""
+        """One shop_item blob (client shop_item.cs): tags 0=ID, 1=ItemID,
+        2=Quality, 3=PriceType, 4=Price, 5=Limit, 7=curNum, 8=Discount,
+        9=Class (wire tag 6 is unused). Quality is ShopData.Quality (the
+        EQUIP_QUALITY tier the ShopItemBtnLogic sprite casts for equip goods)
+        falling back to the ItemData quality; Discount is sent only for real
+        sale rows."""
         return P.encode_shop_item(
             good["goods_id"], good["item_id"],
             economy.PRICE_TYPE_BY_CURRENCY.get(good["currency"], 0),
