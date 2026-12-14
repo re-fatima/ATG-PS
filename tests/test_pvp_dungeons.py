@@ -304,6 +304,16 @@ async def test_cash_copy_scene_handoff_and_local_kills(server):
     assert sess.copy_scene is None, "copy must finish after all waves"
     assert srv.db.get_progress(char_id, "copy_best_%s" % cash[0]) == waves_total
     assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) > gold_before
+
+    # leaving the copy pushes the scene handoff back to the origin city —
+    # leave_copy_scene has no client handler, so enter_map is the only way
+    # the player returns from the copy scene.
+    resp = await c.rpc(P.LEAVE_COPY_SCENE, {})
+    assert resp.body[0] == 0
+    em = await c.next_push(P.ENTER_MAP)
+    assert em is not None, "leave_copy_scene must push enter_map back"
+    assert em.body[0] == economy.MAIN_CITY_MAP, \
+        "return handoff targets the pre-copy map"
     await c.close()
 
 

@@ -36,6 +36,9 @@ class Session:
         # by h_enter_copy_scene / bar fight / survive / boss / domin and read
         # by the wave/damage handlers; None when not in a copy
         self.copy_scene = None
+        self.in_copy_scene = False     # True while inside a copy (return warp)
+        self.copy_return_map = None    # pre-copy map id for the leave handoff
+        self.copy_return_pos = None    # pre-copy position to restore on leave
         self.survive_end_task = None   # asyncio task ending the survive run
         self.picked_character = None  # character row chosen via character_pick
         # ret_* tags pushed while handling the current inbound message

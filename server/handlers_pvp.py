@@ -111,6 +111,14 @@ class PvpHandlersMixin:
         # silent no-op — the "activities listed but cash stage never starts".
         wp = s.world_player
         if wp is not None and s.copy_scene["map_id"] in GD.map_ids():
+            if not s.in_copy_scene:
+                # remember where the player must return when the copy ends
+                # (leave_copy_scene / copy repeat); wp.map_id is about to be
+                # overwritten with the copy map.
+                s.copy_return_map = wp.map_id
+                s.copy_return_pos = dict(wp.pos) if isinstance(wp.pos, dict) \
+                    else wp.pos
+            s.in_copy_scene = True
             wp.map_id = s.copy_scene["map_id"]
             wp.line_index = 0
             # route the post-scene model map_ready away from h_map_ready's
@@ -380,11 +388,31 @@ class PvpHandlersMixin:
         if row is None:
             s.respond(msg, {0: 1})
             return
+        return_map = getattr(s, "copy_return_map", None)
+        return_pos = getattr(s, "copy_return_pos", None)
+        wp = s.world_player
         s.copy_scene = None
+        s.in_copy_scene = False
+        s.copy_return_map = None
+        s.copy_return_pos = None
         if s.survive_end_task is not None:
             s.survive_end_task.cancel()      # early quit: no finish payout
             s.survive_end_task = None
         s.respond(msg, {0: 0})
+        # The client's leave_copy_scene has NO NetReceiver handler and the
+        # reward/copy-fail page never sends enter_new_map — the ONLY way it
+        # gets back to the city after a copy is enter_map(503), the same
+        # scene handoff as the entry.
+        if wp is not None and return_map and return_map in GD.map_ids():
+            wp.map_id = return_map
+            if return_pos:
+                wp.pos = return_pos
+            s.pending_world_player = wp
+            s.push(P.ENTER_MAP, {0: wp.map_id, 1: wp.line_index or 0,
+                                 2: config.LINE_COUNT})
+            self._push_main_player_create(s, wp)
+            log.info("char %s returned from copy to map %s", row["name"],
+                     return_map)
 
     async def h_ask_copyscenes_info(self, s: Session, msg) -> None:
         """sync_copyscenes_info: per copy {copy_id(0), best_wave(1), done(2)}."""
