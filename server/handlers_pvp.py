@@ -2046,26 +2046,21 @@ class PvpHandlersMixin:
             2: b"",
         })
 
-    def _roll_slot_row(self) -> dict:
-        """Pick a SlotData outcome. Row odds are a server assumption (the
-        bundle ships no odds column): jackpot rows 1-3 are rare, rows 4-10
-        medium, rows 11-30 common small wins. Row 9999 (no RewardMap) is
-        never returned — the client Substring-crashes on an empty pattern.
-        """
+    def _roll_slot_row(self, free: bool = False) -> dict:
+        """Pick a SlotData outcome weighted by the REAL table columns:
+        `Prob` for a paid spin, `Prob_Free` for a free spin (SlotData.cs).
+        A weight of 0 / missing excludes the row; row 9999 (no RewardMap)
+        is never returned — the client Substring-crashes on an empty
+        pattern. Falls back to a uniform choice if the column is empty."""
         rows = GD.slot_outcome_rows()
-        weights = economy.SLOT["row_weights"]
-        rank4 = economy.SLOT["rank4_weight"]
-        rank5 = economy.SLOT["rank5_weight"]
-        pool = []
-        for r in rows:
-            rid = int(r["ID"])
-            if rid in weights:
-                pool.append(weights[rid])
-            elif 4 <= rid <= 10:
-                pool.append(rank4)
-            else:
-                pool.append(rank5)
-        return random.choices(rows, weights=pool, k=1)[0]
+        key = "Prob_Free" if free else "Prob"
+        try:
+            weights = [max(0, int(r.get(key) or 0)) for r in rows]
+        except (TypeError, ValueError):
+            weights = [1] * len(rows)
+        if not any(weights):
+            weights = [1] * len(rows)
+        return random.choices(rows, weights=weights, k=1)[0]
 
     def _grant_slot_reward(self, char_id: int, show_id) -> list:
         """Grant a SlotData's ShowRewardData items; return the `item` blobs."""
@@ -2108,7 +2103,9 @@ class PvpHandlersMixin:
             db.add_currency(char_id, economy.CURRENCY_DIAMOND, -cost)
         slot_blobs = []
         for _ in range(rolls):
-            outcome = self._roll_slot_row()
+            # free spins roll against Prob_Free (weight rows 9999 excluded);
+            # paid spins against Prob.
+            outcome = self._roll_slot_row(free=bool(free))
             item_blobs = self._grant_slot_reward(
                 char_id, outcome.get("ShowRewardID"))
             slot_blobs.append(sproto.encode_object({

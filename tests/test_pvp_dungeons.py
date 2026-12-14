@@ -1120,6 +1120,53 @@ async def test_slot_machine_spin_and_pool(server):
 
 
 @pytest.mark.asyncio
+async def test_slot_roll_uses_real_slotdata_prob(server):
+    """The slot outcome must be drawn against the REAL SlotData `Prob` /
+    `Prob_Free` columns (SlotData.cs), not guessed weights: zero-weight rows
+    are excluded and the 9999 no-reward row can never be returned."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "GamblerProb")
+    try:
+        handlers = srv.handlers
+        # capture the weight list random.choices receives
+        import random as _random
+        captured = {}
+
+        def fake_choices(population, weights=None, k=1):
+            captured["w"] = list(weights or [1] * len(population))
+            captured["pool"] = population
+            item = population[0]
+            return [item] * k
+
+        orig = _random.choices
+        _random.choices = fake_choices
+        try:
+            handlers._roll_slot_row()
+        finally:
+            _random.choices = orig
+        rows = GD.slot_outcome_rows()
+        probs = [int(r.get("Prob") or 0) for r in rows]
+        assert captured["w"] == probs, (
+            "paid spin must weight each row by SlotData.Prob"
+        )
+        # free spins weight by Prob_Free
+        _random.choices = fake_choices
+        try:
+            handlers._roll_slot_row(free=True)
+        finally:
+            _random.choices = orig
+        free_probs = [int(r.get("Prob_Free") or 0) for r in rows]
+        assert captured["w"] == free_probs
+
+        # row 9999 (no RewardMap) is never in the playable pool
+        assert not any(str(r.get("ID")) == "9999" for r in captured["pool"])
+        # every weight is non-negative
+        assert all(w >= 0 for w in captured["w"])
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_slot_reward_claim_acks(server):
     """request_slot_reward {uuid(0 STRING)} is fire-and-forget.
 
