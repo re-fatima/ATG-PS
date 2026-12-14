@@ -144,12 +144,22 @@
     nothing. The updated `ret_domin_info(684)` is broadcast to the map.
   - `update_guild_dance_time(315)` acked (the client's dance timer is
     client-local; the request validates/rejects negative values).
-  - `enter_guild_city_scene(322)` acked as a no-op — the owned-guild-city
-    flow is client-side scene streaming, which the stripped APK cannot
-    source (see remaining gaps).
-  - New tests `tests/test_guild_actions.py` and the extended
-    `tools/sim_client/scenarios/guild.json` (49 PASS, 0 FAIL against the
-    original `Assembly-CSharp.dll`).
+  - **`enter_guild_city_scene(322)` now runs the city-capture fight**
+    (was an acked no-op): unowned nodes list as capturable (`guild_map_info`
+    state 1 — `GuildCityItemLogic.UpdateInfo` keys the ENTER button on it),
+    and entering spawns the node's real defending `GuildCaptureData.NpcID`
+    NpcData guard (level/HP from `npc_kind_for_row`) + countdown on the
+    current map. Killing the guard grants the node to the killer's guild
+    (`guild_capture` row, require_state 1) and broadcasts the refreshed
+    `ret_request_guild_map_info(689)`; members then claim `ShowRewardID` via
+    `request_guild_map_reward(320)→690`. The original event window
+    (`Week/StartTime/DurationTime`) and end-of-window top-5 `Rank1..5` drops
+    are not replicated (no forced switch to the streamed city scene).
+  - New tests `tests/test_guild_city.py` (node semantics),
+    `tests/test_guild_city_capture*` in `tests/test_guild_battle.py`
+    (capture → claim, guildless guard respawn) and the
+    `tools/sim_client/scenarios/guild.json` / `guild_city_capture.json`
+    Mono scenarios against the original `Assembly-CSharp.dll`.
 
 ## What Milestone 13 added
 

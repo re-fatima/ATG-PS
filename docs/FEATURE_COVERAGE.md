@@ -110,7 +110,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | Domin PK fight | ✔ server | `enter_domin_pk_scene(311)` spawns the building guard + countdown |
 | Domin resource collection | ✔ server | `require_domin_rewards(312)` {id, index, cost} — server-authoritative accrual, buy-out fee (PriceN), grant + reset |
 | Guild dance timer | ✔ server | `update_guild_dance_time(315)` acked (no persistent state) |
-| Enter owned guild city | partial | `enter_guild_city_scene(322)` acked but no map switch (streamed scene bundles absent) |
+| Guild city capture | ✔ server | `enter_guild_city_scene(322)` spawns the node's real defending `GuildCaptureData.NpcID` guard + countdown; killing it grants the city to the killer's guild (`guild_capture` row, require_state 1) so members claim `ShowRewardID` via `request_guild_map_reward(320)→690`. Unowned nodes list as capturable (state 1); owned list state 2. Original event-window gating (`Week/StartTime/DurationTime`) and end-of-window top-5 `Rank1..5` drops are **not** replicated — kill-based capture is the documented reconstruction (no forced map switch to the streamed city scene) |
 | Facebook link/unlink | partial | No-op ack (state 0) so the linking UI closes; no FB graph integration on a revival server |
 
 ## Welfare & minigames (M18)

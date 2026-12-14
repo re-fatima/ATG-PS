@@ -61,7 +61,10 @@ async def test_guild_city_panels_match_tables(server):
         assert [r[0] for r in rows] == \
             [str(r["ID"]) for r in GD.guild_capture_rows()]
         assert all(r[1] == 0 for r in rows)          # guildId 0 = unowned
-        assert all(r[5] == 0 for r in rows)          # state 0 = unconquered
+        # GuildCityItemLogic.UpdateInfo keys the ENTER button on state==1
+        # (OnClickBtn's OKCancelBox -> enter_guild_city_scene), so every
+        # unowned node is capturable (1); captured nodes report state 2.
+        assert all(r[5] == 1 for r in rows)          # state 1 = capturable
 
         # -- 310/684: every DominData building reported, all unowned
         frame = await c.rpc(P.REQUEST_DOMIN_INFO, {})

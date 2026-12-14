@@ -3425,6 +3425,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             self.server.battle.add_damage(
                 bk[0], bk[1], wp.char_id, wp.name, npc.max_hp)
             self.server.battle.set_last_kill(bk[0], bk[1], wp.name)
+        # guild city capture: the defending guard died -> resolve ownership
+        if getattr(s, "battle_key", None) and \
+                s.battle_key[0] == "guildcap":
+            self._resolve_guild_capture(s, wp, npc)
         for item_id, cnt in drops.items():
             db.add_item(wp.char_id, item_id, cnt)
             # drop_item_info's body IS the flat SprotoType.drop_item_info

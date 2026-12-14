@@ -1230,8 +1230,19 @@ quickstart, then read this file for the full protocol/RE notes.
     `CURRENCY_CASH/GOLD=1, INGOT=3, DIAMOND=2`). On a fresh DB no building is
     owned, so 312 is a quiet no-op.
   - `update_guild_dance_time(315)` acked (client-local dance timer).
-  - `enter_guild_city_scene(322)` acked no-op (owned-city entry streams scene
-    bundles the stripped APK lacks).
+  - `enter_guild_city_scene(322)` now runs the **city-capture fight** (was an
+    acked no-op, and nothing ever GRANTED a `guild_capture` node so the
+    320/690 claim loop was unreachable). Unowned nodes list state 1 (the
+    `GuildCityItemLogic.UpdateInfo` ENTER-button key; owned = state 2);
+    entering spawns the node's real `GuildCaptureData.NpcID` guard
+    (`economy.npc_kind_for_row` registers the kind) + `DurationTime`
+    countdown + battle board; killing the guard gives the node to the
+    killer's guild (require_state 1) and broadcasts the refreshed 689.
+    Original event-window gating + end-of-window `Rank1..5` drops are not
+    replicated. Tests: `test_guild_city_capture_*` in
+    `tests/test_guild_battle.py`, node-state asserts in
+    `tests/test_guild_city.py`, Mono scenario
+    `tools/sim_client/scenarios/guild_city_capture.json`.
   - **Sim-verified**: `tools/sim_client/scenarios/guild.json` now drives the
     ORIGINAL `Assembly-CSharp.dll` through 233/194/311/312 — **49 PASS, 0
     FAIL**. Full suite 147 passed (~76 s). Protocol spec audit: 0 issues.

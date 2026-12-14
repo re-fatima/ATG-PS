@@ -314,7 +314,11 @@ class GuildBattleHandlersMixin:
                 2: cap["guild_name"] if cap else "",
                 3: cap["guild_icon"] if cap else 0,
                 4: cap["require_state"] if cap else 0,
-                5: 2 if (cap and cap["guild_id"]) else 0,
+                # 1 = capturable (unowned node), 2 = owned — the client's
+                # GuildCityItemLogic shows the OKCancelBox (-> 322) only for
+                # state 1 and the claim button only for the owning guild's
+                # state-2 node. An owned node also stays 2 (no re-capture).
+                5: 2 if (cap and cap["guild_id"]) else 1,
             }))
         return blobs
 
@@ -629,15 +633,79 @@ class GuildBattleHandlersMixin:
         s.respond(msg, {})
 
     async def h_enter_guild_city_scene(self, s: Session, msg) -> None:
-        # A captured city is a separate map whose scenes ship as streamed
-        # bundles; without those assets a map switch would brick the real
-        # client into the loading loop, so acknowledge and keep the player on
-        # the main city map (guild-capture rounds are not yet wired).
+        """Start the capture fight for an unowned city node.
+
+        GuildCityItemLogic.OnClickBtn sends this (id = GuildCaptureData.ID)
+        when the node is in capture state; the request has NO response class,
+        so the server answers the moment the fight begins — spawn the node's
+        real defending NpcData guard on the player's map, seed the damage
+        board and start the countdown, exactly like the guild-boss scene.
+
+        A capture resolves when the guard dies: the killing player's guild
+        takes the node with require_state 1, so its members claim the node's
+        ShowRewardID via request_guild_map_reward. The original event window
+        (GuildCaptureData Week/StartTime/DurationTime) and its end-of-window
+        top-5 ranking drops (Rank1..5 DropID) are NOT replicated — kill-based
+        capture is the documented reconstruction; the streamed city-map switch
+        is likewise not attempted (staying on the current map like the
+        guild-boss guard spawn).
+        """
         row = self._require_char(s)
-        if row is not None:
-            log.info("char %s entered guild city %s",
-                     row["name"], str(msg.body.get(0) or ""))
+        if row is None:
+            s.respond(msg, {})
+            return
+        mid = str(msg.body.get(0) or "")
+        cdef = GD.guild_capture_by_id(mid)
+        if not cdef:
+            log.info("char %s entered unknown guild city %s",
+                     row["name"], mid)
+            s.respond(msg, {})
+            return
+        cap = self.server.db.guild_capture(mid)
+        if cap is not None and cap["guild_id"]:
+            # owned nodes are not re-capturable in this model
+            log.info("char %s entered owned guild city %s (%s)",
+                     row["name"], mid, cap["guild_name"])
+            s.respond(msg, {})
+            return
+        npcdata = cdef.get("NpcID") or "1001001"
+        kind_def = economy.npc_kind_for_row(npcdata)  # registers WorldNpc kind
+        kind = int(npcdata)
+        level = int(kind_def["level"])
+        guard = self._spawn_guard_npc(s, kind, level)
+        s.battle_key = ("guildcap", mid)
+        s.battle_targets = {guard.npc_id}   # guard kills credit the board
+        duration = int(cdef.get("DurationTime") or 1800)
+        self.server.battle.enter(
+            "guildcap", mid, row["id"], row["name"],
+            end_time=int(time.time()) + duration)
+        s.push(P.COUNT_DOWN, {0: duration})
+        log.info("char %s opened guild city capture %s (guard %s)",
+                 row["name"], mid, npcdata)
         s.respond(msg, {})
+
+    def _resolve_guild_capture(self, s: Session, wp, npc) -> None:
+        """Grant the capture node to the killing player's guild."""
+        db = self.server.db
+        mid = s.battle_key[1]
+        g = db.get_guild_by_member(wp.char_id)
+        if g is None:
+            # a guildless player cannot hold a city — respawn the guard
+            db.set_guild_capture(mid, 0, "", 0)
+            self.server.world.respawn_npc(npc)
+            return
+        db.set_guild_capture(mid, g["id"], g["name"],
+                             g["icon"] or 0, require_state=1)
+        log.info("guild %s captured guild city %s (by char %d)",
+                 g["name"], mid, wp.char_id)
+        self._broadcast_capture(s)
+
+    def _broadcast_capture(self, s: Session) -> None:
+        """Re-push ret_request_guild_map_info so open city panels refresh."""
+        blobs = sproto.encode_object_array(self._guild_map_blobs(s))
+        for wp in list(self.server.world.maps.get(
+                economy.MAIN_CITY_MAP, {}).values()):
+            wp.conn.push(P.RET_REQUEST_GUILD_MAP_INFO, {0: blobs})
 
     async def h_update_guild_dance_time(self, s: Session, msg) -> None:
         # Client-side dance-scene timer sync; nothing persistent server-side.

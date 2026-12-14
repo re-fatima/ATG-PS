@@ -6,6 +6,36 @@ catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
 
+## 2026-12-10 (revival sweep) — guild city capture wired end-to-end
+
+- **`enter_guild_city_scene` (322) is no longer an acked no-op.** Fixed the
+  underlying disconnect: no server flow ever GRANTED a `guild_capture` node,
+  so the claim path (`request_guild_map_reward(320)→690`) was unreachable and
+  the city-capture subsystem was frozen at "every node unowned forever".
+  - **Unowned nodes now list as capturable** — `guild_map_info` state 1 (was
+    0, which made `GuildCityItemLogic.OnClickBtn` show the "can't do this"
+    notice instead of the enter box). State 1 is the ENTER-button key per
+    `GuildCityItemLogic.UpdateInfo`; owned nodes report state 2 with the
+    claim/claimed rendering.
+  - **Entering spawns the node's real defending guardian.** The node's
+    `GuildCaptureData.NpcID` NpcData mob (registered via
+    `economy.npc_kind_for_row`, real Lv/Hp/Damage) spawns on the current map
+    with the battle board + `DurationTime` countdown, mirroring the
+    guild-boss/demim guards.
+  - **Killing the guard resolves the capture.** The killer's guild takes the
+    node (`guild_capture` row, require_state 1) and the refreshed
+    `ret_request_guild_map_info(689)` broadcasts to the main city so open
+    panels repaint; members then claim `ShowRewardID` (320→690) once. A
+    guildless killer respawns the guard instead.
+  - Documented reconstruction: the event window (`Week/StartTime/DurationTime`
+    gating) and the end-of-window top-5 `Rank1..5` DropID allocation are not
+    replicated; kill-based capture is deliberate.
+- Tests: `test_guild_city_capture_and_claim` + `test_guild_city_capture_requires_guild`
+  in `tests/test_guild_battle.py`, updated node-state assertions in
+  `tests/test_guild_city.py`, and the `guild_city_capture.json` Mono scenario
+  (319→689 node decode, 322→npc_create+count_down decode) registered as
+  `test_guild_city_capture_scenario`.
+
 ## 2026-12-10 (revival sweep) — push-tag wire-fidelity shippings
 
 - **`rank_pvp_create_zombie_user` (544) emitted for the ladder fight.**

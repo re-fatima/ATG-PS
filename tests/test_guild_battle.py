@@ -381,3 +381,71 @@ async def test_battle_info_served_without_map_entry(server):
         assert info[3] == 0          # no damage dealt yet
     finally:
         await c.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_city_capture_and_claim(server):
+    """enter_guild_city_scene spawns the node's real defending guard; killing
+    it grants the node to the killer's guild (require_state 1), then
+    request_guild_map_reward claims the node's ShowRewardID and flips the
+    node to claimed. Unowned nodes list as capturable (state 1)."""
+    srv, gate_port, game_port = server
+    a, a_id = await login_and_pick(game_port, "CityRaid")
+    await a.rpc(P.GUILD_CREATE, {0: "RedGang"})
+    # unowned nodes list as capturable (state 1, no owner)
+    resp = await a.rpc(P.REQUEST_GUILD_MAP_INFO, {})
+    found = None
+    for e in decode_object_array(resp.body[0]):
+        d = sproto.decode_typed(e, {0: "s", 1: "i", 2: "s", 4: "i", 5: "i"})
+        if str(d[0]) == "101":
+            found = d
+            break
+    assert found is not None
+    assert found[1] == 0 and found[5] == 1, found
+    # capture fight: the node's real guard (NpcData 1001001) + countdown
+    await a.rpc(P.ENTER_GUILD_CITY_SCENE, {0: "101"})
+    guards = [n for n in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {}).values() if n.kind == 1001001]
+    assert guards, "the defending guard must spawn on the current map"
+    guard = guards[-1]
+    guard.hp = 1
+    resp = await a.rpc(P.ATTACK_LOCAL_NPC, {0: guard.npc_id, 1: "1"})
+    assert resp.body[0] == 0
+    cap = srv.db.guild_capture("101")
+    assert cap and cap["guild_id"], cap
+    assert srv.db.get_guild(cap["guild_id"])["name"] == "RedGang"
+    assert cap["require_state"] == 1
+    # the owning member claims ShowRewardID 48001 -> 25x item 4001
+    had = srv.db.get_item_count(a_id, 4001)
+    resp = await a.rpc(P.REQUEST_GUILD_MAP_REWARD, {0: "101"})
+    assert sproto.as_str(resp.body[0]) == "101"
+    assert srv.db.get_item_count(a_id, 4001) == had + 25
+    cap = srv.db.guild_capture("101")
+    assert cap["require_state"] == 2
+    # the owned node now lists state 2 under the capturing guild
+    resp = await a.rpc(P.REQUEST_GUILD_MAP_INFO, {})
+    for e in decode_object_array(resp.body[0]):
+        d = sproto.decode_typed(e, {0: "s", 1: "i", 2: "s", 4: "i", 5: "i"})
+        if str(d[0]) == "101":
+            assert d[1] == cap["guild_id"] and d[5] == 2, d
+            break
+    await a.close()
+
+
+@pytest.mark.asyncio
+async def test_guild_city_capture_requires_guild(server):
+    """A guildless killer cannot hold a city: the guard respawns and the
+    node stays unowned."""
+    srv, gate_port, game_port = server
+    a, a_id = await login_and_pick(game_port, "LoneWolf")
+    await a.rpc(P.ENTER_GUILD_CITY_SCENE, {0: "101"})
+    guards = [n for n in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {}).values() if n.kind == 1001001]
+    assert guards
+    guard = guards[-1]
+    guard.hp = 1
+    resp = await a.rpc(P.ATTACK_LOCAL_NPC, {0: guard.npc_id, 1: "1"})
+    assert resp.body[0] == 0
+    cap = srv.db.guild_capture("101")
+    assert cap is None or not cap["guild_id"]
+    await a.close()

@@ -1392,3 +1392,19 @@ def test_consign_populated_market_original_client():
             os.environ.pop("ATG_STABLE_VISITOR", None)
         else:
             os.environ["ATG_STABLE_VISITOR"] = old_stable
+
+
+def test_guild_city_capture_scenario():
+    """Guild city capture against the REAL Mono client: request_guild_map_info
+    (319) -> ret_request_guild_map_info (689) lists the city nodes (each
+    guild_map_info blob must decode), and enter_guild_city_scene (322) starts
+    the capture fight whose NPC_CREATE + COUNT_DOWN pushes decode through the
+    client's request classes."""
+    r = _run(os.path.join(SCENARIOS, "guild_city_capture.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "push ret_request_guild_map_info [689] decoded=" in out, out
+    assert "push npc_create [509] decoded=" in out, out
+    assert "push count_down [553] decoded=" in out, out
+    assert "pump decode exception" not in out, out
+    assert r.returncode == 0, (out + r.stderr)
