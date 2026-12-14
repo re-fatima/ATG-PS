@@ -162,6 +162,35 @@ async def test_local_npc_die_rob_car_event_acks_empty(server):
 
 
 @pytest.mark.asyncio
+async def test_local_npc_die_rowid_pays_kill(server):
+    """Ragdoll/pedestrian kill: ObjZombieRagdollPlayer.SendServerDieAction
+    reports local_npc_die {npcid = NpcData ROW id STRING, x, z, type=0}. The
+    server must resolve that row id to the spawned NPC kind and pay the loot
+    (RepairMan kind 1 = npcdataid 21131 -> gold 80 / exp 40) — previously it
+    looked up the row id as a server npc id, missed, and paid nothing."""
+    from server import economy
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Ragdoll")
+    gold0 = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+    exp0 = srv.db.get_character(char_id)["exp"] or 0
+    # spawn the main-city RepairMan NPCs on map 11 (fresh chars land there)
+    wp = srv.world.get_player_anywhere(char_id)
+    assert wp is not None
+    kind = next(k for k, d in economy.NPC_KINDS.items()
+                if d.get("npcdataid") == "21131")
+    x, z = economy.NPC_SPAWNS["11"][0][1], economy.NPC_SPAWNS["11"][0][3]
+    resp = await c.rpc(P.LOCAL_NPC_DIE, {0: "21131", 1: x, 2: z, 3: 0})
+    assert resp.body == {0: 0}
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) >= gold0 + 80
+    assert (srv.db.get_character(char_id)["exp"] or 0) >= exp0 + 40
+    dead = await c.next_push(P.LOCAL_NPC_DIE, timeout=2.0)
+    assert dead is not None and dead.body[0] == "21131"
+    stat = await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2.0)
+    assert stat is not None
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_equip_and_unequip_flow(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Fashionista")

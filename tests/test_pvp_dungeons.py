@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from server import economy
+from server import game_data as GD
 from server import protocol as P
 from server import sproto
 
@@ -1017,6 +1018,47 @@ async def test_map_and_line_helpers(server):
     assert resp.body[0] == 0 and resp.body[1] == "11"
     await a.close()
     await b.close()
+
+
+@pytest.mark.asyncio
+async def test_enter_new_map_scene_handoff(server):
+    """enter_new_map (106) must hand the client off to the new scene:
+    push enter_map(503) {mapInfoId} + main_player_create(504) so the client
+    LoadScenes (enter_map_handler) and answers map_ready(100), which re-joins
+    the player on the target map and pushes the aoi/npc burst. Swapping
+    server state with aoi pushes against the OLD scene made teleports look
+    like no-ops (wait box timed out at 10 s without a scene change)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "Navigator")
+    try:
+        assert char_id in [p.char_id for p in
+                           srv.world.maps.get("11", {}).values()]
+        target = "101"          # any real MapInfoData row != the main city
+        assert target != "11" and target in GD.map_ids()
+        await c.drain(0.1)
+        # fire-and-forget: reply stays empty (an int ack would decode as the
+        # STRING mapInfoId field and desync sproto)
+        resp = await c.rpc(P.ENTER_NEW_MAP, {0: target})
+        assert resp.body == {}
+        em = await c.next_push(P.ENTER_MAP, timeout=2.0)
+        assert em is not None and em.body[0] == target
+        mpc = await c.next_push(P.MAIN_PLAYER_CREATE, timeout=2.0)
+        assert mpc is not None
+        # not joined to the target map until map_ready confirms the scene is up
+        assert char_id not in [p.char_id for p in
+                               srv.world.maps.get(target, {}).values()]
+        await c.send_request(P.MAP_READY, {})
+        # sync_watch_video_info is pushed ONLY by h_map_ready (never by the
+        # enter_new_map burst), so its arrival proves the scene handoff ran
+        vid = await c.next_push(P.SYNC_WATCH_VIDEO_INFO, timeout=2.0)
+        assert vid is not None
+        await c.next_push(P.AOI_UPDATE_ATTRIBUTE, timeout=2.0)
+        assert char_id in [p.char_id for p in
+                           srv.world.maps.get(target, {}).values()]
+        assert char_id not in [p.char_id for p in
+                               srv.world.maps.get("11", {}).values()]
+    finally:
+        await c.close()
 
 
 @pytest.mark.asyncio

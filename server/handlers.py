@@ -3473,20 +3473,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     wp.map_id, P.NOTICE_RELIFE_PLAYER,
                     {0: 1, 1: 0, 2: "9011", 3: wp.char_id, 4: wp.name})
             return
-        # --- npc died ---
+        await self._pay_npc_kill(s, wp, npc)
+        s.respond(msg, {0: 0})
+
+    async def _pay_npc_kill(self, s: Session, wp, npc) -> None:
+        """Grant exp/gold/items for a dead open-world NPC and sync the
+        client (aoi_update_attribute + backpack + drop_item_info)."""
+        db = self.server.db
         exp, gold, drops = self.server.world.kill_npc(npc, wp.char_id, wp.name)
+        npcid = economy.NPC_KINDS[npc.kind]["npcdataid"]
         # local_npc_die.npcid is a STRING on the client (read_string) — send
         # the npc's NpcData row id, which is also what FindObjInScene keys on
         # via ObjInitNpcData (mServerID is the int id; the death lookup uses
         # the row id, matching what npc_create carried).
         self.server.world.broadcast(
-            wp.map_id, P.LOCAL_NPC_DIE,
-            {0: economy.NPC_KINDS[npc.kind]["npcdataid"], 3: 0})
-        s.respond(msg, {0: 0})
+            wp.map_id, P.LOCAL_NPC_DIE, {0: npcid, 3: 0})
         # advance the accepted online mission when its target NPC drops
-        self._bump_online_mission(
-            s, wp.char_id, economy.NPC_KINDS[npc.kind]["npcdataid"],
-            wp.map_id)
+        self._bump_online_mission(s, wp.char_id, npcid, wp.map_id)
         # credit a fight scene board when the killed NPC was its boss/guard
         if npc.npc_id in getattr(s, "battle_targets", ()) and \
                 getattr(s, "battle_key", None):
@@ -3506,7 +3509,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # freeze the moment loot drops.
             self.server.world.broadcast(
                 wp.map_id, P.DROP_ITEM_INFO,
-                P.encode_drop_item_info(npc_id, item_id, cnt,
+                P.encode_drop_item_info(npc.npc_id, item_id, cnt,
                                         npc.pos["x"], npc.pos["z"]))
         if gold:
             db.add_currency(wp.char_id, economy.CURRENCY_GOLD, gold)
@@ -3535,36 +3538,62 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             ingot=ingot, comb_value=power,
             title_level=title_level, title_exp=title_exp))
         self._sync_backpack(s, wp.char_id)
-        log.info("char %d killed npc %d (exp +%d gold +%d)", wp.char_id,
-                 npc_id, exp, gold)
+        log.info("char %d killed npc kind %d (exp +%d gold +%d)",
+                 wp.char_id, npc.kind, exp, gold)
 
     async def h_local_npc_die(self, s: Session, msg) -> None:
-        """local_npc_die (307, fire-and-forget) — two client shapes.
+        """local_npc_die (307, fire-and-forget) — three client shapes.
 
         * Rob-car MISSION EVENT: CitySimController sends `{type=2}` after
           stealing a random car / `{type=6}` after a TARGET_ROB_CAR theft
           (`isCurMissionTypeEnable(ROB_CAR/TARGET_ROB_CAR)`), with no npcid.
           Field 0 is the STRING npcid in the request class, so the old
           `{0:<int>}` bounce here desynced the Mono decode — ack empty.
-        * NPC-death confirm: `{npcid, x, z}` for the solo-copy kill flow —
-          handed to the attack path only when that npc is actually on the
-          world (else empty ack, never a typed-error frame).
+        * Ragdoll/impact kill: ObjZombieRagdollPlayer.SendServerDieAction
+          sends `{npcid = NpcData row id STRING, x(1), z(2), type(3)=0}` (or
+          type=3 for IMPACT_NPC). The server must resolve the ROW id to the
+          spawned kind and pay the kill.
+        * Mission clear: SceneManager sends `{npcid=missionId STRING, type=4}`.
         """
         wp = s.world_player
         if wp is None:
             return
         ev_type = self._int(msg.body.get(3), 0)
-        if not msg.body.get(0) and ev_type in (2, 6):
+        npcid = msg.body.get(0)
+        if not npcid and ev_type in (2, 6):
             log.info("char %d rob-car event type=%d", wp.char_id, ev_type)
             s.respond(msg, {})
             return
-        npc_id = self._int(msg.body.get(0))
-        npc = None if npc_id is None else self.server.world.get_npc(
-            wp.map_id, npc_id)
-        if npc is None:
+        if not npcid:
             s.respond(msg, {})
             return
-        await self.h_attack_local_npc(s, msg)
+        # field 0 is the NpcData ROW id (a string), NOT the server npc id:
+        # map it back to a kind, then to a spawned instance (prefer the one
+        # nearest to the reported x/z so co-located gangs pay out the right
+        # victim; fall back to any live one of that kind).
+        npcid = str(npcid)
+        kind = None
+        for k, d in economy.NPC_KINDS.items():
+            if d.get("npcdataid") == npcid:
+                kind = k
+                break
+        if kind is None:
+            s.respond(msg, {})
+            return
+        x, z = self._int(msg.body.get(1)), self._int(msg.body.get(2))
+        cands = [n for n in self.server.world.npcs.get(wp.map_id, {}).values()
+                 if n.kind == kind and not n.dead]
+        if cands:
+            target = min(cands,
+                         key=lambda n: ((n.pos["x"] - (x or 0)) ** 2 +
+                                        (n.pos["z"] - (z or 0)) ** 2))
+        else:
+            target = None
+        if target is None:
+            target = self.server.world.spawn_npc(
+                kind, wp.map_id, {"x": x or 400, "y": 0, "z": z or 400, "o": 0})
+        s.respond(msg, {0: 0})
+        await self._pay_npc_kill(s, wp, target)
 
     def _add_title_exp(self, char_id: int, amount: int) -> tuple:
         """Grant title exp (声望). Returns the new (title_level, title_exp).

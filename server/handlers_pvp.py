@@ -884,13 +884,20 @@ class PvpHandlersMixin:
     # map/line helpers (multi-line maps + teleport points)
     # ------------------------------------------------------------------
     async def h_enter_new_map(self, s: Session, msg) -> None:
-        """enter_new_map {map_id(0)} — switch maps without a full relogin.
+        """enter_new_map {map_id(0)} — switch maps mid-session.
 
         TeleportPoint.cs/TeleportPointNew.cs send this FIRE-AND-FORGET
-        (Send<T>, no response class). A reply on tag 106 would be decoded as
-        enter_new_map.request whose field 0 is a STRING — an int {0:0} ack
-        desyncs the client (sproto "invalid pos."). The state change is
-        delivered purely by the follow-up aoi/npc pushes, so no reply."""
+        (Send<T>, no response class) after setting PlayerData.CopySceneChange
+        and opening a wait box; enter_map_handler onwards is the ONLY way the
+        client leaves the old scene: the server must push enter_map(503)
+        {mapInfoId} + main_player_create(504) so the client stops processing
+        frames and LoadScene's the destination, then answers map_ready(100)
+        on THIS connection — h_map_ready re-joins the world and pushes the
+        aoi/npc burst. Merely swapping server-side state with aoi/npc pushes
+        against the OLD scene made the teleport look like a no-op (the wait
+        box timed out at 10 s with no scene change). The reply must stay
+        EMPTY: a tag-106 frame would be decoded as enter_new_map.request
+        whose field 0 is a STRING — an int {0:0} ack desyncs sproto."""
         wp = s.world_player
         row = self._require_char(s)
         if wp is None or row is None:
@@ -899,23 +906,27 @@ class PvpHandlersMixin:
         map_id = str(msg.body.get(0, economy.MAIN_CITY_MAP))
         if map_id not in GD.map_ids():
             s.respond(msg, {})
+            log.info("%s refused enter_new_map (%r)", row["name"], map_id)
             return
         old_map = wp.map_id
+        if old_map == map_id:
+            s.respond(msg, {})
+            return
+        # the player has left the old map; the destination scene load (and
+        # the aoi/npc burst) resolves on map_ready, exactly like the pick
+        # handoff. Keep the current position as the landing spot — the
+        # client's destination marker rides a later move/update_player_map_info.
         self.server.world.leave(wp)
-        wp.map_id = map_id
         self.server.db.save_position(row["id"], map_id, wp.pos["x"],
                                      wp.pos["y"], wp.pos["z"], wp.pos["o"])
-        self.server.world.join(wp)
+        wp.map_id = map_id
+        wp.line_index = 0
         s.respond(msg, {})
-        for other in self.server.world.others(map_id, wp.char_id):
-            s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
-        for npc in self.server.world.npcs_in(map_id):
-            s.push(P.NPC_CREATE, {0: npc.blob()})
-        self.server.world.broadcast_raw(map_id, P.AOI_ADD,
-                                    	W.encode_aoi_add(wp),
-                                    exclude=wp.char_id)
-        self._check_daily_mission_map(s, row["id"], map_id)
-        log.info("%s moved map %s -> %s", row["name"], old_map, map_id)
+        s.pending_world_player = wp
+        s.push(P.ENTER_MAP, {0: map_id, 1: 0, 2: config.LINE_COUNT})
+        self._push_main_player_create(s, wp)
+        log.info("%s moved map %s -> %s (scene handoff)",
+                 row["name"], old_map, map_id)
 
     async def h_enter_empty_scene(self, s: Session, msg) -> None:
         """enter_empty_scene {mapInfoId(0) STRING} — SHOP_GATE activity point
