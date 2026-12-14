@@ -116,6 +116,9 @@ async def test_survive_run_full_flow(server):
         # enter survive floor 0 -> 2 thugs spawn
         resp = await c.rpc(P.ENTER_SURVIVE_BATTLE, {0: "1001", 1: 0})
         assert resp.body[0] == "1001"   # echoes ID through the request class
+        em = await c.next_push(P.ENTER_MAP)
+        assert em is not None and em.body[0] == "1101", \
+            "survive battles must hand off to the survival scene (1101)"
         cd = await c.next_push(P.COUNT_DOWN)
         assert cd is not None and cd.body[0] == 1
 

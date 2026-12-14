@@ -24,7 +24,9 @@ import asyncio
 import logging
 import time
 
+from . import config
 from . import economy
+from . import game_data as GD
 from . import protocol as P
 from . import sproto
 from . import world as W
@@ -166,12 +168,36 @@ class WildHandlersMixin:
         survive_id = str(msg.body.get(0) or "")
         floor = int(msg.body.get(1, 0) or 0)
         survive_type = int(msg.body.get(2, 0) or 0)
+        # The survive scene is its OWN map (1101/1102, Param1 -> the
+        # SurviveBattleData row; SurvivalBattleSceneManager reads
+        # CurrentMapInofData.Param1 on init to find its monster/scores), so
+        # the server must hand the player off to it or the entry expires as a
+        # silent no-op.
+        srow = next((r for r in (GD.game_tables().get("SurviveBattleData") or [])
+                     if r.get("ID") == survive_id), None)
+        map_id = str(srow.get("MapID") or "1101") if srow else "1101"
+        wp = s.world_player
+        old_map = None
+        if wp is not None:
+            old_map = wp.map_id
+            self.server.world.leave(wp)
+            if not s.in_copy_scene:
+                s.copy_return_map = old_map
+                s.copy_return_pos = dict(wp.pos) if isinstance(wp.pos, dict) \
+                    else wp.pos
+            s.in_copy_scene = True
+            wp.map_id = map_id
+            wp.pos = {"x": 400, "y": 0, "z": 400, "o": 0}
+            self.server.db.save_position(
+                row["id"], map_id, 400, 0, 400, 0)
+            self.server.world.join(wp)
         # floor 0 -> thugs, deeper floors add enforcers/bruisers
         kinds = [1 + min(2, floor // 2) for _ in range(2 + floor)]
         s.copy_scene = {
             "copy_id": -1,                      # -1 marks a survive run
             "survive_id": survive_id,
             "survive_floor": floor,
+            "survive_map": map_id,
             "wave": 0,
             "waves": [kinds],                   # single live wave
             "reward": economy.SURVIVE["reward"],
@@ -183,13 +209,26 @@ class WildHandlersMixin:
         # type(i,2)}) — the client decodes every 246 frame with it, so an int
         # at tag 0 made read_string() throw and desync the session
         s.respond(msg, {0: survive_id, 1: floor, 2: survive_type})
+        if wp is not None and map_id in GD.map_ids():
+            # scene handoff — mirror the scuffle/copy entry (the client
+            # buffers the world-entry pushes until the new scene is ready).
+            s.pending_world_player = wp
+            s.push(P.ENTER_MAP, {0: wp.map_id, 1: 0, 2: config.LINE_COUNT})
+            self._push_main_player_create(s, wp)
+            for other in self.server.world.others(map_id, row["id"]):
+                s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
+            for npc in self.server.world.npcs_in(map_id):
+                s.push(P.NPC_CREATE, {0: npc.blob()})
+            self.server.world.broadcast_raw(
+                map_id, P.AOI_ADD, W.encode_aoi_add(wp),
+                exclude=row["id"])
         await self._push_copy_wave(s)
         s.push(P.COUNT_DOWN, {0: int(economy.SURVIVE["countdown"])})
         s.survive_end_task = asyncio.create_task(
             self._survive_end(s, row["name"], row["id"], floor))
-        log.info("char %s entered survive battle floor %d id=%s type=%s",
+        log.info("char %s entered survive battle floor %d id=%s type=%s (map %s from %s)",
                  row["name"], floor, survive_id,
-                 msg.body.get(2, 0))
+                 msg.body.get(2, 0), map_id, old_map)
 
     async def _survive_end(self, s: Session, name: str,
                            char_id: int, floor: int) -> None:
