@@ -139,6 +139,37 @@ async def test_enhance_unknown_item_is_ignored(server):
 
 
 @pytest.mark.asyncio
+async def test_enhance_update_push_keeps_appraise_and_random_attrs(server):
+    """update_item_handler nulls Appraise/Random_AttriDic when its gameitem omits
+    them: the item then renders with the raw stored quality (looks appraised/
+    recolored) and loses its rolled attributes until the next backpack sync —
+    the reported "improves quality + removes attribute" bug. The enhance
+    UPDATE_ITEM push must carry appraise (8) and random_attri (9)."""
+    from server import sproto
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        char_id = await create_character(c, "AttrKeep")
+        srv.db.add_item(char_id, 3001, 500)
+        srv.db.add_currency(char_id, economy.CURRENCY_GOLD, 500_000)
+        attrs = srv.db.list_item_attrs(char_id)
+        worn = srv.db.get_equipped(char_id, 0)
+        assert attrs[worn].get("appraise") == 1
+        assert attrs[worn].get("random_attri")
+
+        resp = await c.rpc(P.EQUIP_ENHANCE, {0: 10000})    # worn slot 0
+        assert resp.body[0] == 0
+        push = await c.next_push(P.UPDATE_ITEM)
+        assert push.body[0] == P.CONTAINER_EQUIPPACK
+        gameitem = sproto.decode_fields(push.body[2])
+        assert 8 in gameitem, "appraise field must ride the update push"
+        assert 9 in gameitem, "random_attri field must ride the update push"
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_enhance_worn_weapon_pushes_comb_value_up_tip(server):
     """Enhancing a worn weapon raises the combat value and pushes
     comb_value_up_tip(651) {current, next}.

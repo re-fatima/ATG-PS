@@ -39,6 +39,17 @@ async def test_world_chat_broadcast(server):
                                    account=fresh_account(srv))
     await a.drain(0.4)   # b's aoi_add burst
 
+    # WORLD (type 2) costs one loudspeaker item 5026 — the client disables
+    # the send button at zero, so without a speaker the server must drop it.
+    await a.send_request(P.CHAT, {2: "no speaker", 3: 2, 4: -1})
+    try:
+        await b.next_push(P.RET_CHAT, timeout=1.0)
+        raise AssertionError("world chat without a speaker must be dropped")
+    except Exception:
+        pass
+
+    from server import economy
+    srv.db.add_item(a_id, 5026, 3)
     # chat.request fields: 0 tellId, 1 tellName, 2 chatInfo, 3 chattype,
     #                      4 linktype, 5 intdata, 6 stringdata
     await a.send_request(P.CHAT, {2: "hello world", 3: 2, 4: -1})
@@ -54,6 +65,12 @@ async def test_world_chat_broadcast(server):
     # sender sees its own echo too
     echo = await a.next_push(P.RET_CHAT, timeout=3)
     assert echo is not None
+    # one loudspeaker consumed per world message
+    assert srv.db.get_item_count(a_id, 5026) == 2
+    # and the updated stack rides an update_item push so the sender's
+    # ChatUIRootLogic send-count label refreshes
+    upd = await a.next_push(P.UPDATE_ITEM, timeout=3)
+    assert upd is not None and upd.body[0] == P.CONTAINER_ITEM_BACKPACK
 
     # world history is persisted and re-served via req_offline_chat
     await b.send_request(P.REQ_OFFLINE_CHAT, {})

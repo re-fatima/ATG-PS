@@ -199,6 +199,45 @@ async def test_full_login_isolation_then_verify(server):
 
 
 @pytest.mark.asyncio
+async def test_character_create_makes_a_real_second_character(server):
+    """ChooseRoleRootLogic's empty-slot "create" button calls character_create
+    expecting a NEW character (the client lists all of them via
+    character_list). The server must mint it instead of echoing the current
+    one back — that is the reported "create new one still opens the old one"
+    bug. Recreating with the SAME name is the idempotent relaunch path and
+    keeps returning the existing character."""
+    srv, _gate, game_port = server
+    c = await _connect(game_port)
+    try:
+        await register_and_login(c, game_port)
+        c1 = await create_character(c, "FirstBorn")
+
+        general = sproto.encode_object({0: "SecondBorn", 2: 0})
+        resp = await c.rpc(P.CHARACTER_CREATE, {0: general})
+        assert resp.body[1] == 0
+        c2 = sproto.decode_typed(
+            sproto.as_bytes(resp.body[0]),
+            {0: "i", 1: "o", 2: "o", 3: "o", 4: "i", 5: "i"})[0]
+        assert c2 != c1
+
+        # character_list now returns BOTH characters
+        resp = await c.rpc(P.CHARACTER_LIST, {})
+        ids = set()
+        for o in resp.body[0] or []:
+            ids.add(sproto.decode_typed(o, CHAR_OVERVIEW_SPEC)[0])
+        assert {c1, c2} <= ids
+
+        # same-name create is idempotent: returns the existing character
+        general = sproto.encode_object({0: "FirstBorn", 2: 0})
+        resp = await c.rpc(P.CHARACTER_CREATE, {0: general})
+        assert sproto.decode_typed(
+            sproto.as_bytes(resp.body[0]),
+            {0: "i", 1: "o", 2: "o", 3: "o", 4: "i", 5: "i"})[0] == c1
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_login_max_count_caps_concurrent_logins(server):
     """A MAX_ONLINE=1 gate rejects a second concurrent login with the
     client's login_max_count(578) push (empty body -> '#{200063}'

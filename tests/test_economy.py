@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from server import economy
+from server import handlers
 from server import protocol as P
 from server import sproto
 
@@ -248,3 +249,34 @@ async def test_use_item_grants_currency_and_heals(server):
     assert db.get_currency(char_id, economy.CURRENCY_INGOT) == before + 100
 
     await c.close()
+
+
+@pytest.mark.asyncio
+async def test_equip_shop_filters_by_class(server):
+    """EQUIP_SHOP (type 1, ShopTabRootLogic) renders whatever ask_shop_list
+    returns — there is NO client-side profession filter. The server must
+    serve only the buyer's own armor set (EquipData.job) plus class-free
+    goods (badges). A fresh char is Batfighter (profession 0), whose ShopData
+    rows are the 1xxxx set (job 0); 2xxxx/3xxxx armor must not appear."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "ClassShopper")
+    try:
+        resp = await c.push_rpc(P.ASK_SHOP_LIST, {0: 1}, P.RET_ASK_SHOP_LIST)
+        assert resp.body[0] == 1
+        goods = [sproto.decode_typed(g, {0: "s", 1: "s", 2: "i", 3: "i",
+                                         4: "i", 5: "i", 6: "i", 7: "i",
+                                         8: "i"})
+                 for g in decode_object_array(resp.body[3])]
+        item_ids = [int(g[1]) for g in goods]
+        assert item_ids, "equip shop must list something"
+        other_armor = {g["item_id"] for g in economy.SHOPS[1]["goods"]
+                       if (handlers.Handlers._sell_to_profession(
+                           g["item_id"]) or 0) != 0}
+        leaked = other_armor & set(item_ids)
+        assert not leaked, "equip shop leaked other classes' armour: %s" % leaked
+        # it still contains this class's armour (e.g. the 1xxxx head set)
+        mine = {g["item_id"] for g in economy.SHOPS[1]["goods"]
+                if handlers.Handlers._sell_to_profession(g["item_id"]) == 0}
+        assert mine & set(item_ids), "equip shop is missing this class's armour"
+    finally:
+        await c.close()

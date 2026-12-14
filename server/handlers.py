@@ -805,24 +805,30 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     sex = prof2
             elif isinstance(prof2, int) and prof2 in economy.PROFESSIONS:
                 profession = prof2
+        name_given = name is not None
         if not name:
             name = "Gangster%d" % (self.server.next_session() % 100000)
-        # The v235 client re-enters the character-create flow on every cold
-        # relaunch (it does not auto-pick a saved character), so creating a
-        # fresh character here would re-roll the whole randomized outfit each
-        # restart ("like a new account"). Reuse the account's existing
-        # character instead so gear/level persist across restarts.
+        # The client reaches character_create from two places: a brand-new
+        # account (ChooseRole empty -> CreateRoleRootLogic, name typed) and
+        # the choose-role screen's empty-slot "create" button
+        # (ChooseRoleRootLogic -> ShowCreateRole(false)). Both expect a REAL
+        # new character: create it. The only reuse is the cold-relaunch
+        # idempotent case where the client re-enters create WITHOUT a name
+        # (server default) or with the SAME name as an existing character —
+        # there, returning the existing overview keeps the save intact
+        # instead of minting a duplicate with the same gear.
         existing = self.server.db.list_characters(s.account_id or 0)
         if existing:
-            cur = self.server.db.get_current_character(s.account_id or 0) \
-                or existing[0]
-            power = self.server.db.get_char_data(cur["id"]).get("power")
-            overview = W.encode_character_overview(
-                cur, tutorial=1 if self.server.db.get_progress(
-                    cur["id"], "tutorial_done") else 0, power=power,
-                equip=self.server.db.list_equipped_quality(cur["id"]))
-            s.respond(msg, {0: overview, 1: 0})
-            return
+            if not name_given or any(r["name"] == name for r in existing):
+                cur = self.server.db.get_current_character(
+                    s.account_id or 0) or existing[0]
+                power = self.server.db.get_char_data(cur["id"]).get("power")
+                overview = W.encode_character_overview(
+                    cur, tutorial=1 if self.server.db.get_progress(
+                        cur["id"], "tutorial_done") else 0, power=power,
+                    equip=self.server.db.list_equipped_quality(cur["id"]))
+                s.respond(msg, {0: overview, 1: 0})
+                return
         start_level = 80
         row = self.server.db.create_character(s.account_id or 0, name, sex=sex,
                                               level=start_level,
@@ -1408,7 +1414,25 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             for p in self.server.world.players():
                 if p.char_id in member_ids:
                     p.conn.send_raw(P.encode_frame(P.RET_CHAT, None, body))
-        elif chattype in (0, 2):   # SYSTEM / WORLD — global broadcast
+        elif chattype == 2:   # WORLD — global broadcast via loudspeaker 5026
+            # ChatUIRootLogic.UpdateSendInfo disables the WORLD send button
+            # when the bag holds no item 5026 (loudspeaker) and never spends
+            # it; the server must consume one per message or the counter stays
+            # forever. Drop the send when the player ran out (the UI won't
+            # let it happen, but a stale frame could).
+            if db.get_item_count(wp.char_id, 5026) <= 0:
+                return
+            db.add_item(wp.char_id, 5026, -1)
+            idx = db.get_item_index(wp.char_id, 5026)
+            remaining = db.get_item_count(wp.char_id, 5026)
+            s.push(P.UPDATE_ITEM, P.encode_update_item(
+                P.CONTAINER_ITEM_BACKPACK, idx,
+                P.encode_gameitem(idx, 5026, stack=remaining)))
+            db.add_chat(wp.char_id, row["name"], row["profession"],
+                        row["level"], power, guild_id, guild_name,
+                        chattype, linktype, chat_info, intdata, stringdata)
+            self.server.world.broadcast_all(P.RET_CHAT, body)
+        elif chattype == 0:   # SYSTEM — server-generated, not a player send
             db.add_chat(wp.char_id, row["name"], row["profession"],
                         row["level"], power, guild_id, guild_name,
                         chattype, linktype, chat_info, intdata, stringdata)
@@ -2144,32 +2168,52 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     # ------------------------------------------------------------------
     # shop
     # ------------------------------------------------------------------
+    @staticmethod
+    def _sell_to_profession(item_id: int) -> int | None:
+        """Profession affinity of a shop good: EquipData.job for equipped
+        armor (0 Batfighter, 1 Boxer, 2 Gunner), None for class-free goods
+        (weapons job -1, badges/fashion/potions). ShopTabRootLogic has NO
+        client-side class filter — it renders whatever ask_shop_list returns,
+        so the equip shop must serve only the buyer's own armour set."""
+        erow = GD.equip_row(item_id) or {}
+        job = erow.get("job")
+        if job is None or int(job) < 0:
+            return None
+        return int(job)
+
+
     async def h_ask_shop_list(self, s: Session, msg) -> None:
-        shop_type = msg.body.get(0, 0)
-        cur_page = max(1, int(msg.body.get(1, 1)))
-        if shop_type == 3:
-            goods = economy.GUILD_SHOP
-        else:
-            shop = economy.SHOPS.get(shop_type)
-            goods = shop["goods"] if shop else None
-        if goods is None:
-            # ret_ask_shop_list(554) {type, curPage, maxPage, shop_list, subType}
-            s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1,
-                                         3: None, 4: 0})
-            return
-        page_size = 20
-        start = (cur_page - 1) * page_size
-        page = goods[start:start + page_size]
-        blobs = [P.encode_shop_item(
-                    g["goods_id"], g["item_id"],
-                    economy.PRICE_TYPE_BY_CURRENCY.get(g["currency"], 0),
-                    g["price"], limit=g.get("limit", 0))
-                 for g in page]
-        max_page = max(1, -(-len(goods) // page_size))
-        s.push(P.RET_ASK_SHOP_LIST, {
-            0: shop_type, 1: cur_page, 2: max_page,
-            3: sproto.encode_object_array(blobs), 4: 0,
-        })
+            shop_type = msg.body.get(0, 0)
+            cur_page = max(1, int(msg.body.get(1, 1)))
+            if shop_type == 3:
+                goods = economy.GUILD_SHOP
+            else:
+                shop = economy.SHOPS.get(shop_type)
+                goods = shop["goods"] if shop else None
+            if goods is None:
+                # ret_ask_shop_list(554) {type, curPage, maxPage, shop_list, subType}
+                s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1,
+                                             3: None, 4: 0})
+                return
+            if shop_type == 1:   # EQUIP_SHOP: only this class's armour + class-free
+                row = self._require_char(s)
+                prof = int(row["profession"]) if row else 0
+                goods = [g for g in goods
+                         if self._sell_to_profession(g["item_id"])
+                         in (None, prof)]
+            page_size = 20
+            start = (cur_page - 1) * page_size
+            page = goods[start:start + page_size]
+            blobs = [P.encode_shop_item(
+                        g["goods_id"], g["item_id"],
+                        economy.PRICE_TYPE_BY_CURRENCY.get(g["currency"], 0),
+                        g["price"], limit=g.get("limit", 0))
+                     for g in page]
+            max_page = max(1, -(-len(goods) // page_size))
+            s.push(P.RET_ASK_SHOP_LIST, {
+                0: shop_type, 1: cur_page, 2: max_page,
+                3: sproto.encode_object_array(blobs), 4: 0,
+            })
 
     async def h_buy_shop_item(self, s: Session, msg) -> None:
         row = self._require_char(s)
@@ -3112,14 +3156,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         db.set_item_attr(char_id, item_id, level=target,
                          parm=[prev_exp + need_exp] +
                               list(a.get("parm") or [0])[1:])
+        a = db.list_item_attrs(char_id).get(item_id, {})
         # live-update the item (client derives EquipEnhanceList[subType] from
-        # the pushed gameitem.level) and refresh combat/power
+        # the pushed gameitem.level) and refresh combat/power. The gameitem
+        # MUST carry appraise + random_attri: update_item_handler nulls
+        # Appraise/Random_AttriDic when the fields are absent, which turns the
+        # item "unappraised" (raw stored quality shows as the colour) and
+        # strips its rolled attributes until the next full backpack sync.
         self._sync_backpack(s, char_id)
         s.push(P.UPDATE_ITEM, P.encode_update_item(
             P.CONTAINER_EQUIPPACK if worn else P.CONTAINER_EQUIP_BACKPACK,
             index_id,
             P.encode_gameitem(index_id, item_id, quality=quality,
                               level=target,
+                              appraise=int(a.get("appraise", 0) or 0),
+                              random_attri=a.get("random_attri"),
                               parm=[prev_exp + need_exp] +
                                    list(a.get("parm") or [0])[1:])))
         self._refresh_attr_push(s, char_id, notify_comb=True)
@@ -3468,10 +3519,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp.title_level, wp.title_exp = title_level, title_exp
         # aoi_update_attribute is the client's real exp/level/hp/money sync
         # (ExpLineRootLogic.UpdateExp); sync_common_data is serverTime state
-        # and must NOT carry level/exp.
+        # and must NOT carry level/exp. comb_value must be the MAIN PLAYER's
+        # actual power — aoi_update_attribute_handler calls
+        # ChangeLevel(level, combValue) and PlayerModelPageRootLogic.UpdateCombo,
+        # so a 0 here collapses the HUD combat value after every kill.
+        equip = db.list_equipped_quality(wp.char_id)
+        attr_map = db.list_item_attrs(wp.char_id)
+        power, _ = W.compute_power(level, equip,
+                                   profession=db.get_character(
+                                       wp.char_id)["profession"],
+                                   attrs=attr_map,
+                                   refine=db.get_refine_levels(wp.char_id))
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             wp.char_id, hp, exp_left, level, max_hp, gold_total,
-            ingot=ingot, title_level=title_level, title_exp=title_exp))
+            ingot=ingot, comb_value=power,
+            title_level=title_level, title_exp=title_exp))
         self._sync_backpack(s, wp.char_id)
         log.info("char %d killed npc %d (exp +%d gold +%d)", wp.char_id,
                  npc_id, exp, gold)
