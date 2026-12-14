@@ -3,6 +3,36 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, mono verification + Buy Diamond shop)
+
+- **`mono` (6.12) is installed in this sandbox; the FULL original-client
+  matrix runs every suite**: 368 tests pass (299 python/e2e + 69
+  `tests/test_sim_client.py` scenarios through real `Assembly-CSharp.dll`
+  under Mono). `tools/sim_client/run_sim_client.py` pins `ATG_START_LEVEL=80`
+  — the 67 scenario JSONs were authored against the old level-80 default and
+  e.g. `equip_flow` buys a LVL1 chest expecting it to swap the WORN starter
+  chest into the bag, which only differs when starting > level 10. The
+  standalone server default stays `ATG_START_LEVEL=1` for real gameplay.
+- **Shop type 4 = the "Buy Diamond" recharge tab and MUST stay empty.**
+  `ShopUIRootLogic.OnClickBuyDiamondBtn → ask_shop_list{type=4}`
+  → `ret_ask_shop_list_handler` routes type==4 into
+  `BuyDiamondRootLogic.Reset`, which maps each `shop_list[].ID` through
+  `DataManager.GetPurchaseDataBuyId` and `BuyDiamondItem.Reset` dereferences
+  the `PurchaseData` UNGUARDED. The stripped APK ships NO PurchaseData table,
+  so a non-empty list hands the client a null and CRASHES the panel. The
+  handler answers `ret_ask_shop_list` WITHOUT the shop_list field (absent =
+  `HasShop_list=false`; `encode_object` raises SprotoError on literal None —
+  never pass `None` in a push body). Verified by
+  `tools/sim_client/scenarios/diamond_shop_flow.json` + `test_diamond_shop_scenario`.
+- **`_ITEM_TYPE_OF` maps ItemData `8`(ADD_GOLD)→`"gold"`.** Type-8 rows are
+  the currency 1002 (excluded) AND the usable ingot packs 5004/5005/5006
+  (金条*10/50/100, `use_effect` 100/500/1000 → `_apply_item_use` grants
+  INGOT). `_bag_container` routes any non gear/badge/fashion type to
+  ITEM_BACKPACK, matching the client's ITEM tab (ItemContainerTool keeps
+  everything non-EQUIP there).
+- `analysis/PurchaseData.cs` / `analysis/BuyDiamondRootLogic.cs` /
+  `analysis/ret_ask_shop_list_handler.cs` are the source of the type-4 rule.
+
 ## Latest changes (2026-12-10, account-progress sweep)
 
 - **`economy.ITEMS` defines EVERY real ItemData row** (669). Invariant to keep:
