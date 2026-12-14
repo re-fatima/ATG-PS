@@ -30,7 +30,9 @@ Wire semantics that matter:
 import logging
 import time
 
+from . import config
 from . import economy
+from . import game_data as GD
 from . import protocol as P
 from . import world as W
 
@@ -625,6 +627,25 @@ class TeamHandlersMixin:
                     "copy_id": copy_key, "wave": 0, "waves": cdef["waves"],
                     "reward": cdef["reward"], "npc_ids": [],
                 }
+                # Same scene handoff the solo copy uses: enter_copy_scene /
+                # the multi-copy ready burst are one-way Sends, so the ONLY
+                # way the client leaves the city for the copy scene is
+                # enter_map(503) + main_player_create(504); npc_create /
+                # count_down are buffered and land in the copy scene after it
+                # loads. Remember the origin so leave_copy_scene can return.
+                map_id = cdef.get("map_id") or str(copy_key)
+                if map_id in GD.map_ids():
+                    if not getattr(conn, "in_copy_scene", False):
+                        conn.copy_return_map = wp.map_id
+                        conn.copy_return_pos = dict(wp.pos) \
+                            if isinstance(wp.pos, dict) else wp.pos
+                    conn.in_copy_scene = True
+                    wp.map_id = map_id
+                    wp.line_index = 0
+                    conn.pending_world_player = wp
+                    conn.push(P.ENTER_MAP, {0: map_id, 1: 0,
+                                            2: config.LINE_COUNT})
+                    self._push_main_player_create(conn, wp)
                 await self._push_copy_wave(conn)
                 conn.push(P.COUNT_DOWN, {0: cdef["countdown"]})
                 self._push_money_copy_reward(conn, cdef)

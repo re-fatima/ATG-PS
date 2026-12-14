@@ -307,7 +307,12 @@ async def test_team_multi_copy_confirm_enters_ready_members(server):
         await b.rpc(P.RET_ASK_CONFIRM_MULTI_COPY_SCENE,
                     {0: session, 1: 0})
 
-        # copy starts: every member gets the countdown (553) push
+        # copy starts: every member gets the scene handoff (enter_map + the
+        # copy's main_player_create) so the client leaves the city, then the
+        # countdown (553) push
+        enter_a = await a.next_push(P.ENTER_MAP)
+        enter_b = await b.next_push(P.ENTER_MAP)
+        assert enter_a.body is not None and enter_b.body is not None
         got_a = await a.next_push(P.COUNT_DOWN)
         got_b = await b.next_push(P.COUNT_DOWN)
         assert got_a.body is not None and got_b.body is not None
