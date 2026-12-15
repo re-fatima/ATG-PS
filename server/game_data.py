@@ -1374,6 +1374,19 @@ def _tier_from_suffix(suffix: str, default: int = 1) -> int:
     return default
 
 
+def potion_percent(item_id: int) -> int:
+    """Percent of max HP a POTION_2 (ItemData type 27) restores, parsed from
+    its real Description text ("能够回复HP总量的30%"). 0 when the item is not
+    a percent potion (plain POTION type 3 items are flat)."""
+    row = item_table().get(int(item_id))
+    if not row:
+        return 0
+    desc = localize(str(row.get("Description") or ""))
+    import re
+    m = re.search(r"回复HP总量的(\d+)%", desc)
+    return int(m.group(1)) if m else 0
+
+
 def box_reward(item_id: int) -> dict:
     """Reward for opening a real BOX/LOCK package, or None when it cannot be
     derived from client-only data.

@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from server import economy
+from server import game_data as GD
 from server import handlers
 from server import protocol as P
 from server import sproto
@@ -303,6 +304,34 @@ async def test_use_item_grants_currency_and_heals(server):
     before = db.get_currency(char_id, economy.CURRENCY_INGOT)
     await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
     assert db.get_currency(char_id, economy.CURRENCY_INGOT) == before + 100
+
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_use_item_percent_potion(server):
+    """POTION_2 (ItemData type 27) restores a PERCENT of max HP taken from its
+    real Description ("能够回复HP总量的30%/50%/60%" for 9004-9006), not the
+    Function column. Confirmed against the game's own item-localization text."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PercentDrinker")
+    db = srv.db
+
+    assert GD.potion_percent(9004) == 30
+    assert GD.potion_percent(9005) == 50
+    assert GD.potion_percent(9006) == 60
+    assert GD.potion_percent(9001) == 0    # type-3 potion is flat
+
+    for item_id, pct in ((9004, 30), (9005, 50), (9006, 60)):
+        db.add_item(char_id, item_id, 1)
+        idx = db.get_item_index(char_id, item_id)
+        _, max_hp = db.get_hp(char_id)
+        db.set_hp(char_id, 1)
+        resp = await c.push_rpc(P.USE_ITEM, {0: idx, 1: 1}, P.RET_USE_ITEM)
+        assert resp.body[0] == 1
+        hp, max_hp2 = db.get_hp(char_id)
+        assert hp == min(1 + max_hp2 * pct // 100, max_hp2)
+        assert db.get_item_count(char_id, item_id) == 0
 
     await c.close()
 

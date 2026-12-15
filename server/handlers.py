@@ -2044,8 +2044,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if amount <= 0:
             return
         db = self.server.db
-        if itype in ("3", "27"):
-            # POTION / POTION_2: restore Function HP, capped at max_hp.
+        if itype == "3":
+            # POTION: restore ItemData Function HP flat, capped at max_hp.
             hp, max_hp = db.get_hp(char_id)
             new_hp = min(hp + amount, max_hp)
             if new_hp != hp:
@@ -2053,6 +2053,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 # heal_broadcast keeps in-world observers' HP bars and damage
                 # boards in sync with the restore (aoi + 687 HP_UP popup).
                 self._refresh_attr_push(s, char_id, heal_broadcast=True)
+        elif itype == "27":
+            # POTION_2: percent potions (9004-9006: 30%/50%/60% of total HP —
+            # "能够回复HP总量的X%" from the real item Description; the Function
+            # column is NOT the restored amount for these).
+            pct = GD.potion_percent(item_id)
+            if pct:
+                hp, max_hp = db.get_hp(char_id)
+                new_hp = min(hp + max_hp * pct // 100, max_hp)
+                if new_hp != hp:
+                    db.set_hp(char_id, new_hp)
+                    self._refresh_attr_push(s, char_id, heal_broadcast=True)
+            elif amount > 0:
+                hp, max_hp = db.get_hp(char_id)
+                new_hp = min(hp + amount, max_hp)
+                if new_hp != hp:
+                    db.set_hp(char_id, new_hp)
+                    self._refresh_attr_push(s, char_id, heal_broadcast=True)
         elif itype == "7":        # ADD_COIN -> money1
             db.add_currency(char_id, economy.CURRENCY_CASH, amount)
             self._refresh_attr_push(s, char_id)
