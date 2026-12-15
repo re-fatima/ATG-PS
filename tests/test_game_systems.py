@@ -515,6 +515,125 @@ async def test_open_item_package(server):
     await c.close()
 
 
+def _decode_box_items(resp):
+    return {(x[0], x[1]) for x in
+            (sproto.decode_typed(e, {0: "s", 1: "i", 3: "i"})
+             for e in decode_object_array(resp.body[0]))}
+
+
+@pytest.mark.asyncio
+async def test_open_profession_pack(server):
+    """open_item_package (224) on a real Batfighter装备包 (item 7000) grants a
+    real Batfighter weapon (job-0 1xxxx range) — GD.box_reward resolves the
+    profession/tier from the ItemData Function 74000 (base crate: any tier)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "PackOpener")
+    srv.db.add_item(char_id, 7000, 1)
+    idx = srv.db.get_item_index(char_id, 7000)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    bat_weapons = {10001 + tier * 100 for tier in range(0, 8)}
+    granted = _decode_box_items(resp)
+    assert len(granted) == 1
+    iid, cnt = next(iter(granted))
+    assert int(iid) in bat_weapons and cnt == 1
+    assert srv.db.get_item_count(char_id, 7000) == 0
+    assert srv.db.get_item_count(char_id, int(iid)) == 1
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_badge_case_box(server):
+    """3阶徽章宝箱 (item 9601) grants a random real tier-3 badge (BadgeData
+    Lv == 3 rows), not a placeholder."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "BadgeCase")
+    srv.db.add_item(char_id, 9601, 3)
+    idx = srv.db.get_item_index(char_id, 9601)
+    tier3 = {str(r["ID"]) for r in GD.game_tables()["BadgeData"]
+             if str(r.get("Lv")) == "3" and r.get("ID")}
+    for _ in range(3):
+        resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                                P.RET_OPEN_ITEM_PACKAGE)
+        assert resp is not None
+        iid, cnt = next(iter(_decode_box_items(resp)))
+        assert cnt == 1 and iid in tier3
+    # three opens may repeat (random); the box stack must be fully consumed
+    assert srv.db.get_item_count(char_id, 9601) == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_badge_pack(server):
+    """Strength Badge Lv.1*10 box (item 9700) grants 10x badge 50001."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "BadgePack")
+    srv.db.add_item(char_id, 9700, 1)
+    idx = srv.db.get_item_index(char_id, 9700)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert _decode_box_items(resp) == {("50001", 10)}
+    assert srv.db.get_item_count(char_id, 9700) == 0
+    assert srv.db.get_item_count(char_id, 50001) == 10
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_exp_course_box(server):
+    """搏击训练课 (item 5011) grants 5K character EXP — the real reward amount
+    from the game's ItemData localization (经验*5K)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "ExpCourse")
+    srv.db.add_item(char_id, 5011, 1)
+    idx = srv.db.get_item_index(char_id, 5011)
+    before = srv.db.get_character(char_id)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    assert _decode_box_items(resp) == {("2001", 5000)}
+    after = srv.db.get_character(char_id)
+    if after["level"] == before["level"]:
+        assert after["exp"] - before["exp"] == 5000
+    assert srv.db.get_item_count(char_id, 5011) == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_honor_cert_box(server):
+    """居民的感谢信 (item 5021) grants 250 honor (Localization 荣誉
+    点数*250), banked as title exp."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "HonorCert")
+    srv.db.add_item(char_id, 5021, 1)
+    idx = srv.db.get_item_index(char_id, 5021)
+    t = srv.db.get_title(char_id)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    assert _decode_box_items(resp) == {("2002", 250)}
+    t2 = srv.db.get_title(char_id)
+    assert (t2["level"], t2["exp"]) == (t["level"], t["exp"] + 250)
+    assert srv.db.get_item_count(char_id, 5021) == 0
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_unresolved_box_kept(server):
+    """A real box whose reward cannot be derived from client data (基础武器包,
+    item 9101) is NOT consumed — it must never silently vanish."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "UnresolvedBox")
+    srv.db.add_item(char_id, 9101, 2)
+    idx = srv.db.get_item_index(char_id, 9101)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    assert decode_object_array(resp.body[0]) == []
+    assert srv.db.get_item_count(char_id, 9101) == 2
+    await c.close()
+
+
 @pytest.mark.asyncio
 async def test_guild_create_join_donate_buy(server):
     srv, gate_port, game_port = server

@@ -3509,22 +3509,47 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if brow["count"] < count:
             s.respond(msg, {0: 3})
             return
+        # The client ships no box->reward table (the original server rolled the
+        # drop offline), so GD.box_reward resolves what IS derivable from the
+        # real tables (profession equip/weapon packs, badge case/pack boxes).
+        # Curated legacy rows (GAME_ITEM placeholders 4/40...) still feed the
+        # fallback below; a real box with no derivable reward is NOT consumed
+        # rather than silently destroyed.
+        rewards = GD.box_reward(item_id)
+        if rewards is None:
+            curated = idef.get("contents", {})
+            gold = int(idef.get("gold") or 0)
+            if not curated and not gold:
+                s.push(P.RET_OPEN_ITEM_PACKAGE,
+                       {0: sproto.encode_object_array([])})
+                return
+            bag_grants = sorted(curated.items())
+            exp = honor = 0
+        else:
+            bag_grants = rewards["items"]
+            exp = int(rewards.get("exp") or 0)
+            honor = int(rewards.get("honor") or 0)
+            gold = 0
         db.add_item(char_id, item_id, -count)
-        contents = idef.get("contents", {})
-        gold = idef.get("gold", 0)
-        if not contents and not gold and int(idef.get("use_effect") or 0) == 74000:
-            # Batfighter装备包 (Starter Crate): ItemData Function 74000 grants a
-            # RANDOM melee (profession-1 / fists) weapon, tier 1-8 ("械斗1-8阶全随").
-            tier = random.randint(0, 7)
-            contents = {20001 + tier * 100: 1}
         if gold:
             db.add_currency(char_id, economy.CURRENCY_GOLD, gold * count)
         stacks = []
         if gold:
             stacks.append(P.encode_win_item(1001, gold * count))
-        for iid, cnt in contents.items():
+        for iid, cnt in bag_grants:
             db.add_item(char_id, iid, cnt * count)
             stacks.append(P.encode_win_item(str(iid), cnt * count))
+        if exp:
+            _level, exp_left = db.add_exp(char_id, exp * count)
+        if honor:
+            t_level, t_exp = self._add_title_exp(char_id, honor * count)
+        # exp boxes ride the aoi_update_attribute push too (the HUD exp bar
+        # reads the same frame the item-panel exp icon shows).
+        if exp or honor or gold:
+            self._refresh_attr_push(s, char_id,
+                                    exp=exp_left if exp else None,
+                                    title_level=t_level if honor else None,
+                                    title_exp=t_exp if honor else None)
         # ret_open_item_package(617) {items(0) list<item>}
         s.push(P.RET_OPEN_ITEM_PACKAGE,
                {0: sproto.encode_object_array(stacks)})

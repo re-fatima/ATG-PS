@@ -1344,6 +1344,120 @@ def weapon_skill_id(weapon_id: int) -> str:
     return str(group[min(tier - 1, len(group) - 1)])
 
 
+# --- open_item_package (box / lock) content resolution -----------------------
+
+# The v1.19 client ships NO box -> reward table: the original server rolled
+# the drop server-side, so the exact per-box output is not recoverable from
+# the client. What IS recoverable:
+#   - profession equip packs (ItemData Function 74XNN): 740=Batfighter,
+#     741=Boxer, 742=Gunner, 745=weapon pack. The pack's tier follows the
+#     Lv suffix (00/01 = tier 1, 02..08 = tiers 2..8 — the same base-and-slot
+#     convention `_seed_starting_gear` uses), and the pool is the profession's
+#     REAL EquipData rows.
+#   - badge case boxes (Function 9601..9605): a random REAL BadgeData row of
+#     the box's badge level (9603=1阶, 9604=2阶, 9601=3阶, 9602=4阶,
+#     9605=Lv.6).
+#   - badge packs (Function 9700..9703): 10x the level-1 badge of the named
+#     family (Strength/Strike/Brave/Life).
+# Callers that get None keep the box instead of destroying it.
+
+
+def _tier_from_suffix(suffix: str, default: int = 1) -> int:
+    try:
+        n = int(suffix)
+    except (TypeError, ValueError):
+        return default
+    if n in (0, 1):
+        return 1
+    if 2 <= n <= 8:
+        return n
+    return default
+
+
+def box_reward(item_id: int) -> dict:
+    """Reward for opening a real BOX/LOCK package, or None when it cannot be
+    derived from client-only data.
+
+    Returns {"items": [(item_id, count)...], "exp": int, "honor": int}. The
+    amounts come from the game's own ItemData localization (exp courses grant
+    经验*5K/20K/60K, citizen certs grant 荣誉*250/1k/3k, equipment packs grant
+    one random piece of the profession's tier, badge cases grant one random
+    badge of the box level)."""
+    import random
+    it = item_table()
+    row = it.get(int(item_id))
+    if not row:
+        return None
+    # exp-course boxes: 搏击训练课 (5011) / 战术训练课 (5012) / 海量经验 (5013)
+    # grant 5K / 20K / 60K character EXP (Localization 505011-505013).
+    exp_course = {5011: 5000, 5012: 20000, 5013: 60000}
+    if int(item_id) in exp_course:
+        return {"items": [(2001, exp_course[int(item_id)])],
+                "exp": exp_course[int(item_id)], "honor": 0}
+    # citizen certificate boxes: 居民的感谢信 (5021) / 最佳市民勋章 (5022) /
+    # 慈善家认证书 (5023) grant 250 / 1000 / 3000 honor (Localization
+    # 505021-505023).
+    honor_course = {5021: 250, 5022: 1000, 5023: 3000}
+    if int(item_id) in honor_course:
+        return {"items": [(2002, honor_course[int(item_id)])],
+                "exp": 0, "honor": honor_course[int(item_id)]}
+    fn = str(row.get("Function") or "").strip()
+    if not fn:
+        return None
+    prefix = fn[:3]
+    suffix = fn[3:]
+    if prefix in ("740", "741", "742"):       # profession equip packs
+        prof = {"740": 0, "741": 1, "742": 2}[prefix]
+        equip = equipment_tables()["equip"]
+        # base crates (no Lv tag) grant a random class WEAPON across tiers 1-8
+        # (the starter "全随" behavior); tier-tagged packs grant one random
+        # piece of the profession's gear set at that tier.
+        if suffix in ("", "00"):
+            pool = [(prof + 1) * 10000 + (tier - 1) * 100 + 1
+                    for tier in range(1, 9)
+                    if str((prof + 1) * 10000 + (tier - 1) * 100 + 1) in equip]
+        else:
+            tier = _tier_from_suffix(suffix)
+            base = (prof + 1) * 10000 + (tier - 1) * 100
+            pool = [base + slot + 1 for slot in range(0, 6)
+                    if str(base + slot + 1) in equip]
+        out = random.choice(pool) if pool else None
+        return {"items": [(out, 1)], "exp": 0, "honor": 0} if out else None
+    if prefix == "745":                        # weapon packs (any profession)
+        equip = equipment_tables()["equip"]
+        pool = []
+        for prof in (0, 1, 2):
+            if suffix in ("", "00"):
+                tiers = range(1, 9)
+            else:
+                tiers = [_tier_from_suffix(suffix)]
+            for tier in tiers:
+                iid = (prof + 1) * 10000 + (tier - 1) * 100 + 1
+                if str(iid) in equip:
+                    pool.append(iid)
+        out = random.choice(pool) if pool else None
+        return {"items": [(out, 1)], "exp": 0, "honor": 0} if out else None
+    # badge case boxes: item 9603=1阶, 9604=2阶, 9601=3阶, 9602=4阶,
+    # 9605=Lv.6 — grant a random real BadgeData row of that badge level
+    # (Localization 509601-509604 / 509615).
+    badge_tier = {9603: 1, 9604: 2, 9601: 3, 9602: 4, 9605: 6}
+    if int(item_id) in badge_tier:
+        tier = badge_tier[int(item_id)]
+        rows = [r for r in game_tables().get("BadgeData", [])
+                if str(r.get("Lv")) == str(tier) and str(r.get("ID"))]
+        if rows:
+            out = random.choice([str(r["ID"]) for r in rows])
+            return {"items": [(out, 1)], "exp": 0, "honor": 0}
+        return None
+    # badge packs: 9700..9703 grant 10x the level-1 badge of the named family
+    # (Strength/Strike/Brave/Life).
+    if int(item_id) in (9700, 9701, 9702, 9703):
+        base_badge = {9700: "50001", 9701: "50011",
+                      9702: "50021", 9703: "50101"}[int(item_id)]
+        return {"items": [(base_badge, 10)], "exp": 0, "honor": 0}
+    return None
+
+
 _SKILL_UPGRADE = None
 # global space for the skill level cap (SkillInfoRootLogic reads
 # GameDefine.SKILL_MAX_LEVEL); also capped by the player level - 1.
