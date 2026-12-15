@@ -50,7 +50,15 @@ def main():
     elif args.scenario and args.scenario.endswith(".json"):
         args.scenario = os.path.abspath(args.scenario)
 
-    if args.build or not os.path.exists(os.path.join(BIN, "SimClient.exe")):
+    need_build = args.build or not os.path.exists(os.path.join(BIN, "SimClient.exe"))
+    if need_build:
+        managed = (os.environ.get("MAN") or
+                   os.path.join(ROOT, "research", "extracted", "assets", "bin", "Data", "Managed"))
+        if not os.path.exists(os.path.join(managed, "Assembly-CSharp.dll")):
+            sys.exit("error: SimClient.exe is missing but the ORIGINAL Managed assemblies "
+                     "were not found at '" + managed + "'. Build the harness once with:\n"
+                     "  MAN=/path/to/ATG-PS/research/extracted/assets/bin/Data/Managed "
+                     "bash " + os.path.join("tools", "sim_client", "build.sh"))
         subprocess.run(["bash", os.path.join(ROOT, "tools", "sim_client", "build.sh")],
                        check=True, cwd=ROOT)
 
