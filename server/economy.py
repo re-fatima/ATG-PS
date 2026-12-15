@@ -504,6 +504,69 @@ MISSIONS = {
 
 DAILY_MISSION_IDS = [2001]
 
+
+def _escort_day() -> str:
+    """Day key for the escort/robbery pool ledger (UTC)."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def escort_pool(db, char_id: int, aid) -> tuple:
+    """(used, remaining) daily escort/robbery plays for an EscortData id.
+
+    The shown `activity_info.CurNum` is `remaining`; `accept_mission` calls
+    escrort_pool_consume to draw from the same day-scoped ledger. A stale
+    stored day resets the counts so each new day restores MaxPlayNum runs.
+    """
+    erow = GD.escort_by_id(aid)
+    if not erow:
+        return 0, 0
+    day, counts = db.get_escort_state(char_id)
+    if day != _escort_day():
+        counts = {}
+    used = int(counts.get(str(aid), 0))
+    maxn = int(erow.get("MaxPlayNum") or 0)
+    return used, max(0, maxn - used)
+
+
+def escort_pool_consume(db, char_id: int, aid) -> bool:
+    """Draw one daily escort/robbery play; False when today's pool is spent."""
+    day, counts = db.get_escort_state(char_id)
+    if day != _escort_day():
+        counts = {}
+    erow = GD.escort_by_id(aid)
+    maxn = int(erow.get("MaxPlayNum") or 0) if erow else 0
+    used = int(counts.get(str(aid), 0))
+    if used >= maxn:
+        return False
+    counts[str(aid)] = used + 1
+    db.set_escort_state(char_id, _escort_day(), counts)
+    return True
+
+
+def _escort_mission(erow: dict) -> dict:
+    """A real EscortData row as a Class-4/5 mission so escort/robbery runs
+    ride the standard accept/complete RPCs. EscortData.Type 1 -> MissionData
+    Class 4 (MISSION_CLASS_TYPE.ESCORT), Type 2 -> Class 5 (ROBBERY); the
+    reward is resolved at completion time for the PLAYER'S level through the
+    row's ShowRewardId DorpKeyDic key ('_drop_hs' -> a per-level
+    ShowRewardData row), because the payout scales with level."""
+    etype = int(erow.get("Type") or 1)
+    return {
+        "name": erow.get("Name") or "",
+        "type": "escort",
+        "class": 3 + etype,
+        "count": 1,
+        "reward": {"escort": str(erow.get("ID") or "")},
+    }
+
+
+for _erow in GD.escort_rows():
+    _mid = _erow.get("MissionId")
+    if _mid and str(_mid).isdigit():
+        MISSIONS.setdefault(int(_mid), _escort_mission(_erow))
+del _erow, _mid
+
 # --- online missions (scuffle pane, Class-7 kill missions) -------------------
 # The scuffle copy scene 1201 (CopySceneData SubType 20) shows ONE online
 # mission rolled once per day from OnlineMissionData. The panel

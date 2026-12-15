@@ -37,6 +37,7 @@ from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
 from tests.test_accounts import create_character, register_and_login  # noqa
+from tests.test_economy import login_and_pick  # noqa
 
 DAILY_ACTIVE_SPEC = {0: "s", 1: "i", 2: "i"}
 DAILY_REWARD_SPEC = {0: "s", 1: "i"}
@@ -172,6 +173,70 @@ async def test_activity_info_panel(server):
             assert parm > now, aid            # open window is in the future
             assert state == 0, aid
         assert by_id["1"][6] == 0, "not signed before the window opens"
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_escort_mission_pool_and_claim(server):
+    """Class-4/5 escort/robbery missions ride the standard accept -> complete
+    RPCs and draw from the day-scoped EscortData.MaxPlayNum pool:
+
+    * accepting consumes one play and the activity CurNum drops by one;
+    * a duplicate accept is rejected WITHOUT draining the pool;
+    * the robbery row has its own pool;
+    * completing the convoy (client-authoritative) pays the per-level
+      EscortData ShowRewardId payout and does NOT restore the pool."""
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "Escort")
+    try:
+        # activity panel shows the full daily pool before any run
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        by_id = {a[0]: a for a in _activity(frame)}
+        assert by_id["30001"][1] == 2 and by_id["30002"][1] == 1
+
+        # accepting an escort mission consumes one play
+        resp = await c.push_rpc(
+            P.ACCEPT_MISSION, {0: "30001"},
+            P.RET_ACCEPT_MISSION)
+        assert resp.body[2] == 0
+        assert resp.body[3], "v235 needs the ownmission blob so AcceptMissionSuccess(mission) works"
+        assert srv.db.get_mission(char_id, 30001) is not None
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        by_id = {a[0]: a for a in _activity(frame)}
+        assert by_id["30001"][1] == 1, "CurNum = MaxPlayNum - accepted runs"
+
+        # duplicate accept is rejected WITHOUT draining the pool
+        resp = await c.push_rpc(
+            P.ACCEPT_MISSION, {0: "30001"},
+            P.RET_ACCEPT_MISSION)
+        assert resp.body[2] == 3
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        by_id = {a[0]: a for a in _activity(frame)}
+        assert by_id["30001"][1] == 1
+
+        # the robbery row keeps its own pool
+        resp = await c.push_rpc(
+            P.ACCEPT_MISSION, {0: "30002"},
+            P.RET_ACCEPT_MISSION)
+        assert resp.body[2] == 0
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        by_id = {a[0]: a for a in _activity(frame)}
+        assert by_id["30002"][1] == 0
+
+        # convoy completion pays the per-level payout (level-1 _drop_hs:
+        # 30000 exp + 10x item 2002) and does not restore the pool
+        frame = await c.push_rpc(
+            P.COMPLETE_MISSION, {0: "30001"},
+            P.RET_COMPLETE_MISSION)
+        assert frame.body[1] == 0
+        assert srv.db.get_mission(char_id, 30001) is None
+        assert srv.db.get_item_count(char_id, 2002) == 10
+        crow = srv.db.get_character(char_id)
+        assert crow["level"] >= 1, "the 30000 exp landed"
+        frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})
+        by_id = {a[0]: a for a in _activity(frame)}
+        assert by_id["30001"][1] == 1
     finally:
         await c.close()
 

@@ -1077,6 +1077,25 @@ class Database:
         data["retrieve"] = {"day": day, "counts": counts}
         self.set_char_data(char_id, data)
 
+    def get_escort_state(self, char_id: int) -> tuple:
+        """Return (day, {escort id: plays started}) for the daily escort pool.
+
+        Day-scoped like the retrieve ledger: a stored day that is not today
+        falls back to an empty count ledger so each day's EscortData.MaxPlayNum
+        attempts are fresh. `counts` is what `_escort_cur` subtracts from
+        MaxPlayNum to show the remaining pool, and `accept_mission` checks it
+        server-side before admitting a Class-4/5 escort/robbery run.
+        """
+        data = self.get_char_data(char_id)
+        st = data.get("escort") or {}
+        return str(st.get("day") or ""), dict(st.get("counts") or {})
+
+    def set_escort_state(self, char_id: int, day: str,
+                         counts: dict) -> None:
+        data = self.get_char_data(char_id)
+        data["escort"] = {"day": day, "counts": counts}
+        self.set_char_data(char_id, data)
+
     REFINE_PARTS = (1, 2, 3, 4)  # REFINE_PART: NECK/RING1/RING2/BELT
 
     def get_refine_levels(self, char_id: int) -> dict:

@@ -1701,9 +1701,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # ret_accept_mission(520) {missionId s, missionquality, ret}
             s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 2})
             return
+        # Class-4/5 escort/robbery runs draw from the SAME day-scoped pool
+        # the activity panel shows as CurNum (MaxPlayNum - used today): the
+        # server rejects the accept once the pool is spent, so a player
+        # cannot start more runs than the daily allowance. The token is
+        # consumed only AFTER the accept lands, so a duplicate-accept (ret 3)
+        # or any other rejection never drains the pool.
+        if mdef.get("type") == "escort":
+            escort_did = mdef.get("reward", {}).get("escort", "")
+            if economy.escort_pool(self.server.db, char_id,
+                                   escort_did)[1] <= 0:
+                s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 4})
+                return
         if not self.server.db.accept_mission(char_id, mission_id):
             s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 3})
             return
+        if mdef.get("type") == "escort":
+            economy.escort_pool_consume(self.server.db, char_id, escort_did)
         # v235 (dataVersion >= 184) AcceptMissionSuccess(request.mission):
         # field 3 MUST carry the ownmission blob or the accept handler NREs.
         s.push(P.RET_ACCEPT_MISSION, {
@@ -1754,6 +1768,22 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # ret_complete_mission(521) {missionId s, ret}
             s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 2})
             return
+        # Escort/robbery (Class-4/5): the client only submits complete_mission
+        # AFTER the convoy result was shown (the run is client/UIn-authoritative
+        # — grant_activity_reward(620) / ret_complete_mission flip the mission
+        # COMPLETE on the client). The server's mission row stays ACCEPTED, so
+        # honor the completion directly and pay the EscortData ShowRewardId
+        # items resolved for the player's CURRENT level.
+        if mdef.get("type") == "escort":
+            s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 0})
+            self.server.db.finish_mission(char_id, mission_id)
+            self._grant_escort_reward(
+                s, char_id, mdef.get("reward", {}).get("escort", ""))
+            self._sync_missions(s, char_id)
+            self._sync_backpack(s, char_id)
+            log.info("char %d completed escort/robbery mission %d",
+                     char_id, mission_id)
+            return
         target = mdef.get("count", 1)
         if mrow["progress"] < target or mrow["state"] != 1:
             s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 3})
@@ -1769,6 +1799,27 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             self.server.db.accept_mission(char_id, nxt)
             self._sync_missions(s, char_id)
         log.info("char %d completed mission %d", char_id, mission_id)
+
+    def _grant_escort_reward(self, s: Session, char_id: int,
+                             escort_did: str) -> None:
+        """Grant an EscortData run's ShowRewardId payout for the player's
+        level (the '_drop_hs'-style DorpKeyDic key resolves per level through
+        AdaptData to a ShowRewardData row of exp + gold-bar items)."""
+        import server.game_data as _GD
+        erow = _GD.escort_by_id(escort_did)
+        if not erow:
+            return
+        crow = self.server.db.get_character(char_id)
+        level = int(crow["level"]) if crow else 1
+        show_id = _GD.adapt_show_id(level, erow.get("ShowRewardId") or "")
+        items = _GD.show_reward_items(show_id)
+        if not items:
+            return
+        self._grant_reward_items(char_id, items)
+        if any(iid == self._EXP_ITEM
+               or _GD.currency_item_currency(iid) is not None
+               for iid, _ in items):
+            self._refresh_attr_push(s, char_id)
 
     async def h_abandon_mission(self, s: Session, msg) -> None:
         row = self._require_char(s)

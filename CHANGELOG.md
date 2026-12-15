@@ -22,6 +22,37 @@ listed per commit.
   `require_vip_reward(300)` on an unowned card stay correctly dormant.
   Scenario: PASSED=46 FAILURES=0 PUSHES=5 under Mono.
 
+## 2026-12-10 (escort/robbery missions accept+complete, server-side pool)
+
+- **Class-4/5 escort/robbery missions are now playable server-side.** The
+  old `accept_mission` path rejected every escort/robbery mission (the ids were
+  not in `economy.MISSIONS` -> `ret_accept_mission` ret 2), yet the client's
+  `ret_accept_mission_handler` ADDS the mission locally regardless of ret, so
+  the mission sat accepted-client-side but was uncompletable. The 10 real
+  `EscortData` rows now feed `economy.MISSIONS` (Type 1 -> Class 4 ESCORT,
+  Type 2 -> Class 5 ROBBERY) and ride the standard accept/complete/abandon
+  RPCs.
+- **The daily attempt pool is now server-authoritative.** `activity_info.CurNum`
+  for the 30001/30002 rows = `EscortData.MaxPlayNum` minus today's accepted
+  runs, kept in a day-scoped ledger (`db.get/set_escort_state`,
+  `economy.escort_pool`/`escort_pool_consume`). `h_accept_mission` consumes one
+  token on a successful accept and rejects with ret 4 once the pool is spent;
+  a duplicate-accept (ret 3) never drains the pool because the token is drawn
+  only after the accept lands.
+- **Completion pays the per-level escort payout.** The client only sends
+  `complete_mission` for an escort AFTER the convoy result was shown (the run
+  is client-authoritative — `grant_activity_reward(620)` flips the mission
+  COMPLETE on the client), so the server honors it while the mission row is
+  still ACCEPTED and pays `EscortData.ShowRewardId` resolved for the player's
+  current level (`_drop_hs` DorpKeyDic -> exp + gold-bar 2002). Completion does
+  not restore the pool (MaxPlayNum = runs per day).
+- **Data finding**: `ItemData.ConsignPrice` is empty in every one of the 683
+  extracted rows, so `ItemData.CanConsign()` (`ConsignPrice > 0`) returns
+  false for ALL items — the ORIGINAL client never enables its Consign (auction)
+  button for any item in v235. The server's 186-190 consign handlers remain a
+  supported path for a defanged client, but this is why the UI stays dormant.
+- **Full suite**: 303 non-sim + sim scenario subsets green.
+
 ## 2026-12-10 (domin PK capture resolution)
 
 - **The domin PK fight now resolves.** `enter_domin_pk_scene(311)` previously

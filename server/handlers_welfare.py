@@ -365,22 +365,18 @@ class WelfareHandlersMixin:
 
     def _escort_cur(self, char_id: int, aid: str) -> int:
         """Remaining daily plays for an escort (Type 1) / robbery (Type 2)
-        activity row, sourced from its EscortData.MaxPlayNum.
+        activity row: EscortData.MaxPlayNum minus today's accepted runs.
 
         The client never mints these attempts itself: ActivityData reads
         `activity_info.CurNum` and gates the activity panel button AND
         `MissionManager.CanAcceptMission` (for Class 4/5 escort/robbery
-        missions) on `CurNum > 0` (ActivityData.cs:448). A permanently-zero
-        pool therefore locks every escort/robbery mission, so each day the
-        player gets the row's MaxPlayNum attempts. (Decrementing after an
-        actual escort run has no observed client request yet — see the
-        grant_activity_reward(620)/send_escort_info(621) notes.)
+        missions) on `CurNum > 0` (ActivityData.cs:448). The server keeps the
+        pool authoritative: `h_accept_mission` decrements the today-ledger
+        on admit and rejects once it hits MaxPlayNum, so the CurNum shown
+        here is exactly the number of runs still admit-able today.
         """
-        row = next((r for r in GD.escort_rows()
-                    if str(r.get("ID")) == str(aid)), None)
-        if row is None:
-            return 0
-        return max(0, int(row.get("MaxPlayNum") or 0))
+        from server import economy as EC
+        return EC.escort_pool(self.server.db, char_id, aid)[1]
 
     def _activity_blobs(self, char_id: int) -> list:
         now = int(time.time())
