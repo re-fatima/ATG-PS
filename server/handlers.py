@@ -532,18 +532,26 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
 
     def _grant_reward_items(self, char_id: int, items: list) -> list:
         """Grant [(item_id, count)] (currency/exp -> balances/progress, others
-        -> backpack) and return the granted `item` blobs for a reward toast."""
+        -> backpack) and return the granted `item` blobs for a reward toast.
+
+        RewardItem.UpdateItem dereferences a REAL ItemData row for every ID,
+        so anything that is neither a currency/exp token nor a real row is
+        dropped (and logged) instead of leaking into the backpack."""
         db = self.server.db
         granted = []
         for item_id, count in items:
             if item_id == self._EXP_ITEM:
                 db.add_exp(char_id, count)
+            elif item_id == 2002:                 # 荣誉 -> title exp
+                self._add_title_exp(char_id, count)
+            elif GD.currency_item_currency(item_id) is not None:
+                db.add_currency(char_id, GD.currency_item_currency(item_id),
+                                count)
+            elif item_id in economy.ITEMS:
+                db.add_item(char_id, item_id, count)
             else:
-                currency = GD.currency_item_currency(item_id)
-                if currency is not None:
-                    db.add_currency(char_id, currency, count)
-                else:
-                    db.add_item(char_id, item_id, count)
+                log.warning("reward grant: dropping id %s (no ItemData row)",
+                            item_id)
             granted.append(P._enc.encode_object(
                 {0: str(item_id), 1: count}))
         return granted
@@ -856,6 +864,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if row is None:
             s.respond(msg, {1: 1})  # errno: name taken
             return
+        # Start the main-story tutorial chain: the working dev server's
+        # world-entry sync_mission carried mission 1001 already ACCEPTED, so a
+        # fresh character must own it from the first spawn (otherwise the
+        # client's mission panel/HUD have no main quest to drive and the
+        # player sees "no missions" until they happen to talk to an NPC).
+        self.server.db.accept_mission(row["id"], 1001)
         # seed a full starting outfit (weapon + helmet/chest/leggings/belt/
         # necklace) where every piece carries a random quality tier and a set
         # of random attributes scaled by the character level; then learn the
@@ -1194,6 +1208,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                                     	W.encode_aoi_add(wp),
                                     exclude=wp.char_id)
         self._check_daily_mission_map(s, wp.char_id, wp.map_id)
+        # the client's mission dictionary is populated ONLY from pushes: at
+        # world entry it is still empty (the replayed dev burst is gone), so
+        # without this sync a returning player's accepted missions (and the
+        # HUD current-mission target / mission-NPC accept states) stay blank
+        # until the first move. Push the full list every entry.
+        self._sync_missions(s, wp.char_id)
         log.info("%s entered map %s (line %s)", wp.name, wp.map_id,
                  wp.line_index)
 
@@ -1299,6 +1319,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.world_player = wp
         s.world_entered = True
         self._check_daily_mission_map(s, row["id"], map_id)
+        self._sync_missions(s, row["id"])
         log.info("%s entered map %s (line %s)", row["name"], map_id, line_index)
 
     async def h_move(self, s: Session, msg) -> None:
@@ -1599,6 +1620,24 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     def _grant_mission_rewards(self, s: Session, char_id: int,
                                reward: dict) -> None:
         db = self.server.db
+        # Real MissionData rewards resolve through ShowRewardData as a flat
+        # [(item_id, count)] list mixing currency/exp ids (1001/2001...);
+        # `_grant_reward_items` routes those to balances and real rows to the
+        # bag. The toast blobs are returned encoded, so push the panel only.
+        raw_items = reward.get("_items")
+        if raw_items is not None:
+            self._grant_reward_items(char_id, raw_items)
+            tips = [(int(iid), cnt) for iid, cnt in raw_items if cnt]
+            if tips:
+                s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
+            # exp (2001) / honor (2002) / currency rewards change combat
+            # level or title; push the refreshed attributes so the HUD catches
+            # up
+            if any(iid in (self._EXP_ITEM, 2002) or
+                   GD.currency_item_currency(iid) is not None
+                   for iid, _ in raw_items):
+                self._refresh_attr_push(s, char_id)
+            return
         gold = reward.get("gold", 0)
         diamond = reward.get("diamond", 0)
         items = reward.get("items", {})
@@ -1614,6 +1653,17 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
 
     def _sync_missions(self, s: Session, char_id: int) -> None:
+        """Push sync_mission(519): every active mission (ownmission map).
+
+        The client's sync_mission.request also carries last_missionId(1) and
+        sidedone_mission(2): the world-entry capture from the working dev
+        server used last_missionId="-1" alongside a map that already held the
+        player's current (Class-1) main mission, so the SyncMissionList
+        auto-accept of `last_missionId.NextID` was correctly skipped. Mirror
+        that here — the server always pushes the current mission, so a
+        sentinel last_missionId prevents the client from self-advancing to a
+        row the server hasn't granted yet.
+        """
         rows = self.server.db.list_missions(char_id)
         # DB state 0=active/1=done maps onto the client's MISSION_STATE
         # ACCEPTED=1/COMPLETE=2; claimed rows are deleted from the table.
@@ -1622,7 +1672,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                      1 if r["state"] == 0 else 2,
                      server_time=r["accepted_at"])
                  for r in rows]
-        s.push(P.SYNC_MISSION, {0: sproto.encode_object_array(blobs)})
+        active_main = max((int(r["mission_id"]) for r in rows
+                           if int(r["mission_id"]) < 10000
+                           and int(r["mission_id"])
+                           not in economy.DAILY_MISSION_IDS),
+                          default=None)
+        s.push(P.SYNC_MISSION, {
+            0: sproto.encode_object_array(blobs),
+            1: str(active_main if active_main is not None else -1),
+            2: sproto.encode_integer_array([]),
+        })
 
     def _sync_backpack(self, s: Session, char_id: int) -> None:
         """Sync every bag container the client owns: equipment -> EQUIP_BACKPACK,
@@ -1716,7 +1775,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                     return
             s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 3})
             return
-        mdef = economy.MISSIONS.get(mission_id)
+        mdef = economy.mission_def(mission_id)
         if mdef is None:
             # ret_accept_mission(520) {missionId s, missionquality, ret}
             s.push(P.RET_ACCEPT_MISSION, {0: str(mission_id), 1: 0, 2: 2})
@@ -1783,7 +1842,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             log.info("char %d claimed online mission %s (reward %r)",
                      char_id, om["online_id"], reward)
             return
-        mdef = economy.MISSIONS.get(mission_id)
+        mdef = economy.mission_def(mission_id)
         if mrow is None or mdef is None:
             # ret_complete_mission(521) {missionId s, ret}
             s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 2})
@@ -1815,7 +1874,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._sync_missions(s, char_id)
         self._sync_backpack(s, char_id)
         nxt = mdef.get("next")
-        if nxt and nxt in economy.MISSIONS:
+        # chain to the next real MissionData row (curated or table-driven);
+        # the client auto-accepts it locally on COMPLETE, so mirror it.
+        if nxt is not None and economy.mission_def(nxt) is not None:
             self.server.db.accept_mission(char_id, nxt)
             self._sync_missions(s, char_id)
         log.info("char %d completed mission %d", char_id, mission_id)
@@ -1876,7 +1937,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         char_id = row["id"]
         mission_id = self._int(msg.body.get(0))
         mrow = self.server.db.get_mission(char_id, mission_id)
-        mdef = economy.MISSIONS.get(mission_id)
+        mdef = economy.mission_def(mission_id)
         if mrow is None or mdef is None or mrow["state"] == 1:
             return
         value = self._int(msg.body.get(2), 1) or 1
@@ -1906,7 +1967,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         char_id = row["id"]
         mission_id = self._int(msg.body.get(0))
         mrow = self.server.db.get_mission(char_id, mission_id)
-        mdef = economy.MISSIONS.get(mission_id)
+        mdef = economy.mission_def(mission_id)
         if mrow is None or mdef is None:
             log.info("char %d update_misison_complete: not accepted/unknown %s",
                      char_id, msg.body.get(0))
@@ -1920,7 +1981,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self._sync_missions(s, char_id)
         self._sync_backpack(s, char_id)
         nxt = mdef.get("next")
-        if nxt and nxt in economy.MISSIONS:
+        if nxt is not None and economy.mission_def(nxt) is not None:
             self.server.db.accept_mission(char_id, nxt)
             self._sync_missions(s, char_id)
         log.info("char %d completed mission %s (dialog)", char_id,
@@ -3841,6 +3902,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             wp.map_id, P.LOCAL_NPC_DIE, {0: npcid, 3: 0})
         # advance the accepted online mission when its target NPC drops
         self._bump_online_mission(s, wp.char_id, npcid, wp.map_id)
+        # advance regular kill/scuffle missions on their LogicID target
+        self._bump_kill_missions(s, wp.char_id, npcid, wp.map_id)
         # credit a fight scene board when the killed NPC was its boss/guard
         if npc.npc_id in getattr(s, "battle_targets", ()) and \
                 getattr(s, "battle_key", None):
@@ -5492,6 +5555,44 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
             s.push(P.SET_MISSION_STATE, {0: str(mid), 1: 2})
             log.info("char %d online mission %s complete (kill target %s)",
                      char_id, om["online_id"], npc_data_id)
+
+    def _bump_kill_missions(self, s: Session, char_id: int,
+                            npc_data_id, map_id) -> None:
+        """Advance any active kill/scuffle mission whose target the player
+        just killed. The dev world-entry capture showed exactly this: the
+        server pushes set_mission_param(524) with the new kill count and
+        set_mission_state(523) at the target, and the client then drives the
+        completion RPC (IsMultiMission main missions auto-send complete_mission
+        on COMPLETE)."""
+        if not npc_data_id:
+            return
+        npc_data_id = str(npc_data_id)
+        # scuffle online missions are advanced by _bump_online_mission; not
+        # double-counting them here keeps one kill at one progress tick.
+        om = self._online_mission_state(s, char_id)
+        om_mid = int(om["mission_id"]) if om else None
+        for row in self.server.db.list_missions(char_id):
+            if row["state"] != 0:
+                continue
+            mid = row["mission_id"]
+            if mid == om_mid:
+                continue
+            mrow = economy.mission_row(mid)
+            if mrow is None:
+                continue
+            # the kill must land on this mission's LogicID target monster
+            if str(npc_data_id) not in economy.mission_target_npcs(mrow):
+                continue
+            mdef = economy.mission_def(mid)
+            target = int(mdef.get("count") or 1)
+            prog = min(row["progress"] + 1, target)
+            self.server.db.set_mission_progress(
+                char_id, mid, prog, 1 if prog >= target else 0)
+            s.push(P.SET_MISSION_PARAM, {0: str(mid), 1: 1, 2: prog})
+            if prog >= target:
+                s.push(P.SET_MISSION_STATE, {0: str(mid), 1: 2})
+                log.info("char %d kill mission %d complete (kill target %s)",
+                         char_id, mid, npc_data_id)
 
     # -- sign-in state -------------------------------------------------------
     # Both panels were previously wired to `h_info_burst`/fire-and-forget with

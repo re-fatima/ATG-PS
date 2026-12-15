@@ -3,6 +3,36 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, full MissionData coverage + item-id guardrails)
+
+- **All mission ids are now real MissionData rows.** `economy.MISSIONS` is
+  rebuilt from `mission_rows()` (numeric keys only) + `escort_rows()`, so
+  ~615 defs resolve though `economy.mission_def()` (curated override →
+  table row fallback → None). `mission_row()` clamps to real rows; dangling
+  `NextID` chains that point at a non-row are returned as `None` by
+  `mission_def()` so the chain simply stops. `accept_mission(112)` accepts ANY
+  real row (side missions like 50001, escorts still draw the day-scoped pool),
+  `complete_mission(113)` pays the row's ShowRewardData payout.
+- **Kill-type missions progress in-world.** `_pay_npc_kill` →
+  `_bump_kill_missions` matches the killed NpcData row against every active
+  mission's MissionRequireData target: pushes `set_mission_param(524)` per
+  kill and `set_mission_state(523)` at the target; `complete_mission` then
+  pays real ShowRewardData (which feeds `_grant_reward_items`). Scuffle
+  online-missions are excluded so one kill = one tick (they advance through
+  `_bump_online_mission`). Unmatched kills never bump progress.
+- **The client's mission dictionary is populated ONLY from pushes**, so the
+  world-entry paths (`h_map_ready`, `_begin_world_entry`) `_sync_missions`
+  every entry, and `h_character_create` seeds main mission 1001 ACCEPTED
+  (the dev world-entry sync carried it) so a fresh character has a HUD quest.
+- **Reward-item invariant enforced at the grant boundary.**
+  `_grant_reward_items` routes 2001 exp / 2002 honor (→ title exp) /
+  currencies 1001-1004 to balances and only real ItemData rows to the bag;
+  anything else is dropped + logged. Audited every reward source (ShowRewardData
+  1987 rows, OnlineMissionData, FirstBuyData, SlotData, BigPackageData,
+  MissionData `_items`, escorts, shops): ALL ids are real ItemData or a
+  currency/exp/honor token — zero bad ids. `_sync_backpack` still hides legacy
+  fixture stacks from the wire as defense-in-depth.
+
 ## Latest changes (2026-12-10, item-id reconciliation + box rewards)
 
 - **`economy.ITEMS` is 100% real ItemData rows.** The 13 legacy synthetic

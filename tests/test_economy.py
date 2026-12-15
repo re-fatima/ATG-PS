@@ -172,9 +172,8 @@ async def test_mission_accept_buy_complete_flow(server):
     good = economy.goods_by_id(101)
     assert good["item_id"] == mdef["item_id"]
 
-    # accept; the result is pushed as ret_accept_mission(520) {missionId s, quality, ret}
-    resp = await c.push_rpc(P.ACCEPT_MISSION, {0: str(mission_id)}, P.RET_ACCEPT_MISSION)
-    assert resp.body[2] == 0
+    # fresh characters are auto-seeded with the main mission 1001 already
+    # ACCEPTED (the dev world-entry sync carried it), so it is present here
     assert srv.db.get_mission(char_id, mission_id) is not None
 
     # duplicate accept rejected

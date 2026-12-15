@@ -82,3 +82,49 @@ def test_currency_pseudo_rows_never_bag():
     for i in PSEUDO:
         assert GD.currency_item_currency(i) is not None or i >= 2000, (
             "currency id has no currency mapping")
+
+
+def test_every_numeric_mission_row_resolves_and_pays_good_ids():
+    """Full MissionData coverage: every numeric row is addressable through
+    mission_def() AND its ShowReward payout contains only real ItemData rows
+    or the currency/exp/honor pseudo tokens the grant boundary handles.
+    Any dangling NextID is pruned to None (the chain stops instead of
+    accepting a phantom row)."""
+    real_ids = set(int(r["ID"]) for r in (GD.game_tables()
+                    .get("MissionData") or [])
+                   if str(r.get("ID") or "").isdigit())
+    bad = []
+    unresolved = []
+    for mid in sorted(real_ids):
+        mdef = economy.mission_def(mid)
+        if mdef is None:
+            unresolved.append(mid)
+            continue
+        items = mdef.get("reward", {}).get("_items") or []
+        for iid, cnt in items:
+            if int(iid) not in economy.ITEMS and int(iid) not in PSEUDO:
+                bad.append((mid, iid))
+        nxt = mdef.get("next")
+        if nxt is not None and int(nxt) not in real_ids:
+            bad.append((mid, "next->%s" % nxt))
+    assert not unresolved, ("numeric MissionData rows mission_def misses: "
+                            + repr(unresolved[:20]))
+    assert not bad, ("mission reward/next ids without a real row: "
+                     + repr(bad[:20]))
+
+
+def test_kill_mission_targets_are_real_npcs():
+    """Every kill-class mission's MissionRequireData target must be a real
+    NpcData row (the client despawns/objs the target by that row id, and our
+    kill-progression matches on it)."""
+    real_npcs = {str(r.get("ID")) for r in GD.npc_rows()}
+    bad = []
+    for mid in sorted(economy.MISSIONS):
+        mrow = economy.mission_row(mid)
+        if mrow is None:
+            continue
+        for tgt in economy.mission_target_npcs(mrow):
+            if str(tgt) not in real_npcs:
+                bad.append((mid, tgt))
+    assert not bad, ("kill-mission targets with no NpcData row: "
+                     + repr(bad[:20]))

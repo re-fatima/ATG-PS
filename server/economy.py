@@ -546,6 +546,103 @@ for _erow in GD.escort_rows():
         MISSIONS.setdefault(int(_mid), _escort_mission(_erow))
 del _erow, _mid
 
+# --- full MissionData coverage ------------------------------------------------
+# The curated MISSIONS dict above models only the tutorial pair, a visit
+# daily and the escorts. The REAL client's MissionData table holds 622 rows;
+# the server must accept/complete any of them or the accept RPC returns
+# "mission not found" (ret 2) and the chain stalls. `mission_def` falls back
+# to the real row's kill-count Target (MissionRequireData/KillTargetMissionData
+# by LogicID) and its ShowRewardId payout (ShowRewardData), which includes
+# currency/exp ids (1001/2001...) that `_grant_reward_items` routes to
+# balances instead of the bag.
+
+_MISSION_ROWS = None
+
+
+def mission_rows() -> dict:
+    """MissionData rows keyed by their STRING id (numeric ids only; the raw
+    export carries a few non-numeric header rows)."""
+    global _MISSION_ROWS
+    if _MISSION_ROWS is None:
+        _MISSION_ROWS = {}
+        for r in (GD.game_tables().get("MissionData") or []):
+            rid = r.get("ID")
+            if rid and str(rid).strip().isdigit():
+                _MISSION_ROWS[str(rid)] = r
+    return _MISSION_ROWS
+
+
+def mission_row(mission_id) -> dict:
+    return mission_rows().get(str(mission_id))
+
+
+def _mission_require_count(row: dict) -> int:
+    """A MissionData row's objective count: the LogicID's RequireNum in
+    KillTargetMissionData (map-scoped kill targets) or MissionRequireData."""
+    lid = str(row.get("LogicID") or "").strip()
+    for tbl in ("KillTargetMissionData", "MissionRequireData"):
+        for r in (GD.game_tables().get(tbl) or []):
+            if str(r.get("ID")) == lid and str(r.get("RequireNum") or "").isdigit():
+                return int(r["RequireNum"])
+    return 0
+
+
+def mission_target_npcs(row: dict) -> set:
+    """NpcData row ids the mission's logic kills: the LogicID target(s)."""
+    lid = str(row.get("LogicID") or "").strip()
+    out = set()
+    for r in (GD.game_tables().get("KillTargetMissionData") or []):
+        if str(r.get("ID")) == lid and r.get("NpcID"):
+            out.add(str(r["NpcID"]))
+    for r in (GD.game_tables().get("MissionRequireData") or []):
+        if str(r.get("ID")) == lid and r.get("NPCID"):
+            out.add(str(r["NPCID"]))
+    return out
+
+
+def _mission_show_reward_id(row: dict) -> str:
+    """The ShowRewardData id for a mission: explicit ShowRewardId, else the
+    XD/QJ/NQS column (the main chain's three difficulty variants all point
+    to the same bundle, so the first non-empty is used)."""
+    for k in ("ShowRewardId", "XDShowID", "QJShowID", "NQSShowID"):
+        v = str(row.get(k) or "").strip()
+        if v.isdigit():
+            return v
+    return ""
+
+
+def mission_def(mission_id):
+    """Mission definition for a character RPC: the curated MISSIONS override
+    (tutorial pair / visit daily / real escorts) or a real MissionData row
+    with the kill-count target and ShowRewardId payout."""
+    mid = int(mission_id)
+    curated = MISSIONS.get(mid)
+    if curated is not None:
+        return curated
+    row = mission_row(mid)
+    if row is None:
+        return None
+    try:
+        cls = int(row.get("Class") or 0)
+    except (TypeError, ValueError):
+        cls = 0
+    nxt = row.get("NextID")
+    if nxt is not None and str(nxt).strip():
+        try:
+            nxt = int(nxt)
+        except (TypeError, ValueError):
+            nxt = None
+    else:
+        nxt = None
+    return {
+        "name": row.get("Name") or str(mid),
+        "class": cls,
+        "count": _mission_require_count(row) or 1,
+        "reward": {"_items": GD.show_reward_items(_mission_show_reward_id(row)) or
+                              [(1001, 0)]},
+        "next": nxt,
+    }
+
 # --- online missions (scuffle pane, Class-7 kill missions) -------------------
 # The scuffle copy scene 1201 (CopySceneData SubType 20) shows ONE online
 # mission rolled once per day from OnlineMissionData. The panel
