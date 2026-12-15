@@ -145,8 +145,10 @@ class Session:
         if self.survive_end_task is not None:
             self.survive_end_task.cancel()
         try:
-            if self.world_player is not None:
-                await self.server.on_disconnect(self)
+            # Always notify the server: a gate session closed after
+            # character_pick/creation has no world_player yet, but it still
+            # owns a session-registry entry that must be released.
+            await self.server.on_disconnect(self)
             self.writer.close()
             try:
                 await self.writer.wait_closed()

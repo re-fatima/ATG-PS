@@ -86,21 +86,42 @@ class GameServer:
             log.exception("handler error for tag %s", msg.type)
 
     async def on_disconnect(self, session: Session) -> None:
+        # Collect every character this connection speaks for. A gate session
+        # that was closed after character_pick/character_create only has
+        # pending_world_player / picked_character, never world_player; leaving
+        # those in self.sessions made later pushes target a dead socket.
+        char_ids = []
         wp = session.world_player
         # the DB may already be closed during test teardown; saving position
         # then is meaningless and sqlite raises on the dead handle
-        if wp is not None and not self.db._closed:
-            row = self.db.get_character(wp.char_id)
-            if row is not None:
-                self.db.save_position(
-                    wp.char_id, wp.map_id,
-                    wp.pos["x"], wp.pos["y"], wp.pos["z"], wp.pos["o"])
-            self.world.leave(wp)
+        if wp is not None:
+            if not self.db._closed:
+                row = self.db.get_character(wp.char_id)
+                if row is not None:
+                    self.db.save_position(
+                        wp.char_id, wp.map_id,
+                        wp.pos["x"], wp.pos["y"], wp.pos["z"], wp.pos["o"])
+            # only leave the world if this connection still owns the entry
+            current = self.world.get_player_anywhere(wp.char_id)
+            if current is wp:
+                self.world.leave(wp)
             session.world_player = None
-            self.unregister_session(wp.char_id)
+            char_ids.append(wp.char_id)
+        pending = getattr(session, "pending_world_player", None)
+        if pending is not None:
+            session.pending_world_player = None
+            char_ids.append(pending.char_id)
+        picked = getattr(session, "picked_character", None)
+        if picked is not None:
+            session.picked_character = None
+            char_ids.append(picked["id"])
+        for char_id in char_ids:
+            # never drop a newer connection's registration for this character
+            if self.sessions.get(char_id) is session:
+                self.unregister_session(char_id)
             # a dropped connection must not stay in the live-pvp queue
-            if wp.char_id in self.real_pvp_queue:
-                self.real_pvp_queue.remove(wp.char_id)
+            if char_id in self.real_pvp_queue:
+                self.real_pvp_queue.remove(char_id)
 
     def online_count(self) -> int:
         return self._conn_count

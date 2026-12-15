@@ -839,8 +839,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         existing = self.server.db.list_characters(s.account_id or 0)
         if existing:
             if not name_given or any(r["name"] == name for r in existing):
-                cur = self.server.db.get_current_character(
-                    s.account_id or 0) or existing[0]
+                cur = next((r for r in existing if r["name"] == name), None) \
+                    if name_given else None
+                if cur is None:
+                    cur = self.server.db.get_current_character(
+                        s.account_id or 0) or existing[0]
+                self.server.db.set_current_character(
+                    cur["account_id"], cur["id"])
                 power = self.server.db.get_char_data(cur["id"]).get("power")
                 overview = W.encode_character_overview(
                     cur, tutorial=1 if self.server.db.get_progress(
@@ -882,6 +887,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.db.set_max_hp(row["id"], hp)
         self.server.db.set_hp(row["id"], hp)
         row = self.server.db.get_character(row["id"])
+        # remember the created character as current so a reconnect right
+        # after creation (before character_pick arrives) enters the world
+        # with this character instead of falling back to rows[0].
+        self.server.db.set_current_character(row["account_id"], row["id"])
         # character_create.response {character(0), errno(1)} — the client
         # reads .general.profession, .createtime and .attribute_other.level
         # off a character_overview, then immediately sends character_pick.
@@ -1150,6 +1159,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # reconnect, which is what left the loading bar parked at 98%.
             row = self.server.db.get_current_character(s.account_id)
             if row is not None:
+                # bind this game connection to the character as a normal pick
+                # would: handlers (missions, bag, ...) use picked_character
+                # and team/chat pushes use the sessions registry.
+                s.picked_character = row
+                self.server.register_session(row["id"], s)
                 wp = W.WorldPlayer(s, row["id"], row["name"], row["level"],
                                    row["sex"], row["profession"])
                 wp.map_id, wp.pos = entry_spawn(row)
@@ -1188,6 +1202,12 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(wp.map_id):
             s.push(P.NPC_CREATE, {0: npc.blob()})
+        # drop any stale world entry for this character from an old socket
+        old = self.server.world.get_player_anywhere(wp.char_id)
+        if old is not None and old is not wp:
+            self.server.world.leave(old)
+            if old.conn is not s:
+                old.conn.world_player = None
         self.server.world.join(wp)
         # tell everyone already here about the newcomer
         self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
@@ -1253,13 +1273,19 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         line_index = msg.body.get(1, 0)
         row = getattr(s, "picked_character", None)
         if row is None:
-            rows = self.server.db.list_characters(s.account_id or 0)
-            row = rows[0] if rows else None
+            cur = self.server.db.get_current_character(s.account_id or 0)
+            if cur is not None:
+                row = cur
+            else:
+                rows = self.server.db.list_characters(s.account_id or 0)
+                row = rows[0] if rows else None
         if row is None:
             return
         # re-read live state (pk_mode / potion_index / pos / hp) — the cached
         # picked_character row is a login-time snapshot.
         row = self.server.db.get_character(row["id"]) or row
+        s.picked_character = row
+        self.server.register_session(row["id"], s)
         if isinstance(map_id, int):
             map_id = str(map_id)
         wp = W.WorldPlayer(s, row["id"], row["name"], row["level"],
@@ -1295,6 +1321,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.world.broadcast_raw(map_id, P.AOI_ADD,
                                     	W.encode_aoi_add(wp),
                                     exclude=row["id"])
+        old = self.server.world.get_player_anywhere(wp.char_id)
+        if old is not None and old is not wp:
+            self.server.world.leave(old)
+            if old.conn is not s:
+                old.conn.world_player = None
         self.server.world.join(wp)
         s.world_player = wp
         s.world_entered = True
@@ -1511,8 +1542,18 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 self.server.db.save_position(
                     wp.char_id, wp.map_id,
                     wp.pos["x"], wp.pos["y"], wp.pos["z"], wp.pos["o"])
-            self.server.world.leave(wp)
+            current = self.server.world.get_player_anywhere(wp.char_id)
+            if current is wp:
+                self.server.world.leave(wp)
             s.world_player = None
+        s.pending_world_player = None
+        picked = getattr(s, "picked_character", None)
+        ids = [picked["id"]] if picked else []
+        if wp is not None:
+            ids.append(wp.char_id)
+        for cid in ids:
+            if self.server.sessions.get(cid) is s:
+                self.server.unregister_session(cid)
         s.respond(msg, {})
         await s.close()
 
