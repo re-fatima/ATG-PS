@@ -241,6 +241,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.REQUEST_RANK_PVP_DATA: self.h_request_rank_pvp_data,
             P.REQUEST_RANK_PVP_HISTORY: self.h_request_rank_pvp_history,
             P.TIANTI_REQ_WIN_COUNT_REWARDS: self.h_tianti_rewards,
+            # the four pvp lifecycle RPCs are fire-and-forget no-ops on the
+            # client (pvp handlers return null: rank_pvp_reward/real_pvp_state
+            # are empty stubs; rank_pvp_start/real_pvp_start only call
+            # SceneManager.StartGame locally). No request fields, no response
+            # class; ack with an empty body so the session flushes cleanly.
+            P.RANK_PVP_REWARD: self.h_noop,
+            P.RANK_PVP_START: self.h_noop,
+            P.REAL_PVP_STATE: self.h_noop,
+            P.REAL_PVP_START: self.h_noop,
             P.REAL_PVP_REGISTER: self.h_real_pvp_register,
             P.OPEN_MULTI_TOWER_REWARD: self.h_open_multi_tower_reward,
             P.REQUEST_GUILD_REWARD: self.h_noop,

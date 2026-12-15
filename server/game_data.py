@@ -1462,13 +1462,18 @@ def box_reward(item_id: int) -> dict:
             out = random.choice([str(r["ID"]) for r in rows])
             return {"items": [(out, 1)], "exp": 0, "honor": 0}
         return None
-    # badge packs: 9700..9703 grant 10x the level-1 badge of the named family
-    # (Strength/Strike/Brave/Life).
-    if int(item_id) in (9700, 9701, 9702, 9703):
-        base_badge = {9700: "50001", 9701: "50011",
-                      9702: "50021", 9703: "50101"}[int(item_id)]
-        return {"items": [(base_badge, 10)], "exp": 0, "honor": 0}
-    # LOCK1 boxes opened with a matching key (ItemData FunLock): 徽章宝箱
+    # badge x10 packs (9700..9708): each grants ten of its family's Lv.1
+    # badge. The box's REAL name is "<Family> Badge Lv.1*10" (fn 80019..27);
+    # BadgeData families start at Strength 50001, Strike 50011, Brave 50021,
+    # Life 50101, Speed 50111, Endurance 50121, Metal 50201, Calmness 50211,
+    # Fortitude 50221 — the box id offsets into that order.
+    base_badge = {9700: "50001", 9701: "50011", 9702: "50021",
+                  9703: "50101", 9704: "50111", 9705: "50121",
+                  9706: "50201", 9707: "50211", 9708: "50221"}
+    if int(item_id) in base_badge:
+        return {"items": [(base_badge[int(item_id)], 10)], "exp": 0,
+                "honor": 0}
+    # LOCK1 boxes opened with their matching key (ItemData FunLock): 徽章宝箱
     # (9403, fn 95302) grants one random real badge of ANY level; 升星宝箱
     # (9405, fn 95303) grants one random real star/refine material
     # (4001/4002/4003 = RefineData CostId/SaftyId rows).
@@ -1483,6 +1488,17 @@ def box_reward(item_id: int) -> dict:
         else:
             return {"items": [(random.choice(("4001", "4002", "4003")), 1)],
                     "exp": 0, "honor": 0}
+        return None
+    # assortment weapon packs 9101..9105 (基础/进阶/豪华/超级/终极, fn 95401..
+    # 95405): "从三种武器中随机获得一种武器" — one random real weapon of the
+    # pack's tier (the three professions' weapons of that tier from WEAPONS).
+    if 9101 <= int(item_id) <= 9105:
+        tier = int(item_id) - 9100
+        pool = [iid for iid, w in WEAPONS.items()
+                if int(w.get("tier", 0)) == tier]
+        if pool:
+            return {"items": [(str(random.choice(pool)), 1)], "exp": 0,
+                    "honor": 0}
         return None
     return None
 

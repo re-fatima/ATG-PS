@@ -623,6 +623,23 @@ def test_pack_open_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_lock_box_flow_scenario():
+    """LOCK1 box open (open_item_package 224 with indexId + indexId2 the KEY's
+    index) through the ORIGINAL client: the badge case 9403 + its key 9404 are
+    bought from the Big Sale shop and opened together; the ret_ open_item_
+    package items List decodes on the client and the bag refresh carries both
+    the consumed box and key."""
+    r = _run(os.path.join(SCENARIOS, "lock_box_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert "saved boxIdx = " in out, out
+    assert "saved keyIdx = " in out, out
+    assert "rpc open_item_package [224] sent (fire-and-forget)" in out, out
+    assert "push ret_open_item_package [617] decoded=request" in out, out
+    assert "expect items.Count == 1" in out, out
+    assert r.returncode == 0, (out + r.stderr)
+
+
 def test_storage_flow_scenario():
     """Storage open (139 -> 550 push), put (140) and take (141) must
     round-trip through the ORIGINAL client: the request classes carry a single

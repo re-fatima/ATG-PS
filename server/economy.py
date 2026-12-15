@@ -1,8 +1,8 @@
 """Content tables + world simulation config: NPCs, combat, skills, cars.
 
 Item/weapon/car/skill content is merged from `game_data.py`, which holds the
-real values recovered from the APK's Data.bundle. A small set of legacy
-placeholder goods is kept for the shop flow tests. See research/server/README.md.
+real values recovered from the APK's Data.bundle. Every ITEMS key is a real
+ItemData row. See research/server/README.md.
 """
 
 from . import game_data as GD
@@ -35,40 +35,17 @@ MAIN_CITY_SPAWN = {"x": 7007, "y": 100, "z": 5033, "o": 0}
 # item_id -> {"name", "type", "slot", "price"(gold), "power"}
 # type: "consumable" | "equipment" | "badge" | "fashion" | "package"
 # slot: 0 weapon, 1 armor, 2 badge, 3 fashion (equipment/badge/fashion only)
-# Real items from the APK ItemData table + the legacy placeholders below.
-ITEMS = {
-    1:  {"name": "Health Potion", "type": "consumable", "price": 250,
-         "heal": 50},
-    2:  {"name": "Bandage", "type": "consumable", "price": 120, "heal": 20},
-    3:  {"name": "Body Armor", "type": "equipment", "slot": 1, "price": 3000,
-         "power": 20},
-    4:  {"name": "Gold Pack (S)", "type": "package", "price": 1000,
-         "gold": 2000},
-    5:  {"name": "Energy Drink", "type": "consumable", "price": 300,
-         "heal": 30},
-    10: {"name": "Pistol", "type": "equipment", "slot": 0, "price": 8000,
-         "power": 15},
-    11: {"name": "Shotgun", "type": "equipment", "slot": 0, "price": 15000,
-         "power": 35},
-    12: {"name": "Rifle", "type": "equipment", "slot": 0, "price": 40000,
-         "power": 60},
-    20: {"name": "Badge of Strength", "type": "badge", "slot": 2, "price": 5000,
-         "power": 10},
-    21: {"name": "Lucky Badge", "type": "badge", "slot": 2, "price": 9000,
-         "power": 25},
-    30: {"name": "Leather Jacket", "type": "fashion", "slot": 3, "price": 2000},
-    31: {"name": "Street Suit", "type": "fashion", "slot": 3, "price": 6000},
-    40: {"name": "Starter Crate", "type": "package", "price": 1500,
-         "contents": {9001: 3, 9002: 5}},
-}
+# EVERY key is a real ItemData row (the client crashes on any other id via
+# DataManager.GetItemDataByID); weapons/fashion/armor are merged below.
+ITEMS = {}
 ITEMS.update(REAL_ITEMS)
 
 # Real ItemData ids the client can render in a bag container. The Bag's
 # sub-tab filters (BackPackRootLogic.OnClickShowEquipItem -> ItemContainerTool
 # GetTargetTypeItem) dereference DataManager.GetItemDataByID(id).Type for
 # EVERY bag slot, so an item whose id has no ItemData row is a NullReference
-# on tab click -> the client freezes. The legacy fixture ids 1..40 below are
-# server-only; encode paths are guarded against mirroring them to the client.
+# on tab click -> the client freezes. Encode paths are guarded against
+# mirroring any non-ItemData id (e.g. stale server-side rows) to the client.
 VALID_ITEM_IDS = frozenset(GD.item_table())
 # weapons are equipment with slot 0 and `atk` as power; the item subtype is
 # the equip slot (0 weapon, 1 head, 2 body, 3 leg, 4 belt, 5 necklace) and
@@ -330,6 +307,8 @@ LEGACY_SHOP_GOODS = [
     {"goods_id": 104, "item_id": 5001, "count": 1, "currency": 2, "price": 10},
     {"goods_id": 105, "item_id": 9003, "count": 10, "currency": 2, "price": 25},
     {"goods_id": 106, "item_id": 7000, "count": 1, "currency": 1, "price": 1500},
+    {"goods_id": 107, "item_id": 9403, "count": 1, "currency": 1, "price": 500},
+    {"goods_id": 108, "item_id": 9404, "count": 1, "currency": 1, "price": 100},
     {"goods_id": 201, "item_id": 20001, "count": 1, "currency": 1, "price": 8000},
     {"goods_id": 202, "item_id": 20101, "count": 1, "currency": 1, "price": 15000},
     {"goods_id": 203, "item_id": 20201, "count": 1, "currency": 2, "price": 60},

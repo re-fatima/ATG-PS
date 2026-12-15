@@ -3,6 +3,27 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, item-id reconciliation + box rewards)
+
+- **`economy.ITEMS` is 100% real ItemData rows.** The 13 legacy synthetic
+  fixture ids (1..40) are REMOVED; the `SYNTHETIC` whitelist in
+  `tests/test_item_integrity.py` is an empty frozenset (a hard guard against
+  re-adding fabricated ids). `VALID_ITEM_IDS` guards every encode path. The
+  DB may still hold stale fixture stacks (tests create them); `_sync_backpack`
+  hides them from the wire while keeping counts.
+- **Every box reward resolves to real rows**: assortment weapon packs
+  9101-9105 (fn 95401..95405) grant a random real weapon of the pack's tier;
+  badge x10 packs 9700-9708 (fn 80019..80027) grant 10x the family's Lv.1
+  BadgeData row; LOCK1 boxes (9403 badge case) need their FunLock key (9404)
+  via `open_item_package` indexId2. `test_open_unresolved_box_kept` uses 9800
+  (圣诞赌博箱, fn 95300 — genuinely unterivable).
+- **Fire-and-forget pvp RPCs handled**: `rank_pvp_reward(545)`,
+  `rank_pvp_start(547)`, `real_pvp_state(548)`, `real_pvp_start(549)` → `h_noop`
+  (their client handlers return null; rank/real start only call
+  SceneManager.StartGame locally). Coverage audit unhandled drops 8 → 4.
+- **LOCK1 box flow sim-verified**: `tools/sim_client/scenarios/lock_box_flow.json`
+  buys 9403+9404, opens with indexId2, decodes through Assembly-CSharp.dll.
+
 ## Latest changes (2026-12-10, mono verification + Buy Diamond shop)
 
 - **`mono` (6.12) is installed in this sandbox; the FULL original-client

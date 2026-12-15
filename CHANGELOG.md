@@ -5,6 +5,41 @@ This project follows Milestones 1-8 of the reverse-engineering plan (see
 catalog, handler mapping, incremental implementation, integration testing)
 are summarized from the historical working state; Milestones 7-8 work is
 listed per commit.
+## 2026-12-10 (assortment packs, item-id reconciliation, LOCK1 sim)
+
+- **Assortment weapon packs 9101-9105 grant real weapons** — `GD.box_reward`
+  (fn 95401..95405) now resolves the pack's tier from its id and grants one
+  random real weapon of that tier («从三种武器中随机获得一种武器»: the three
+  professions' WEAPONS rows for the tier). New
+  `test_open_assortment_weapon_pack_grants_real_weapon` pins tier-3 -> a real
+  tier-3 weapon (10001/20101/30101 family), box consumed.
+- **All 13 legacy synthetic item ids (1..40) REMOVED from `economy.ITEMS`.**
+  They were unreachable from any real client flow (no shop/grant references)
+  and every encode path had to guard against mirroring them (the client
+  NullRefs on any non-ItemData id via `DataManager.GetItemDataByID`). The
+  `SYNTHETIC` whitelist in `tests/test_item_integrity.py` is now an empty
+  frozenset: every `economy.ITEMS` key is a real ItemData row. `h_use_item`
+  still consumes legacy server-side rows safely (no definition = no effect).
+- **LOCK1 box flow now sim-verified under the ORIGINAL client** — new
+  `tools/sim_client/scenarios/lock_box_flow.json` (test_lock_box_flow_scenario)
+  buys the badge case 9403 + its FunLock key 9404 from the Big Sale shop
+  (new goods 107/108), sends `open_item_package(224)` with
+  `{indexId=box, indexId2=key}`, and the ret_ open_item_package items List
+  decodes through Assembly-CSharp.dll (PASSED, FAILURES=0).
+- **All 9 badge x10 packs (9700..9708) grant their real family badge.**
+  `GD.box_reward` now resolves every `<Family> Badge Lv.1*10` pack (fn
+  80019..80027) to ten of the family's Lv.1 `BadgeData` row — 9704 Speed →
+  50111, 9705 Endurance → 50121, 9706 Metal → 50201, 9707 Calmness → 50211,
+  9708 Fortitude → 50221 (the first five were already mapped). New
+  `test_open_badge_packs_by_family` pins all of them. `test_open_unresolved_box_kept`
+  now uses 圣诞赌博箱 (9800, fn 95300 — a genuinely unterivable prize) instead
+  of the now-resolvable 9101.
+- **4 fire-and-forget pvp RPCs are now handled** — `rank_pvp_reward(545)`,
+  `rank_pvp_start(547)`, `real_pvp_state(548)`, `real_pvp_start(549)` map to
+  `h_noop`: their client handlers return null after (rank/real start) calling
+  `SceneManager.StartGame()` locally, no request fields, no response class.
+  Removes them from the coverage audit's unhandled list (8 → 4).
+
 ## 2026-12-10 (welfare wire-map sweep, original client)
 
 - **Welfare `read_map` pushes verified under the ORIGINAL client** — new

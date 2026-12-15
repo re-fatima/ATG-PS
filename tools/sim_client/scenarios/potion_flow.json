@@ -30,7 +30,7 @@
     { "drain": true },
 
     { "rpc": "buy_shop_item", "mode": "fb",
-      "note": "Health Potion (goods 101 -> item 1, 250 cash).",
+      "note": "Health Potion (goods 101 -> real ItemData 9001, 250 cash).",
       "request": {"ID": "101", "itemCount": 1, "type": 0} },
     { "wait_pushes": 2.0,
       "see": [ {"tag": "update_item",

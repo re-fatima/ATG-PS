@@ -16,9 +16,11 @@ from server import game_data as GD
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TABLES = os.path.join(ROOT, "server", "data", "game_tables.json")
 
-# ids invented by the pre-asset-integration era purely for legacy tests; they
-# are never reachable from a real client flow (no shop/reward references).
-SYNTHETIC = frozenset((1, 2, 3, 4, 5, 10, 11, 12, 20, 21, 30, 31, 40))
+# Fabricated ids from the pre-asset-integration era were REMOVED from
+# economy.ITEMS (they were never reachable from a real client flow and their
+# presence forced every encode path to guard against mirroring them). This
+# whitelist stays EMPTY as a hard guard against re-introducing them.
+SYNTHETIC = frozenset()
 # pseudo-rows used as server-side currency/exp grants (never bag items).
 PSEUDO = frozenset((1001, 1002, 1003, 1004, 2001, 2002, 2003, 2004))
 

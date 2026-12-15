@@ -497,21 +497,25 @@ async def test_request_storagepack_pushes_ret(server):
 async def test_open_item_package(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "Opener")
-    srv.db.add_item(char_id, 40, 1)   # Starter Crate: 3x potion + 5x bandage
+    # a REAL ItemData box: 武器包 (7300, Function 74500 -> a random weapon of
+    # any profession/tier). Synthetic ids (the old "Starter Crate" 40) are
+    # gone from economy.ITEMS — the client NullRefs on any non-ItemData id.
+    srv.db.add_item(char_id, 7300, 1)
 
     # open_item_package.request field 0 is the BACKPACK row index (the
     # original client sends indexId), never the item id — validated against
     # the Mono client by the pack_open_flow sim scenario.
-    idx = srv.db.get_item_index(char_id, 40)
+    idx = srv.db.get_item_index(char_id, 7300)
     resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
                             P.RET_OPEN_ITEM_PACKAGE)
     assert resp is not None
     contents = [sproto.decode_typed(e, {0: "s", 1: "i", 3: "i"})
                 for e in decode_object_array(resp.body[0])]
-    assert {int(x[0]): x[1] for x in contents} == {9001: 3, 9002: 5}
-    assert srv.db.get_item_count(char_id, 40) == 0
-    assert srv.db.get_item_count(char_id, 9001) == 3
-    assert srv.db.get_item_count(char_id, 9002) == 5
+    assert len(contents) == 1
+    iid, count = int(contents[0][0]), contents[0][1]
+    assert iid in economy.VALID_ITEM_IDS and count == 1
+    assert srv.db.get_item_count(char_id, 7300) == 0
+    assert srv.db.get_item_count(char_id, iid) == 1
     await c.close()
 
 
@@ -580,6 +584,27 @@ async def test_open_badge_pack(server):
 
 
 @pytest.mark.asyncio
+async def test_open_badge_packs_by_family(server):
+    """Every badge x10 pack (9700..9708) grants ten of its family's Lv.1
+    badge (Speed/Life/Calmness/Fortitude... from BadgeData, not a guess)."""
+    expect = {9701: "50011", 9703: "50101", 9704: "50111",
+              9706: "50201", 9707: "50211", 9708: "50221"}
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "BadgeFamilies")
+    for box_id, badge in expect.items():
+        assert GD.box_reward(box_id) == {"items": [(badge, 10)],
+                                         "exp": 0, "honor": 0}
+        srv.db.add_item(char_id, box_id, 1)
+        idx = srv.db.get_item_index(char_id, box_id)
+        resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                                P.RET_OPEN_ITEM_PACKAGE)
+        assert _decode_box_items(resp) == {(badge, 10)}
+        assert srv.db.get_item_count(char_id, box_id) == 0
+        assert srv.db.get_item_count(char_id, int(badge)) == 10
+    await c.close()
+
+
+@pytest.mark.asyncio
 async def test_open_exp_course_box(server):
     """搏击训练课 (item 5011) grants 5K character EXP — the real reward amount
     from the game's ItemData localization (经验*5K)."""
@@ -620,17 +645,19 @@ async def test_open_honor_cert_box(server):
 
 @pytest.mark.asyncio
 async def test_open_unresolved_box_kept(server):
-    """A real box whose reward cannot be derived from client data (基础武器包,
-    item 9101) is NOT consumed — it must never silently vanish."""
+    """A real box whose reward cannot be derived from client data (圣诞赌博箱
+    item 9800, fn 95300 — no derivable prize table) is NOT consumed — it must
+    never silently vanish."""
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "UnresolvedBox")
-    srv.db.add_item(char_id, 9101, 2)
-    idx = srv.db.get_item_index(char_id, 9101)
+    assert GD.box_reward(9800) is None    # genuinely unterivable prize
+    srv.db.add_item(char_id, 9800, 2)
+    idx = srv.db.get_item_index(char_id, 9800)
     resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
                             P.RET_OPEN_ITEM_PACKAGE)
     assert resp is not None
     assert decode_object_array(resp.body[0]) == []
-    assert srv.db.get_item_count(char_id, 9101) == 2
+    assert srv.db.get_item_count(char_id, 9800) == 2
     await c.close()
 
 
@@ -695,6 +722,28 @@ async def test_open_lock_key_alone_rejected(server):
                             P.RET_OPEN_ITEM_PACKAGE)
     assert decode_object_array(resp.body[0]) == []
     assert srv.db.get_item_count(char_id, 9404) == 3
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_assortment_weapon_pack_grants_real_weapon(server):
+    """基础/进阶/豪华/超级/终极武器包 (9101..9105, fn 95401..95405): "从三种
+    武器中随机获得一种武器" — the box is consumed and one real WEAPONS row of
+    the pack's tier lands in the bag."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "WeaponPack")
+    db = srv.db
+    real = {int(iid) for iid, w in GD.WEAPONS.items()
+            if int(w.get("tier", 0)) == 3}
+    db.add_item(char_id, 9103, 1)
+    idx = db.get_item_index(char_id, 9103)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    iid, cnt = next(iter(_decode_box_items(resp)))
+    assert cnt == 1 and int(iid) in real, "tier-3 pack must grant a real tier-3 weapon"
+    assert db.get_item_count(char_id, 9103) == 0
+    assert db.get_item_count(char_id, int(iid)) == 1
     await c.close()
 
 
