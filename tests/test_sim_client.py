@@ -821,6 +821,22 @@ def test_welfare_flow_scenario():
     assert r.returncode == 0, (out + r.stderr)
 
 
+def test_escort_accept_scenario():
+    """Class-4 escort accept through the ORIGINAL client: accept_mission
+    (missionId 30001) hits the EscortData-fed pool and the server's
+    ret_accept_mission(520) push (missionquality 0/ret 0 + ownmission field
+    3) decodes, while request_activity_info(619) shows the daily token
+    consumed (30001 CurNum 2 -> 1)."""
+    r = _run(os.path.join(SCENARIOS, "escort_accept_flow.json"))
+    out = r.stdout
+    assert "FAILURES=0" in re_summary(out), out
+    assert r.returncode == 0, (out + r.stderr)
+    assert "rpc accept_mission [112] sent (fire-and-forget)" in out, out
+    assert "ret_accept_mission [520] decoded=request" in out, \
+        "accept must round-trip through the client decode\n" + out
+    assert "expect activity_info.30001.CurNum == 1" in out, out
+
+
 def test_welfare_scenario():
     """Welfare panels (261/258/257/225/299/300 -> 649/646/645/619/678/679)
     driven by the ORIGINAL client: daily-active task/reward maps, daily-buy,
