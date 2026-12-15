@@ -632,10 +632,21 @@ class GuildBattleHandlersMixin:
         if not drow:
             s.respond(msg, {})
             return
-        # guard: the building is held by NPC fighters until a guild takes it
-        self._spawn_guard_npc(s, 3, int(drow.get("LevelMin") or 1) + 20)
-        s.push(P.COUNT_DOWN, {0: 10})
-        log.info("char %s opened domin PK of building %s", row["name"], did)
+        # guard: the building is held by NPC fighters until a guild takes it.
+        # The killer's own guild captures the building when the guard dies
+        # (DominInfoRootLogic.OnClickChallengeBtn only fires on unowned rows);
+        # register it with the battle board + battle_key so the guard-kill
+        # resolves the capture exactly like the guild-city guard does.
+        guard = self._spawn_guard_npc(
+            s, 3, int(drow.get("LevelMin") or 1) + 20)
+        s.battle_key = ("domin", did)
+        s.battle_targets = {guard.npc_id}
+        self.server.battle.enter(
+            "domin", did, row["id"], row["name"],
+            end_time=int(time.time()) + 600)
+        s.push(P.COUNT_DOWN, {0: 600})
+        log.info("char %s opened domin PK of building %s (guard %s)",
+                 row["name"], did, guard.npc_id)
         s.respond(msg, {})
 
     async def h_enter_guild_city_scene(self, s: Session, msg) -> None:
@@ -705,6 +716,40 @@ class GuildBattleHandlersMixin:
         log.info("guild %s captured guild city %s (by char %d)",
                  g["name"], mid, wp.char_id)
         self._broadcast_capture(s)
+
+    def _resolve_domin_capture(self, s: Session, wp, npc) -> None:
+        """A domin guard died -> the killer's guild takes the building.
+
+        Shown as the capture fight in DominSceneManager (a zombie-player
+        protects the building until it dies); only unowned rows can be
+        challenged (DominInfoRootLogic.OnClickChallengeBtn). The win is
+        broadcast through the ret_domin_info push so an open DominPageRoot
+        flips the row to owned; the sample_activity_result(685) win frame is
+        also pushed for the killer's session (the client shows YouWinRoot /
+        marks the row state when its current map is a DOMIN_MAP).
+        """
+        db = self.server.db
+        did = s.battle_key[1]
+        try:
+            dom_id = int(did)
+        except (TypeError, ValueError):
+            return
+        drow = GD.domin_by_id(did)
+        if not drow:
+            return
+        g = db.get_guild_by_member(wp.char_id)
+        if g is None:
+            # a guildless player cannot hold a building — respawn the guard
+            db.set_dominium(dom_id, 0, 0, "", 0)
+            self.server.world.respawn_npc(npc)
+            return
+        now = int(time.time())
+        db.set_dominium(dom_id, 1, g["id"], g["name"], wp.char_id,
+                        donmin_time=now, end_time=now)
+        s.push(P.SAMPLE_ACTIVITY_RESULT, {0: True, 1: 4, 2: did})
+        self._broadcast_domin(now)
+        log.info("guild %s captured domin building %s (by char %d)",
+                 g["name"], did, wp.char_id)
 
     def _broadcast_capture(self, s: Session) -> None:
         """Re-push ret_request_guild_map_info so open city panels refresh."""

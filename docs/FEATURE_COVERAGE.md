@@ -107,7 +107,7 @@ by the tag and is closed by the `ret_*` PUSH (`WaitResponseUIRootLogic`).
 | City reward claim | ✔ server | `request_guild_map_reward(320)→690` (grants `ShowRewardData` to the claimer) |
 | Guild boss sub-panel | ✔ server | `open_guild_boss(233)→628` {ok, guild_boss} |
 | Guild boss fight | ✔ server | `enter_guild_boss_scene(194)` spawns the real `BossID` NpcData + countdown |
-| Domin PK fight | ✔ server | `enter_domin_pk_scene(311)` spawns the building guard + countdown |
+| Domin PK fight | ✔ server | `enter_domin_pk_scene(311)` spawns the building guard + countdown **and resolves on the guard's death**: the killer's guild captures the building (`dominium` row → state 1, `server_id` = killer), the killer gets the `sample_activity_result(685)` win push and the open panel refreshes via a `_broadcast_domin` re-push. A guildless killer cannot hold a building — the guard respawns and the row stays unowned |
 | Domin resource collection | ✔ server | `require_domin_rewards(312)` {id, index, cost} — server-authoritative accrual, buy-out fee (PriceN), grant + reset |
 | Guild dance timer | ✔ server | `update_guild_dance_time(315)` acked (no persistent state) |
 | Guild city capture | ✔ server | `enter_guild_city_scene(322)` spawns the node's real defending `GuildCaptureData.NpcID` guard + countdown; killing it grants the city to the killer's guild (`guild_capture` row, require_state 1) so members claim `ShowRewardID` via `request_guild_map_reward(320)→690`. Unowned nodes list as capturable (state 1); owned list state 2. Original event-window gating (`Week/StartTime/DurationTime`) and end-of-window top-5 `Rank1..5` drops are **not** replicated — kill-based capture is the documented reconstruction (no forced map switch to the streamed city scene) |

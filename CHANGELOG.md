@@ -22,6 +22,21 @@ listed per commit.
   `require_vip_reward(300)` on an unowned card stay correctly dormant.
   Scenario: PASSED=46 FAILURES=0 PUSHES=5 under Mono.
 
+## 2026-12-10 (domin PK capture resolution)
+
+- **The domin PK fight now resolves.** `enter_domin_pk_scene(311)` previously
+  spawned a guard + countdown but the kill did nothing — the fight was a
+  dead end (no copy-scene state, no win/lose, no capture). It now registers
+  the guard with the battle board + `battle_key ("domin", did)` and, when the
+  guard dies (`_pay_npc_kill`), the killer's **guild captures the building**
+  (`dominium` row → state 1, guild + `server_id` = killer), the killer
+  receives the `sample_activity_result(685)` win push, and an open
+  DominPageRoot refreshes via `_broadcast_domin`. A guildless killer cannot
+  hold a building — the guard respawns (mirrors `_resolve_guild_capture`).
+  Tests: `test_domin_capture_by_guild`, `test_domin_capture_requires_guild`
+  in `tests/test_guild_city.py`.
+- **Full suite**: 375 tests pass.
+
 ## 2026-12-10 (escort attempt pool, original client)
 
 - **Escort/robbery activities seed a real daily attempt pool**

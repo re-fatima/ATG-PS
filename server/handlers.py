@@ -3714,6 +3714,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if getattr(s, "battle_key", None) and \
                 s.battle_key[0] == "guildcap":
             self._resolve_guild_capture(s, wp, npc)
+        # domin capture: the building's guard died -> the killer's guild
+        # takes the building (its row flips to owned on the domin panel)
+        if getattr(s, "battle_key", None) and \
+                s.battle_key[0] == "domin":
+            self._resolve_domin_capture(s, wp, npc)
         for item_id, cnt in drops.items():
             db.add_item(wp.char_id, item_id, cnt)
             # drop_item_info's body IS the flat SprotoType.drop_item_info

@@ -32,12 +32,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+from server import economy
 from server import game_data as GD
 from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401 (pytest fixture)
-from tests.test_economy import login_and_pick  # noqa
+from tests.test_economy import (decode_object_array,  # noqa
+                                login_and_pick)  # noqa
 
 MAP_SPEC = {0: "s", 1: "i", 2: "s", 3: "i", 4: "i", 5: "i"}
 BOSS_SPEC = {0: "s", 1: "i", 2: "i", 3: "i", 4: "oa"}
@@ -96,3 +98,71 @@ async def test_guild_city_panels_match_tables(server):
         assert frame is None
     finally:
         await c.close()
+
+
+@pytest.mark.asyncio
+async def test_domin_capture_by_guild(server):
+    """Killing a domin building's guard hands the building to the killer's
+    guild (enter_domin_pk_scene 311 -> guard death -> owned row + the
+    sample_activity_result(685) win push). Unowned rows list state 0 and the
+    challenge button stays available; after the capture the row is owned with
+    the capturing guild id."""
+    srv, _gate, game_port = server
+    a, a_id = await login_and_pick(game_port, "CityDomin")
+    await a.rpc(P.GUILD_CREATE, {0: "SteelGuild"})
+    did = str(GD.domin_rows()[0]["ID"])
+    # unowned -> attackable
+    frame = await a.rpc(P.REQUEST_DOMIN_INFO, {})
+    rows = [sproto.decode_typed(e, DOMIN_SPEC)
+            for e in decode_object_array(frame.body[0])]
+    assert any(r[0] == did and r[8] == 0 for r in rows)
+    # capture fight: the building's guard (NpcData kind 3) spawns + countdown
+    before = set(srv.world.npcs.get(economy.MAIN_CITY_MAP, {}).keys())
+    await a.rpc(P.ENTER_DOMIN_PK_SCENE, {0: did})
+    guards = [n for n in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {}).values()
+        if n.kind == 3 and n.npc_id not in before]
+    assert guards, "the domin guard must spawn on the current map"
+    guard = guards[-1]
+    guard.hp = 1
+    await a.rpc(P.ATTACK_LOCAL_NPC, {0: guard.npc_id, 1: "1"})
+    # the kill wins the building for the attacker's guild
+    state = srv.db.dominium(int(did))
+    assert state and state["state"] == 1, state
+    assert srv.db.get_guild(state["guild_id"])["name"] == "SteelGuild"
+    assert state["server_id"] == a_id
+    # the win frame rides the killer's session
+    win = await a.next_push(P.SAMPLE_ACTIVITY_RESULT, 2.0)
+    assert win is not None
+    assert win.body[0] and win.body[2] == did
+    # the panel now lists the building owned by the guild
+    frame = await a.rpc(P.REQUEST_DOMIN_INFO, {})
+    rows = [sproto.decode_typed(e, DOMIN_SPEC)
+            for e in decode_object_array(frame.body[0])]
+    row = next(r for r in rows if r[0] == did)
+    assert row[8] == 1 and row[9] == state["server_id"], row
+    await a.close()
+
+
+@pytest.mark.asyncio
+async def test_domin_capture_requires_guild(server):
+    """A guildless killer cannot hold a building: the guard dies and the
+    building stays unowned (the guard respawns)."""
+    srv, _gate, game_port = server
+    a, _a_id = await login_and_pick(game_port, "LoneDomin")
+    did = str(GD.domin_rows()[0]["ID"])
+    before = set(srv.world.npcs.get(economy.MAIN_CITY_MAP, {}).keys())
+    await a.rpc(P.ENTER_DOMIN_PK_SCENE, {0: did})
+    guards = [n for n in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {}).values()
+        if n.kind == 3 and n.npc_id not in before]
+    assert guards
+    guard = guards[-1]
+    guard.hp = 1
+    await a.rpc(P.ATTACK_LOCAL_NPC, {0: guard.npc_id, 1: "1"})
+    state = srv.db.dominium(int(did))
+    assert state is None or not state["state"]
+    # the respawned guard is present on the map again
+    assert guard.npc_id in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {})
+    await a.close()
