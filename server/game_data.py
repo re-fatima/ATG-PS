@@ -1468,6 +1468,22 @@ def box_reward(item_id: int) -> dict:
         base_badge = {9700: "50001", 9701: "50011",
                       9702: "50021", 9703: "50101"}[int(item_id)]
         return {"items": [(base_badge, 10)], "exp": 0, "honor": 0}
+    # LOCK1 boxes opened with a matching key (ItemData FunLock): 徽章宝箱
+    # (9403, fn 95302) grants one random real badge of ANY level; 升星宝箱
+    # (9405, fn 95303) grants one random real star/refine material
+    # (4001/4002/4003 = RefineData CostId/SaftyId rows).
+    lock_reward = {9403: "badge", 9405: "star"}
+    if int(item_id) in lock_reward:
+        if lock_reward[int(item_id)] == "badge":
+            rows = [r for r in game_tables().get("BadgeData", [])
+                    if str(r.get("ID"))]
+            if rows:
+                out = random.choice([str(r["ID"]) for r in rows])
+                return {"items": [(out, 1)], "exp": 0, "honor": 0}
+        else:
+            return {"items": [(random.choice(("4001", "4002", "4003")), 1)],
+                    "exp": 0, "honor": 0}
+        return None
     return None
 
 

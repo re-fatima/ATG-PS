@@ -634,6 +634,93 @@ async def test_open_unresolved_box_kept(server):
     await c.close()
 
 
+def _badge_ids():
+    return {str(r["ID"]) for r in GD.game_tables().get("BadgeData", [])
+            if r.get("ID")}
+
+
+@pytest.mark.asyncio
+async def test_open_lock_box_requires_key(server):
+    """A LOCK1 box (徽章宝箱 9403) requires its matching key (ItemData FunLock
+    9404) at field 1 (indexId2): without it (or with the wrong key) nothing is
+    consumed; with it both the box and the key are consumed and a real badge
+    is granted."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "BadgeLock")
+    db = srv.db
+    db.add_item(char_id, 9403, 1)
+    db.add_item(char_id, 9404, 1)
+    box_idx = db.get_item_index(char_id, 9403)
+
+    # no key index -> empty ret, nothing consumed
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: box_idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert decode_object_array(resp.body[0]) == []
+    assert db.get_item_count(char_id, 9403) == 1
+    assert db.get_item_count(char_id, 9404) == 1
+
+    # wrong key (9402 is Mr.X box's key) -> rejected
+    db.add_item(char_id, 9402, 1)
+    wrong = db.get_item_index(char_id, 9402)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE,
+                            {0: box_idx, 1: wrong, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert decode_object_array(resp.body[0]) == []
+    assert db.get_item_count(char_id, 9403) == 1
+    assert db.get_item_count(char_id, 9404) == 1
+    assert db.get_item_count(char_id, 9402) == 1
+
+    # correct key -> box + key consumed, one real badge granted
+    key_idx = db.get_item_index(char_id, 9404)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE,
+                            {0: box_idx, 1: key_idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    iid, cnt = next(iter(_decode_box_items(resp)))
+    assert cnt == 1 and iid in _badge_ids()
+    assert db.get_item_count(char_id, 9403) == 0
+    assert db.get_item_count(char_id, 9404) == 0
+    assert db.get_item_count(char_id, int(iid)) == 1
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_lock_key_alone_rejected(server):
+    """A LOCK_KEY (21) item alone must never be consumed by open_item_package."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "LoneKey")
+    srv.db.add_item(char_id, 9404, 3)
+    idx = srv.db.get_item_index(char_id, 9404)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE, {0: idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert decode_object_array(resp.body[0]) == []
+    assert srv.db.get_item_count(char_id, 9404) == 3
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_open_star_case_with_key(server):
+    """升星宝箱 (9405) + 升星钥匙 (9406) grant one real star/refine material
+    (4001/4002/4003 = RefineData CostId/SaftyId rows)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "StarCase")
+    db = srv.db
+    db.add_item(char_id, 9405, 1)
+    db.add_item(char_id, 9406, 1)
+    box_idx = db.get_item_index(char_id, 9405)
+    key_idx = db.get_item_index(char_id, 9406)
+    resp = await c.push_rpc(P.OPEN_ITEM_PACKAGE,
+                            {0: box_idx, 1: key_idx, 2: 1},
+                            P.RET_OPEN_ITEM_PACKAGE)
+    assert resp is not None
+    iid, cnt = next(iter(_decode_box_items(resp)))
+    assert cnt == 1 and iid in ("4001", "4002", "4003")
+    assert db.get_item_count(char_id, 9405) == 0
+    assert db.get_item_count(char_id, 9406) == 0
+    assert db.get_item_count(char_id, int(iid)) == 1
+    await c.close()
+
+
 @pytest.mark.asyncio
 async def test_guild_create_join_donate_buy(server):
     srv, gate_port, game_port = server

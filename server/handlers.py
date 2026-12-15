@@ -3526,6 +3526,29 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if brow["count"] < count:
             s.respond(msg, {0: 3})
             return
+        # LOCK boxes: LOCK_KEY (21) alone never opens; a LOCK1 (20) box needs
+        # its matching key (ItemData FunLock) at field 1 (indexId2) — the
+        # client (ItemInfoRootLogic.OnClickOpenBoxBtn) sends the KEY's BACKPACK
+        # index there. Both the box and the key are consumed on success.
+        iro = GD.item_table().get(item_id)
+        ibe = iro or {}
+        it_type = str(idef.get("item_type") or ibe.get("ItemType") or "")
+        if it_type == "21":
+            s.push(P.RET_OPEN_ITEM_PACKAGE,
+                   {0: sproto.encode_object_array([])})
+            return
+        key_item_id = 0
+        if it_type == "20":
+            fun_lock = str(ibe.get("FunLock") or "")
+            key_index = msg.body.get(1)
+            krow = (db.get_item_by_index(char_id, key_index)
+                    if key_index is not None else None)
+            if (not fun_lock or krow is None
+                    or str(krow["item_id"]) != fun_lock):
+                s.push(P.RET_OPEN_ITEM_PACKAGE,
+                       {0: sproto.encode_object_array([])})
+                return
+            key_item_id = krow["item_id"]
         # The client ships no box->reward table (the original server rolled the
         # drop offline), so GD.box_reward resolves what IS derivable from the
         # real tables (profession equip/weapon packs, badge case/pack boxes).
@@ -3548,6 +3571,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             honor = int(rewards.get("honor") or 0)
             gold = 0
         db.add_item(char_id, item_id, -count)
+        if key_item_id:
+            db.add_item(char_id, key_item_id, -1)
         if gold:
             db.add_currency(char_id, economy.CURRENCY_GOLD, gold * count)
         stacks = []
