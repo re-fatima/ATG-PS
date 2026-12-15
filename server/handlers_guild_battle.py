@@ -554,6 +554,10 @@ class GuildBattleHandlersMixin:
         accrued, item_id, _speed, price, price_type = \
             self._building_income(drow, which, state)
         if cost:
+            # Buy-out (DominInfoRootLogic.OnClickReward1Btn/2Btn): the client
+            # shows the FULL Total as the reward and charges the fee for the
+            # missing remainder, so a paid top-up grants the whole lot, not
+            # just what had accrued so far.
             total = int(drow.get("Total1" if which == 0 else "Total2") or 0)
             missing = max(0, total - accrued)
             fee = (missing * price + 9999) // 10000
@@ -563,6 +567,7 @@ class GuildBattleHandlersMixin:
                     s.respond(msg, {})
                     return
                 db.add_currency(row["id"], currency, -fee)
+                accrued = total
         if accrued > 0:
             self._grant_reward_items(row["id"], [(item_id, accrued)])
         self._sync_backpack(s, row["id"])

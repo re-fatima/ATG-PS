@@ -27,6 +27,7 @@ Evidence (decompiled client):
 
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -141,6 +142,107 @@ async def test_domin_capture_by_guild(server):
             for e in decode_object_array(frame.body[0])]
     row = next(r for r in rows if r[0] == did)
     assert row[8] == 1 and row[9] == state["server_id"], row
+    await a.close()
+
+
+@pytest.mark.asyncio
+async def test_domin_rewards_collect_accrued(server):
+    """A guild that owns a domin building collects the accrued resource by
+    sending require_domin_rewards(312) {id, index 0/1, cost=false}: the
+    server counts (now - res_time)/Speed against the building's Total,
+    grants the Resource item (real ItemData, gold here), fires the reward
+    tips push and resets the counters."""
+    srv, _gate, game_port = server
+    a, a_id = await login_and_pick(game_port, "CityCollect")
+    await a.rpc(P.GUILD_CREATE, {0: "CollectGuild"})
+    did = str(GD.domin_rows()[0]["ID"])
+    did_n = int(did)
+    before = set(srv.world.npcs.get(economy.MAIN_CITY_MAP, {}).keys())
+    await a.rpc(P.ENTER_DOMIN_PK_SCENE, {0: did})
+    guards = [n for n in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {}).values()
+        if n.kind == 3 and n.npc_id not in before]
+    assert guards, "the domin guard must spawn on the current map"
+    guard = guards[-1]
+    guard.hp = 1
+    await a.rpc(P.ATTACK_LOCAL_NPC, {0: guard.npc_id, 1: "1"})
+    state = srv.db.dominium(did_n)
+    assert state and state["state"] == 1
+    # flush the buffered capture broadcast so the next request reads fresh
+    await a.drain()
+
+    drow = GD.domin_by_id(did)
+    total1 = int(drow["Total1"])
+    speed1 = int(drow["Speed1"])
+    # backdate res_time1 so the full Total1 has accrued
+    now = int(time.time())
+    srv.db._conn.execute(
+        "UPDATE dominium SET res_time1 = ? WHERE id = ?",
+        (now - total1 * speed1, did_n))
+    srv.db._conn.commit()
+
+    # the panel row carries the backdated res_time1 (field 4) so the client's
+    # count formula (res_count + (now-res_time)/Speed) shows the full Total
+    frame = await a.rpc(P.REQUEST_DOMIN_INFO, {})
+    rows = [sproto.decode_typed(e, DOMIN_SPEC)
+            for e in decode_object_array(frame.body[0])]
+    row = next(r for r in rows if r[0] == did)
+    assert row[8] == 1 and row[5] == 0 and row[4] < now \
+        and row[4] <= now - total1 * speed1, row
+
+    gold_before = srv.db.get_currency(a_id, economy.CURRENCY_GOLD)
+    await a.rpc(P.REQUIRE_DOMIN_REWARDS, {0: did, 1: 0, 2: False})
+    tips = await a.next_push(P.SHOW_REWARD_ITEMS_TIPS, 2.0)
+    assert tips is not None, "collect grants the reward-tips push"
+    assert srv.db.get_currency(a_id, economy.CURRENCY_GOLD) == \
+        gold_before + total1
+    # counters reset; a fresh claim accrues from (approximately) now
+    await a.drain()
+    frame = await a.rpc(P.REQUEST_DOMIN_INFO, {})
+    rows = [sproto.decode_typed(e, DOMIN_SPEC)
+            for e in decode_object_array(frame.body[0])]
+    row = next(r for r in rows if r[0] == did)
+    assert row[5] == 0 and now - row[4] < 5, row
+    await a.close()
+
+
+@pytest.mark.asyncio
+async def test_domin_rewards_buyout_pays_full_total(server):
+    """The costing claim require_domin_rewards {cost=true} tops the resource
+    up to its full Total and grants the WHOLE lot (the client's confirm
+    dialog shows item x Total1), charging ingots for the missing remainder.
+    A fresh capture has accrued 0, so the full Total1 is paid for."""
+    srv, _gate, game_port = server
+    a, a_id = await login_and_pick(game_port, "CityBuyout")
+    await a.rpc(P.GUILD_CREATE, {0: "BuyoutGuild"})
+    did = str(GD.domin_rows()[0]["ID"])
+    did_n = int(did)
+    before = set(srv.world.npcs.get(economy.MAIN_CITY_MAP, {}).keys())
+    await a.rpc(P.ENTER_DOMIN_PK_SCENE, {0: did})
+    guards = [n for n in srv.world.npcs.get(
+        economy.MAIN_CITY_MAP, {}).values()
+        if n.kind == 3 and n.npc_id not in before]
+    assert guards
+    guard = guards[-1]
+    guard.hp = 1
+    await a.rpc(P.ATTACK_LOCAL_NPC, {0: guard.npc_id, 1: "1"})
+    state = srv.db.dominium(did_n)
+    assert state and state["state"] == 1
+
+    drow = GD.domin_by_id(did)
+    total1 = int(drow["Total1"])
+    price1 = int(drow["Price1"])
+    fee = (total1 * price1 + 9999) // 10000
+    assert fee > 0
+    # a fresh character owns no ingots; fund the buy-out fee
+    srv.db.add_currency(a_id, economy.CURRENCY_INGOT, 1000)
+    ingot_before = srv.db.get_currency(a_id, economy.CURRENCY_INGOT)
+    gold_before = srv.db.get_currency(a_id, economy.CURRENCY_GOLD)
+    await a.rpc(P.REQUIRE_DOMIN_REWARDS, {0: did, 1: 0, 2: True})
+    assert srv.db.get_currency(a_id, economy.CURRENCY_INGOT) == \
+        ingot_before - fee
+    assert srv.db.get_currency(a_id, economy.CURRENCY_GOLD) == \
+        gold_before + total1
     await a.close()
 
 

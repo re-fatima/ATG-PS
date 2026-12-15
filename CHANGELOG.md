@@ -53,6 +53,22 @@ listed per commit.
   supported path for a defanged client, but this is why the UI stays dormant.
 - **Full suite**: 303 non-sim + sim scenario subsets green.
 
+## 2026-12-10 (domin resource collection buy-out fix + end-to-end tests)
+
+- **`require_domin_rewards(312)` buy-out now pays the FULL resource Total.**
+  The client's `DominInfoRootLogic.OnClickReward1Btn`/`2Btn` shows the confirm
+  dialog as "item x Total" and charges the fee for the missing remainder
+  (`ceil((Total - accrued) * Price / 10000)` of PriceType currency), so
+  `cost=true` grants the whole lot — the handler previously granted only what
+  had accrued (the player paid for the missing portion and never received it,
+  and a fresh capture's costing claim collected nothing at all).
+- **End-to-end domin economy tests** (`test_domin_rewards_collect_accrued`,
+  `test_domin_rewards_buyout_pays_full_total`): capture → backdate the
+  `res_time1` accrual clock → panel shows the full count (res_count +
+  (now-res_time)/Speed) → collect grants gold (Resources1 item 1001) and
+  resets the counters; the costing claim charges the ingot fee and grants the
+  full Total. test_guild_city: 5 passed.
+
 ## 2026-12-10 (domin PK capture resolution)
 
 - **The domin PK fight now resolves.** `enter_domin_pk_scene(311)` previously
