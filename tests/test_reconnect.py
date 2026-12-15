@@ -148,3 +148,40 @@ async def test_old_gate_close_does_not_unregister_new_session(server):
         assert srv.sessions.get(char_id) is new_sess
     finally:
         await game.close()
+
+
+@pytest.mark.asyncio
+async def test_reconnect_after_accepting_mission_resyncs_missions(server):
+    srv, gate_port, game_port = server
+    gate = await _connect(gate_port)
+    account = await _register(gate)
+    await _login(gate, account)
+    char_id = await _create(gate, "MissionGuy")
+    assert srv.db.accept_mission(char_id, 1001)
+    await gate.rpc(P.CHARACTER_PICK, {0: char_id})
+    await gate.close()
+    await asyncio.sleep(0.05)
+
+    game = await _connect(game_port)
+    try:
+        await _login(game, account)
+        await game.send_request(P.MAP_READY, {})
+        await game.next_push(P.MAIN_PLAYER_CREATE, timeout=3.0)
+        # drain until the mission resync arrives
+        from tests.test_economy import decode_object_array
+        ids = None
+        deadline = asyncio.get_event_loop().time() + 3.0
+        while asyncio.get_event_loop().time() < deadline:
+            push = await game.next_push(P.SYNC_MISSION, timeout=0.5)
+            if push is None:
+                continue
+            blobs = decode_object_array(push.body[0])
+            got = {sproto.decode_typed(sproto.as_bytes(b),
+                                       {0: "s"})[0] for b in blobs}
+            if got:
+                ids = got
+                break
+        assert ids is not None, "reconnect must push sync_mission"
+        assert str(1001) in ids, ids
+    finally:
+        await game.close()

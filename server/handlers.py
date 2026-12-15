@@ -1015,6 +1015,9 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.respond(msg, {0: 1})
         # baseline syncs right after pick: skills + friends + storage
         self._sync_skills(s, row["id"])
+        # active missions are server-pushed only (the client never asks for
+        # them), so every login/reconnect must resend the mission list
+        self._sync_missions(s, row["id"])
         await self._push_friend_info(s)
         rows_storage = self.server.db.list_storage(row["id"])
         s.push(P.RET_REQUEST_UPDATE_STORAGEPACK,
@@ -1197,6 +1200,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             # resend this character's real skill set here (buffered + applied
             # after the scene loads, in order after main_player_create).
             self._sync_skills(s, wp.char_id)
+        # resend accepted/completed missions on every world entry so a
+        # reconnect does not lose the mission tracker (sync_mission is push
+        # only; the client has no request for the current mission list).
+        self._sync_missions(s, wp.char_id)
         self._push_video_info(s, wp.char_id)
         for other in self.server.world.others(wp.map_id, wp.char_id):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
@@ -1329,6 +1336,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         self.server.world.join(wp)
         s.world_player = wp
         s.world_entered = True
+        self._sync_missions(s, row["id"])
         self._check_daily_mission_map(s, row["id"], map_id)
         log.info("%s entered map %s (line %s)", row["name"], map_id, line_index)
 
