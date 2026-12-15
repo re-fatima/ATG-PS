@@ -81,7 +81,18 @@ class WildHandlersMixin:
         db = self.server.db
         blobs = []
         for bdef in (economy.GD.game_tables().get("WildBossData") or []):
-            if str(bdef.get("PVP") or "") not in ("0", ""):
+            bid = str(bdef.get("ID") or "")
+            # Skip category header rows ("PVE-BOSS" / "PVP-BOSS"): the
+            # client's DataReader.LoadTable only keeps rows marked with '*',
+            # so GetWildBossDataByID("PVE-BOSS") returns null and
+            # SyncWildBossInfoData dereferences .PVP on it (NullReference
+            # when opening the boss panel). Only real numeric data rows with
+            # an explicit Type belong on the wire.
+            if not bid.isdigit():
+                continue
+            if str(bdef.get("Type") or "") != "5":
+                continue
+            if str(bdef.get("PVP") or "") != "0":
                 continue
             typ = int(bdef.get("Type") or 5)
             nxt = self._wild_boss_slot(bdef)

@@ -34,6 +34,15 @@ async def test_wild_boss_info_and_enter(server):
             for b in decode_object_array(resp.body[0])]
     assert acts, "at least one wild-boss activity row"
     assert all(a[0] and a[2] == 5 for a in acts)   # ID strings, Type 5
+    # every ID must be a real WildBossData row the client can look up; the
+    # "PVE-BOSS"/"PVP-BOSS" category headers are not in the client table and
+    # crashed SyncWildBossInfoData with a NullReference on boss-panel open.
+    assert all(str(a[0]).isdigit() for a in acts), acts
+    from server import game_data as GD
+    real_ids = {str(r.get("ID")) for r in
+                (GD.game_tables().get("WildBossData") or [])
+                if str(r.get("ID") or "").isdigit()}
+    assert {str(a[0]) for a in acts} <= real_ids
     assert any(a[3] in (0, 1) for a in acts)
 
     resp = await c.rpc(P.ENTER_WILD_BOSS, {})
