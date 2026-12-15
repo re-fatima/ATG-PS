@@ -27,11 +27,14 @@ revival backend + on-device runtime redirect.
 - **Reward-item invariant enforced at the grant boundary.**
   `_grant_reward_items` routes 2001 exp / 2002 honor (→ title exp) /
   currencies 1001-1004 to balances and only real ItemData rows to the bag;
-  anything else is dropped + logged. Audited every reward source (ShowRewardData
-  1987 rows, OnlineMissionData, FirstBuyData, SlotData, BigPackageData,
+  anything else is dropped + logged. Guild-battle rank medals
+  (37001-37003, NOT ItemData rows) are recorded in a per-character progress
+  ledger `gb_medal_<id>` instead of the bag (handlers_guild_battle.py).
+  Audited every reward source (ShowRewardData 1987 rows,
+  OnlineMissionData, FirstBuyData, SlotData, BigPackageData,
   MissionData `_items`, escorts, shops): ALL ids are real ItemData or a
-  currency/exp/honor token — zero bad ids. `_sync_backpack` still hides legacy
-  fixture stacks from the wire as defense-in-depth.
+  currency/exp/honor token — zero bad ids. `_sync_backpack` still hides
+  legacy fixture stacks from the wire as defense-in-depth.
 
 ## Latest changes (2026-12-10, item-id reconciliation + box rewards)
 
