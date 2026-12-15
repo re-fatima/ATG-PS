@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-10 (protocol sweep — team-copy confirm relay)
+
+- **`notify_confirm_state` (603) is now emitted — the last reachable gap in
+  the client-push audit.** `h_ret_ask_confirm_multi_copy_scene` relays every
+  member's verdict as `{characterId, state}` to the whole team, so each prep
+  page flips that row's ready/refuse pic (`notify_confirm_state_handler` sets
+  `IsReadyEnterCopy` / `IsRefuseEnterCopy`) instead of staying blank until the
+  copy starts. The remaining un-emitted pushes (hit_action 514, mail_delete
+  532, update_team_member 575, ask_confirm 601, send_dialog_notify 653,
+  sample_copy_result 613, bar_fight_notify 659, notice_copy_scene_info 683,
+  escort send_escort_info/grant_activity_reward 620/621) are all documented
+  decisions (cosmetic, client-local, or blocked on a live multi-client
+  capture) in `docs/FEATURE_COVERAGE.md`.
+- **Audit re-check after the change:** 409 client tags, 237 server handlers,
+  19/19 RPC tags handled (missing 0), 0 client->server requests without a
+  handler, request-spec check 0 issues, and every server-emitted tag (139 emit
+  sites) resolves to a real client tag. Full non-sim suite 318 passed.
+
 This project follows Milestones 1-8 of the reverse-engineering plan (see
 `AGENTS.md`). Early milestones (1-6: inventory, tag extraction, asset
 catalog, handler mapping, incremental implementation, integration testing)

@@ -285,6 +285,7 @@ standalone. New mono scenarios: `rob_car_event.json` (307), `guild_social_flow.j
 | 173 | req_seting_guild_appro | SetGuildNeedAppro {guildId, isNeedAppro}; mono `guild_social_flow.json` + python `test_guild_actions.py` |
 | 215 | enter_multi_copy_scene_confirm | Team-copy confirm popup; python `test_team.py` |
 | 217 | ret_ask_confirm_multi_copy_scene | Team-copy confirm ack; python `test_team.py` |
+| 603 | notify_confirm_state | Team-copy confirm relay ({characterId, state} to every member per ack); python `test_team.py` |
 | 246 | enter_survive_batttle | Survive wave enter (client typo name); python `test_wild_survive.py` |
 | 247 | guild_invite | Guild invite + push 639; python `test_guild_economy.py` |
 | 248 | req_other_team | View other team; python `test_team.py` |

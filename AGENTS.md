@@ -21,6 +21,11 @@ revival backend + on-device runtime redirect.
   `rank_pvp_start(547)`, `real_pvp_state(548)`, `real_pvp_start(549)` → `h_noop`
   (their client handlers return null; rank/real start only call
   SceneManager.StartGame locally). Coverage audit unhandled drops 8 → 4.
+- **`notify_confirm_state` (603) now emitted** by the team-copy confirm relay
+  (`h_ret_ask_confirm_multi_copy_scene` pushes `{characterId, state}` to every
+  member per ack so each prep page flips the ready/refuse pic). This closes the
+  last reachable gap in the client-push audit; the remaining un-emitted pushes
+  (514/532/575/601/613/620/621/653/659/683) are documented decisions.
 - **Protocol coverage is complete**: `ask_confirm(601)` now has `h_ask_confirm`
   (client handler is an empty stub; the server never pushes a prompt). The
   audit reports 19/19 RPC tags handled, 0 client->server requests without a

@@ -304,8 +304,19 @@ async def test_team_multi_copy_confirm_enters_ready_members(server):
         # both ready
         await a.rpc(P.RET_ASK_CONFIRM_MULTI_COPY_SCENE,
                     {0: session, 1: 0})
+        # each ack is relayed as notify_confirm_state {characterId, state} to
+        # BOTH members (the leader's prep page flips the ready pic per id)
+        relay_a = await a.next_push(P.NOTIFY_CONFIRM_STATE)
+        relay_b = await b.next_push(P.NOTIFY_CONFIRM_STATE)
+        assert relay_a.body[0] == a_id and relay_a.body[1] == 0
+        assert relay_b.body == relay_a.body
+        await a.next_push(P.NOTIFY_CONFIRM_STATE)
+        await b.next_push(P.NOTIFY_CONFIRM_STATE)
         await b.rpc(P.RET_ASK_CONFIRM_MULTI_COPY_SCENE,
                     {0: session, 1: 0})
+        for _ in range(2):
+            await a.next_push(P.NOTIFY_CONFIRM_STATE)
+            await b.next_push(P.NOTIFY_CONFIRM_STATE)
 
         # copy starts: every member gets the scene handoff (enter_map + the
         # copy's main_player_create) so the client leaves the city, then the

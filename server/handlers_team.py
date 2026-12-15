@@ -595,9 +595,17 @@ class TeamHandlersMixin:
             s.respond(msg, {0: 1})
             return
         db.record_team_copy_ack(session, char_id, state)
+        # notify_confirm_state (603) relays this member's verdict to the rest
+        # of the team so every prep page flips that row's ready/refuse pic
+        # (notify_confirm_state_handler sets IsReadyEnterCopy/IsRefuseEnterCopy
+        # per characterId). Without it the leader's TeamPreparationRoot stays
+        # blank until the copy itself starts.
+        members = db.list_team_members(sess["team_id"])
+        for r in members:
+            self._push_to_char(r["char_id"], P.NOTIFY_CONFIRM_STATE,
+                               {0: char_id, 1: state})
         acks = {a["char_id"]: a["state"]
                 for a in db.list_team_copy_acks(session)}
-        members = db.list_team_members(sess["team_id"])
         if len(acks) == len(members) and all(
                 acks.get(r["char_id"], 1) == 0 for r in members):
             await self._start_team_copy(sess)
