@@ -231,7 +231,10 @@ async def test_escort_mission_pool_and_claim(server):
             P.RET_COMPLETE_MISSION)
         assert frame.body[1] == 0
         assert srv.db.get_mission(char_id, 30001) is None
-        assert srv.db.get_item_count(char_id, 2002) == 10
+        # item 2002 is HONOR (GameDefine.HOUNR_ID) — routed to the title bank
+        # by _grant_reward_items, never bagged
+        assert srv.db.get_item_count(char_id, 2002) == 0
+        assert srv.db.get_title(char_id)["exp"] == 10
         crow = srv.db.get_character(char_id)
         assert crow["level"] >= 1, "the 30000 exp landed"
         frame = await c.rpc(P.REQUEST_ACTIVITY_INFO, {})

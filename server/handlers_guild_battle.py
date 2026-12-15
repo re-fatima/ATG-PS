@@ -871,14 +871,20 @@ class GuildBattleHandlersMixin:
                 db.add_currency(bet["char_id"], currency, payout)
                 paid += 1
             db.settle_guild_battle_guess(bet["char_id"], week)
-        # 2) top-3 rank medals (GuildBattleData FirstDropID/Second/Third)
+        # 2) top-3 rank medals (GuildBattleData FirstDropID/Second/Third).
+        # The medal ids (37001..) are NOT ItemData rows — the client cannot
+        # render them as backpack items (RewardItem.UpdateItem dereferences a
+        # real row), so they are recorded in a persistent per-character medal
+        # ledger instead of the bag.
         rewards = GB.get("rewards") or {}
         for idx, g in enumerate(ranked[:3]):
             medal = rewards.get(idx + 1)
             if not medal:
                 continue
             for m in db.list_guild_members(g["guild_id"]):
-                self._grant_reward_items(m["char_id"], [(int(medal), 1)])
+                key = "gb_medal_%s" % medal
+                db.set_progress(m["char_id"], key,
+                                int(db.get_progress(m["char_id"], key)) + 1)
         # 3) finish-info push to online members of every guild on the board
         items = [P.encode_guild_battle_item_info(
             g["guild_id"], g["name"], g["guild_id"], g["name"],

@@ -311,7 +311,8 @@ async def test_guild_battle_round_resolution(server):
         # winner's guild earned the FirstDropID medal for each member (one
         # grant per resolved round of the week — all three are in the past)
         medal = hgb.GB["rewards"][1]
-        assert srv.db.get_item_count(a_id, medal) >= 1
+        # medals are not ItemData rows; recorded in the persistent medal ledger
+        assert srv.db.get_progress(a_id, "gb_medal_%d" % medal) >= 1
         # both online players saw the finish-info push with the score board
         for c in (a, b):
             frame = await c.next_push(P.GUILD_BATTLE_FINISH_INFO, 3.0)
