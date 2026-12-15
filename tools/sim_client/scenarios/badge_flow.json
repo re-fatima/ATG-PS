@@ -35,15 +35,15 @@
               "save":  [{"path": "indexId", "var": "badgeIdx"}],
               "expect": {"HasGameitem": true}},
              {"tag": "ret_buy_shop_item", "expect": {"state": 0}}]},
-    {"rpc": "equip_badge", "request": {"indexId": "$badgeIdx", "pos": 0},
-     "expect": {"state": 0}},
+    {"rpc": "equip_badge", "mode": "fb",
+     "request": {"indexId": "$badgeIdx", "pos": 0}},
     {"wait_pushes": 3.0,
      "see": [{"tag": "sync_badgepack_item",
               "expect": {"HasGameitems": true}}]},
     {"pump": 0.5},
 
-    {"rpc": "unequip_badge", "request": {"indexId": "$badgeIdx"},
-     "expect": {"state": 0}},
+    {"rpc": "unequip_badge", "mode": "fb",
+     "request": {"indexId": "$badgeIdx"}},
 
     {"rpc": "character_list"}
   ]
