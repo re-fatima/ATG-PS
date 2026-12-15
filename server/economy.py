@@ -697,8 +697,6 @@ SKILLS = {
 }
 SKILLS.update(REAL_SKILLS)
 
-SKILL_LEVELUP_COST = 1000       # gold per skill level
-
 # NPC kinds per map: kind -> (name, level, max_hp, damage, exp, loot table)
 # loot: {item_id: (drop chance 0..1, count)}
 #

@@ -116,7 +116,7 @@ def _parse_table(text: str):
     # First-column header names beyond the usual "ID" (tower rows are
     # keyed by "FloorID", survive by "LayerID", etc.)
     KEY_HEADS = ("ID", "PartID", "Lv", "Key", "Day", "FloorID", "LayerID",
-                 "Floor", "Layer")
+                 "Floor", "Layer", "level")
     candidates = [
         (sum(ord(c) > 0x7F for c in "".join(r[1:])), i)
         for i, r in enumerate(rows[:12])

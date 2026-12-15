@@ -1,6 +1,7 @@
 {
   "name": "skill_up_flow",
   "timeout": 10.0,
+  "env": {"ATG_STARTING_GOLD": "100000"},
   "steps": [
     {"rpc": "visitor", "request": {},
      "save":  [{"path": "id", "var": "accountId"},

@@ -1344,6 +1344,35 @@ def weapon_skill_id(weapon_id: int) -> str:
     return str(group[min(tier - 1, len(group) - 1)])
 
 
+_SKILL_UPGRADE = None
+# global space for the skill level cap (SkillInfoRootLogic reads
+# GameDefine.SKILL_MAX_LEVEL); also capped by the player level - 1.
+SKILL_MAX_LEVEL = 80
+
+
+def skill_upgrade_cost(target_level: int) -> tuple:
+    """(PriceType, PriceValue) to raise a skill TO `target_level` from the
+    real SkillupgradeData table (keyed by the target level). Returns
+    (0, 0) when the row is missing (unreachable level)."""
+    global _SKILL_UPGRADE
+    if _SKILL_UPGRADE is None:
+        rows = game_tables().get("SkillupgradeData", []) or []
+        _SKILL_UPGRADE = {}
+        for r in rows:
+            try:
+                _SKILL_UPGRADE[int(r.get("level") or 0)] = r
+            except (TypeError, ValueError):
+                continue
+    row = _SKILL_UPGRADE.get(int(target_level))
+    if not row:
+        return (0, 0)
+    try:
+        return (int(row.get("PriceType") or 0),
+                int(row.get("PriceValue") or 0))
+    except (TypeError, ValueError):
+        return (0, 0)
+
+
 # The three base combo attacks (X1/X2/X3) per profession.
 _COMBO_SKILLS = {101, 102, 103, 201, 202, 203, 301, 302, 303}
 # The profession dodge/roll skill (X4).

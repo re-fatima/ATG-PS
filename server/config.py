@@ -43,6 +43,10 @@ UNITY_VERSION = "Unity4.7"
 MAX_LEVEL = int(os.environ.get("ATG_MAX_LEVEL", "80"))
 # starting level for a brand-new character (1 = normal creation behavior).
 START_LEVEL = int(os.environ.get("ATG_START_LEVEL", "1"))
+# starting cash (gold, ItemData 1001) for a brand-new character. The v235
+# exact amount is unknown, so this mirrors the characters table DEFAULT 5000
+# while letting the original-client harness fund a test character.
+STARTING_GOLD = int(os.environ.get("ATG_STARTING_GOLD", "5000"))
 # Concurrent-login cap. None = unlimited. When the live connection count
 # reaches MAX_ONLINE, new logins are rejected with the client's
 # login_max_count(578) push ("too many players on this server, please wait")

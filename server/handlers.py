@@ -832,7 +832,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         start_level = config.START_LEVEL
         row = self.server.db.create_character(s.account_id or 0, name, sex=sex,
                                               level=start_level,
-                                              profession=profession)
+                                              profession=profession,
+                                              gold=config.STARTING_GOLD)
         if row is None:
             s.respond(msg, {1: 1})  # errno: name taken
             return
@@ -4061,13 +4062,52 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if skill_id not in economy.SKILLS:
             self._ack(s, msg, 2)
             return
-        gold = db.get_currency(char_id, economy.CURRENCY_GOLD)
-        if gold < economy.SKILL_LEVELUP_COST:
-            self._ack(s, msg, 3)
-            return
-        db.add_currency(char_id, economy.CURRENCY_GOLD,
-                        -economy.SKILL_LEVELUP_COST)
-        db.learn_skill(char_id, skill_id)
+        # Cost comes from the real SkillupgradeData table (keyed by the
+        # TARGET level) — SkillInfoRootLogic shows
+        # GetSkillupgradeDataByLevel(level+1).PriceValue and its
+        # GameMoneyHelper.BeforeCheckBuy gate blocks under-funded requests,
+        # so an unaffordable level-up here means a desync, not a normal play.
+        is_all = int(msg.body.get(2, 0) or 0) == 1
+        cur = db.get_skill(char_id, skill_id)
+        cur_level = int(cur["level"]) if cur else 0
+        player_level = int(row["level"] or 1)
+        # client cap: upgrade allowed while level+1 < player level, and
+        # GameDefine.SKILL_MAX_LEVEL bounds the displayed ladder.
+        max_reach = min(GD.SKILL_MAX_LEVEL, player_level - 1)
+        if is_all:
+            target = cur_level
+            spent = 0
+            # spend gold into the ladder as far as it goes (the client's
+            # "upgrade all" dumps the purse into the selected skill).
+            while target < max_reach:
+                _, price = GD.skill_upgrade_cost(target + 1)
+                if price <= 0 or db.get_currency(
+                        char_id, economy.CURRENCY_GOLD) < spent + price:
+                    break
+                spent += price
+                target += 1
+            if target == cur_level:
+                # nothing to buy: either already maxed (report success) or
+                # the purse cannot cover the first rung (insufficient).
+                self._ack(s, msg, 0 if cur_level >= max_reach else 3)
+                return
+            db.add_currency(char_id, economy.CURRENCY_GOLD, -spent)
+            db.set_skill_level(char_id, skill_id, target)
+        else:
+            if cur_level >= max_reach:
+                # already at (or past) the client's cap for this player level
+                self._ack(s, msg, 0)
+                return
+            price_type, price = GD.skill_upgrade_cost(cur_level + 1)
+            if price <= 0:
+                self._ack(s, msg, 2)
+                return
+            gold = db.get_currency(char_id, economy.CURRENCY_GOLD)
+            if gold < price:
+                self._ack(s, msg, 3)
+                return
+            db.add_currency(char_id, economy.CURRENCY_GOLD, -price)
+            db.learn_skill(char_id, skill_id)
         self._ack(s, msg, 0)
         self._bump_daily_active(char_id, 10)     # DAILY_ACTIVE_TYPE.SKILL_UPGRADE
         self._sync_skills(s, char_id)

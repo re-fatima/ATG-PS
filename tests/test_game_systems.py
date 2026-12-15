@@ -912,17 +912,69 @@ async def test_sign_in_rewards(server):
 
 @pytest.mark.asyncio
 async def test_skill_level_up(server):
+    """skill_level_up (130) charges the REAL SkillupgradeData ladder price
+    for the TARGET level (SkillInfoRootLogic shows the level+1 row) and the
+    client cap (skill level < player level) gates it at level 1."""
     srv, gate_port, game_port = server
-    c, char_id = await login_and_pick(game_port, "Skiller")
-    # skillId is a STRING on the wire (skill_level_up.request)
+    old_lvl, old_gold = config.START_LEVEL, config.STARTING_GOLD
+    config.START_LEVEL, config.STARTING_GOLD = 10, 1_000_000
+    try:
+        c, char_id = await login_and_pick(game_port, "Skiller")
+    finally:
+        config.START_LEVEL, config.STARTING_GOLD = old_lvl, old_gold
+    # skillId is a STRING on the wire (skill_level_up.request); the fresh
+    # char is level 10 so one upgrade is legal (skill 0 -> 1 costs 10k).
     resp = await c.rpc(P.SKILL_LEVEL_UP, {0: "1"})
-    # reply decodes through skill_level_up.request (field 0 string)
-    assert resp.body[0] == "0" 
+    assert resp.body[0] == "0"          # reply decodes as request.field0 str
     row = srv.db.get_skill(char_id, 1)
     assert row["level"] == 1
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
+        1_000_000 - GD.skill_upgrade_cost(1)[1]
+    # second upgrade crosses the ladder's next rung (level 1 -> 2 = 20k)
+    resp = await c.rpc(P.SKILL_LEVEL_UP, {0: "1"})
+    assert resp.body[0] == "0"
+    row = srv.db.get_skill(char_id, 1)
+    assert row["level"] == 2
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
+        1_000_000 - GD.skill_upgrade_cost(1)[1] - GD.skill_upgrade_cost(2)[1]
     # unknown skill fails (numeric id, works too — _int coerces)
     resp = await c.rpc(P.SKILL_LEVEL_UP, {0: 999})
-    assert resp.body[0] == "2" 
+    assert resp.body[0] == "2"
+    # insufficient funds -> status 3 ("can't afford")
+    srv.db.add_currency(char_id, economy.CURRENCY_GOLD,
+                        -srv.db.get_currency(char_id, economy.CURRENCY_GOLD))
+    resp = await c.rpc(P.SKILL_LEVEL_UP, {0: "1"})
+    assert resp.body[0] == "3"
+    assert srv.db.get_skill(char_id, 1)["level"] == 2   # unchanged
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_skill_level_up_all(server):
+    """all=1 bulk upgrade writes gold into the skill ladder as far as the
+    purse reaches, capped at the client's level gate (player level - 1)."""
+    srv, gate_port, game_port = server
+    old_lvl, old_gold = config.START_LEVEL, config.STARTING_GOLD
+    config.START_LEVEL, config.STARTING_GOLD = 30, 1_000_000
+    try:
+        c, char_id = await login_and_pick(game_port, "SkillerAll")
+    finally:
+        config.START_LEVEL, config.STARTING_GOLD = old_lvl, old_gold
+    cur = srv.db.get_skill(char_id, 1)
+    lvl = int(cur["level"]) if cur else 0
+    resp = await c.rpc(P.SKILL_LEVEL_UP, {0: "1", 1: lvl, 2: 1})  # all=1
+    assert resp.body[0] == "0"
+    row = srv.db.get_skill(char_id, 1)
+    new_lvl = int(row["level"])
+    assert new_lvl > lvl
+    # cost equals the exact sum of the ladder rungs actually bought...
+    spent = sum(GD.skill_upgrade_cost(l)[1] for l in range(lvl + 1,
+                                                           new_lvl + 1))
+    assert srv.db.get_currency(char_id, economy.CURRENCY_GOLD) == \
+        1_000_000 - spent
+    # ...and never crosses the level-30 character cap (max skill 29) nor maxes
+    # past the table (80).
+    assert new_lvl <= min(GD.SKILL_MAX_LEVEL, 30 - 1)
     await c.close()
 
 

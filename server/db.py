@@ -560,7 +560,7 @@ class Database:
 
     def create_character(self, account_id: int, name: str, sex: int = 0,
                          level: int = 1, profession: int = 0,
-                         extra: dict = None):
+                         extra: dict = None, gold: int = None):
         extra = extra or {}
         now = int(time.time())
         try:
@@ -571,6 +571,10 @@ class Database:
                 (account_id, name, level, sex, profession,
                  json.dumps(extra), now),
             )
+            if gold is not None:
+                self._conn.execute(
+                    "UPDATE characters SET gold = ? WHERE id = ?",
+                    (int(gold), cur.lastrowid))
             self._conn.commit()
         except sqlite3.IntegrityError:
             return None  # duplicate name
@@ -1802,6 +1806,26 @@ class Database:
         )
         self._conn.commit()
         return level
+
+    def set_skill_level(self, char_id: int, skill_id: int, level: int) -> None:
+        """Set an already-learned skill's level directly (bulk skill level-up).
+
+        Preserves the dragged bar slot: the upsert re-inserts the never-dragged
+        -1 sentinel, so a real slot set via change_skill_position is restored.
+        """
+        row = self.get_skill(char_id, skill_id)
+        pos = row["pos"] if row else -1
+        self._conn.execute(
+            "INSERT INTO skills (char_id, skill_id, level, pos)"
+            " VALUES (?, ?, ?, -1)"
+            " ON CONFLICT(char_id, skill_id) DO UPDATE SET level = ?",
+            (char_id, skill_id, level, level),
+        )
+        if pos != -1:        # upsert above resets pos; restore a dragged slot
+            self._conn.execute(
+                "UPDATE skills SET pos = ? WHERE char_id = ? AND skill_id = ?",
+                (pos, char_id, skill_id))
+        self._conn.commit()
 
     def set_skill_pos(self, char_id: int, skill_id: int, pos: int) -> None:
         """Persist the skill's bar slot (indexPos) chosen by the client."""
