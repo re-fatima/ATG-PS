@@ -262,16 +262,41 @@ SHOP_ERROR_FALLBACK_ITEM = "1001"
 # --- title (声望/fame) ladder -----------------------------------------------
 # JSShengWangLogic drives on the SERVER's title_level/title_exp
 # (attribute_other tags 4/5); the client's local TitleData only renders the
-# name/icon/stats per row. TitleData.csv is NOT in the shipped Data.bundle
-# extract, so the EXP thresholds below are a reconstruction: row id `level`
-# holds the honor needed to advance from `level` to `level+1`, and level 10
-# is the cap (CheckTitleTips only boosts below 10).
-TITLE_LADDER = (500, 2000, 5000, 10000, 20000,
-                35000, 55000, 80000, 110000, 150000)
-TITLE_MAX_LEVEL = len(TITLE_LADDER)   # 10
-# Reconstruction assumption: open-world NPC kills feed the 声望 pool at a
-# small fixed rate so the button is reachable without hunting a hidden grant
-# path (no client request ever adds honor — it is purely server-pushed).
+# name/icon/stats per row. The row's EXP column is the honor needed to
+# advance FROM that title level up; the LAST row (city legend) has an empty
+# EXP and is the cap (CheckTitleTips only boosts below it). Status/Value
+# pairs are per-title attribute bonuses (2001=ATK 2002=HP 2003=DEF ...).
+def _title_rows() -> list:
+    rows = (GD.game_tables().get("TitleData") or [])
+    out = []
+    for r in rows:
+        try:
+            i = int(r.get("ID"))
+        except (TypeError, ValueError):
+            continue
+        out.append((i, (r.get("EXP") or "").strip(),
+                    str(r.get("Name") or "").strip("#{}"),
+                    [(int(r.get("Status%d" % n) or 0), int(r.get("Value%d" % n) or 0))
+                     for n in range(1, 11)]))
+    return [t[1:] for t in sorted(out, key=lambda x: x[0])]
+
+
+_TITLE_TABLE = None
+
+
+def _title_table():
+    global _TITLE_TABLE
+    if _TITLE_TABLE is None:
+        _TITLE_TABLE = _title_rows()
+    return _TITLE_TABLE
+
+
+# threshold to advance level i -> i+1 (row i's EXP column, empty on the cap)
+TITLE_LADDER = tuple(int(t[0]) for t in _title_table() if t[0])
+TITLE_MAX_LEVEL = len(_title_table()) - 1          # 10 (rows 0..10)
+# open-world NPC kills feed the 声望 pool at a small fixed rate so the button
+# is reachable without hunting a hidden grant path (no client request ever
+# adds honor — it is purely server-pushed).
 TITLE_HONOR_PER_KILL = 20
 
 
@@ -280,6 +305,20 @@ def title_exp_for_level(level: int):
     if 0 <= level < TITLE_MAX_LEVEL:
         return TITLE_LADDER[level]
     return None
+
+
+def title_attribute_bonus(level: int):
+    """The (attribute_id, value) bonus a title level confers (TitleData rows).
+
+    Client-side GameDefine.GetAttributeName_S maps the attribute id through
+    +1000/-1000 into the 200x combat attributes (2001=ATK, 2002=HP,
+    2003=DEF, 2004=HIT, 2005=DODGE, 2006=CRI...). The server only mirrors
+    level/exp; the CLIENT renders these stats itself from its own TitleData.
+    """
+    table = _title_table()
+    if 0 <= level < len(table):
+        return [(s, v) for s, v in table[level][2] if s]
+    return []
 
 # client MONEY_TYPE.PriceType column ids -> server currency constant
 CURRENCY_BY_PRICE_TYPE = {
@@ -481,7 +520,52 @@ MISSIONS = {
     },
 }
 
-DAILY_MISSION_IDS = [2001]
+# --- daily missions (Class-0 DAILY + DAILY_END board) -----------------------
+# DailyMissionData rows 20001..29118 each share the ID of a Class-0
+# MissionData row ("DAILY"). A level band (LevelMin..LevelMax) exposes a
+# ~24-mission board: 8-11 "Defeat the Enemy", 6 "Visit local residents", a
+# 5-row "Looking for..."/vision chain, plus the 29xxx flash rows. The two
+# reward tabs (_show_rhdh / _show_rhqh) resolve PER LEVEL through
+# AdaptData.DorpKeyDic -> two ShowRewardData rows.
+def _daily_mission_rows() -> list:
+    out = []
+    for r in (GD.game_tables().get("DailyMissionData") or []):
+        i = r.get("ID")
+        if i and str(i).strip().isdigit():
+            out.append(r)
+    return sorted(out, key=lambda r: int(r["ID"]))
+
+
+def daily_mission_ids_for_level(level: int) -> list:
+    """The real daily board for a character level (band-matched rows)."""
+    out = []
+    for r in _daily_mission_rows():
+        try:
+            lo, hi = int(r.get("LevelMin") or 0), int(r.get("LevelMax") or 0)
+        except (TypeError, ValueError):
+            continue
+        if lo <= level <= hi:
+            out.append(int(r["ID"]))
+    return out
+
+
+DAILY_MISSION_IDS = [int(r["ID"]) for r in _daily_mission_rows()]
+
+
+def _adapt_dorp_key(level: int, key: str) -> str:
+    """AdaptData[level].DorpKeyDic[`key`] — the per-level ShowRewardData id a
+    reward placeholder (_show_rhdh etc.) resolves to."""
+    for r in (GD.game_tables().get("AdaptData") or []):
+        if str(r.get("ID")) == str(level):
+            return str(r.get(key) or "").strip()
+    return ""
+
+
+def daily_reward_items(level: int, slot: int = 0) -> list:
+    """Real per-level daily-mission reward: the ShowRewardData items for the
+    AdaptData slot key (`_show_rhdh` tier 0, `_show_rhqh` tier 1)."""
+    key = ("_show_rhdh", "_show_rhqh")[slot]
+    return GD.show_reward_items(_adapt_dorp_key(level, key))
 
 
 def _escort_day() -> str:
@@ -839,12 +923,54 @@ def npc_kind_for_row(npcdataid) -> dict:
     NPC_KINDS[key] = kind
     return kind
 
+def _mission_npc_spawns() -> dict:
+    """Spawn entries for the REAL daily "Defeat the Enemy"/"Visit local
+    residents" monsters (NpcData row ids) on their mission maps.
+
+    Each DailyMissionData Class-0 row's MissionData TargetMapId names the map
+    and its LogicID's NPC target is the monster to kill. Registering + seeding
+    those monsters makes the pushed daily board actually completable: The
+    client reports their deaths via local_npc_die, which the server routes to
+    _bump_kill_missions -> _bump_daily_mission. Positions are deterministic
+    (hashed by npc row + map) so tests and sessions are stable.
+    """
+    spawns: dict = {}
+    seen = set()
+    _hash = __import__("hashlib").md5
+    for r in _daily_mission_rows():
+        mid = int(r["ID"])
+        mrow = mission_row(mid)
+        if mrow is None:
+            continue
+        tmap = str(mrow.get("TargetMapId") or "").strip()
+        if not tmap.isdigit():
+            continue
+        for npcid in sorted(mission_target_npcs(mrow)):
+            key = (tmap, npcid)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                kind = npc_kind_for_row(npcid)
+            except (KeyError, TypeError, ValueError):
+                continue
+            h = _hash(("%s:%s" % key).encode()).digest()
+            for j in range(2):          # two members of the gang per map
+                x = 300 + (h[0] + h[1] * j) % 1400
+                z = 300 + (h[2] + h[3] * j) % 1400
+                spawns.setdefault(tmap, []).append((int(npcid), x, 0, z))
+    return spawns
+
+
 # The main open-world map the client loads after character pick.
 # npc spawn tables: map_id -> [(kind, x, y, z)]
 NPC_SPAWNS = {
     MAIN_CITY_MAP: [(1, 300, 0, 300), (1, 320, 0, 310), (2, 500, 0, 500),
                     (3, 900, 0, 900)],
 }
+for _map_id, _spawns in _mission_npc_spawns().items():
+    NPC_SPAWNS.setdefault(_map_id, []).extend(_spawns)
+del _map_id, _spawns
 
 # player base combat values (a weapon's `power` is added to attack)
 PLAYER_BASE_ATTACK = 12

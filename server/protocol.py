@@ -1969,8 +1969,14 @@ def encode_reward_tips(items) -> dict:
     original client read it as an array head and throw 'invalid array value'
     (verified against the real Assembly-CSharp.dll under Mono).
     """
-    return {0: _enc.encode_object_array(
-        [encode_reward_item(i, c) for i, c in items])}
+    return {0: encode_reward_item_list(items)}
+
+
+def encode_reward_item_list(items) -> bytes:
+    """The item object-array body for grant_daily_mission_reward's items/
+    items2 fields (the same SprotoType.item class as reward tips)."""
+    return _enc.encode_object_array(
+        [encode_reward_item(i, c) for i, c in items])
 
 
 def encode_acceptdamge(obj_id: int, damage: int, skill_id: str = "1",

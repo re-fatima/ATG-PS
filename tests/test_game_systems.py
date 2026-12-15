@@ -1047,8 +1047,10 @@ async def test_request_daily_mission_pushes_send_daily_mission(server):
     c, char_id = await login_and_pick(game_port, "DailyRunner")
     await c.drain(0.4)
     await c.send_request(P.REQUEST_DAILY_MISSION, {})
-    expected = set(str(m) for m in economy.DAILY_MISSION_IDS)
-    for _ in range(len(economy.DAILY_MISSION_IDS)):
+    crow = srv.db.get_character(char_id)
+    level = int(crow["level"]) if crow else 1
+    expected = set(str(m) for m in economy.daily_mission_ids_for_level(level))
+    for _ in range(len(expected)):
         push = await c.next_push(P.SEND_DAILY_MISSION)
         assert push is not None
         om = sproto.decode_typed(sproto.as_bytes(push.body[0]),
@@ -1060,39 +1062,59 @@ async def test_request_daily_mission_pushes_send_daily_mission(server):
 
 
 @pytest.mark.asyncio
-async def test_daily_mission_visit_completes_and_rewards(server):
-    """Entering the main city completes the visit-type daily mission (2001,
-    count 1). Progress arrives via set_mission_param(524), the COMPLETE state
-    via set_mission_state(523)=2 (send_daily_mission afterwards reports
-    missionstate=2). The v235 client auto-sends complete_mission(113) on a
-    Class-0 COMPLETE; the server then pays the reward through
-    ret_complete_mission(521) + grant_daily_mission_reward(612)."""
+async def test_daily_mission_kill_completes_and_rewards(server):
+    """The REAL daily board's "Defeat the Enemy" rows (DailyMissionData band
+    1 -> MissionData Class-0 row 20001, LogicID 2001 = 24x NpcData 602
+    "3Cmember") advance on monster kills. Progress arrives via
+    set_mission_param(524) and the COMPLETE state via a send_daily_mission
+    push with missionstate=2. The v235 client auto-sends complete_mission(113)
+    on a Class-0 COMPLETE; the server then pays BOTH AdaptData reward tiers
+    through ret_complete_mission(521) + grant_daily_mission_reward(612)
+    (fields 0/1)."""
     srv, gate_port, game_port = server
-    c, char_id = await login_and_pick(game_port, "Courier")
-    # the visit mission completed during world entry (map 11) — but NOT paid
-    key = "daily_mission_2001_%s" % economy.day_key()
-    assert srv.db.get_progress(char_id, key) == 2
+    c, char_id = await login_and_pick(game_port, "DailyKiller")
     await c.drain(0.2)
+
+    # request the board so MissionManager learns 20001 (auto-accepted)
     await c.send_request(P.REQUEST_DAILY_MISSION, {})
-    push = await c.next_push(P.SEND_DAILY_MISSION)
-    assert push is not None
-    om = sproto.decode_typed(sproto.as_bytes(push.body[0]),
-                             {0: "s", 1: "i", 2: "i", 3: "ia"})
-    assert om[0] == "2001" and om[1] == 2        # MISSION_STATE.COMPLETE
-    assert om[3] and om[3][0] >= 1              # progress slot filled
+    pushes = [await c.next_push(P.SEND_DAILY_MISSION)
+              for _ in range(24)]
+    assert all(p is not None for p in pushes)
+    seen = set()
+    for push in pushes:
+        om = sproto.decode_typed(sproto.as_bytes(push.body[0]),
+                                 {0: "s", 1: "i", 2: "i", 3: "ia"})
+        seen.add(om[0])
+    assert "20001" in seen
+    await c.drain(0.2)
+
+    key = "daily_mission_20001_%s" % economy.day_key()
+    # kill 3Cmember (NpcData 602, the band-1 "Defeat the Enemy" target) the
+    # required 24 times; each LOCAL_NPC_DIE reports the kill and bumps it.
+    target = 24
+    for _ in range(target):
+        await c.rpc(P.LOCAL_NPC_DIE, {0: "602", 1: 300, 2: 300, 3: 0})
+    assert srv.db.get_progress(char_id, key) == 2   # MISSION_STATE.COMPLETE
+
     cash_before = srv.db.get_currency(char_id, economy.CURRENCY_CASH)
+    exp_before = srv.db.get_character(char_id)["exp"]
     # the client auto-claims a completed daily mission (Class 0)
-    await c.send_request(P.COMPLETE_MISSION, {0: "2001"})
-    claim = await c.next_push(P.RET_COMPLETE_MISSION)
+    await c.send_request(P.COMPLETE_MISSION, {0: "20001"})
+    claim = await c.next_push(P.RET_COMPLETE_MISSION, timeout=3.0)
     assert claim is not None
-    assert sproto.as_str(claim.body[0]) == "2001"
+    assert sproto.as_str(claim.body[0]) == "20001"
     assert claim.body[1] == 0
-    reward_push = await c.next_push(P.GRANT_DAILY_MISSION_REWARD)
+    reward_push = await c.next_push(P.GRANT_DAILY_MISSION_REWARD, timeout=3.0)
     assert reward_push is not None
-    # reward paid: 800 cash + 1 diamond from the Courier Run reward
-    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) \
-        == cash_before + 800
+    assert 0 in reward_push.body            # normal tier grants ride field 0
+    reward_items = [sproto.decode_typed(e, {0: "s", 1: "i", 2: "i"})
+                    for e in decode_object_array(reward_push.body[0])]
+    assert any(e[0] == "2001" for e in reward_items)   # exp tier
+    assert any(e[0] == "1001" for e in reward_items)   # cash tier
     assert srv.db.get_progress(char_id, key) == 3   # claimed
+    # the AdaptData-resolved level-1 tiers: 2001 exp + 1001 cash
+    assert srv.db.get_currency(char_id, economy.CURRENCY_CASH) > cash_before
+    assert srv.db.get_character(char_id)["exp"] >= exp_before
     await c.close()
 
 

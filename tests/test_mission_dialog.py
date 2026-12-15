@@ -10,6 +10,7 @@ Neither has a response class (fire-and-forget) — the server pushes the
 mission state / backpack / reward-tip updates.
 """
 
+import asyncio
 import os
 import sys
 
@@ -181,13 +182,21 @@ async def test_kill_mission_progress_and_complete(server):
         economy.npc_kind_for_row("604")   # register the row as a spawn kind
         srv.world.spawn_npc(604, "11", {"x": x, "y": 0, "z": z, "o": 0})
 
+        # The server also advances the REAL daily board on kills (band-1
+        # "Defeat the Enemy" rows target NpcData 604), so each kill pushes
+        # set_mission_param for the side mission AND several daily rows.
+        # Pacing a read per kill would stall on a daily param, so poll the
+        # DB (authoritative) for the side mission to reach its target.
         c.pushes.clear()
         for _ in range(4):
             await c.send_request(P.LOCAL_NPC_DIE,
                                  {0: "604", 1: x, 2: z, 3: 0})
-            await c.next_push(P.SET_MISSION_PARAM, timeout=2)
-
-        row = _mission_row(srv.db, char_id, 50001)
+        row = None
+        for _ in range(40):
+            await asyncio.sleep(0.1)
+            row = _mission_row(srv.db, char_id, 50001)
+            if row and row["progress"] == 4:
+                break
         assert row is not None and row["progress"] == 4 and row["state"] == 1
         state = await c.next_push(P.SET_MISSION_STATE, timeout=2)
         assert state is not None and state.body[1] == 2

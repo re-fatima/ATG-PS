@@ -81,7 +81,30 @@ GAME_TABLES = ("ItemData", "BadgeData", "SkillData", "SkillupgradeData",
                # slot machine: spin tier prices (SlotAutoData 1..4) + the reel
                # symbol catalog (SlotIconData) the client renders.
                "SlotAutoData", "SlotIconData",
-               "Localization")
+               "Localization",
+               # Milestone 9: the FULL Data.bundle inventory. These 54 tables
+               # were shipped but never extracted — they carry the real title
+               # ladder, daily missions, activity bosses, drop tables, level
+               # seals, relife, police/wanted, announce/notify, mission
+               # subtypes and ambient-scene tables.
+               "AIData", "ActionData", "ActivityBossData", "ActivityMapData",
+               "AnnounceData", "AttributeData", "BuffInfoData",
+               "CamRockCurveData", "CamRockData", "CarMissionBlockData",
+               "CharacterModelData", "ConsignBuyTabData",
+               "CopyMountRewardData", "DailyMissionData", "DamageBoardTypeData",
+               "EffInfoData", "EquipDrop", "FxEffectData", "LevelSealData",
+               "LoadingUIData", "MapAreaInfoData", "MapConnectInfoData",
+               "MessageData", "MissionKillNPCData", "ModelData",
+               "ModelPartData", "MonsterData", "MoveTargetMissionData",
+               "MultiDeliveryMissionData", "NPCDialogData",
+               "NPCOptionDialogData", "NPCPathData", "NotifyData",
+               "PoliceLevelData", "RandomData", "RefineLevelData",
+               "RelifeData", "SceneComponentData", "ServerData",
+               "ShowModelData", "SingleMapLockData", "SkillLabelData",
+               "SneakingMissionData", "SoundData", "StoryData",
+               "SurveyItemData", "SurveyMissionData", "TargetCarMissionData",
+               "TeamData", "TimeLimitMissionData", "TimerActivityTipsData",
+               "TitleData", "WeaponDrop")
 
 
 def _read_text_assets(path: Path) -> dict:

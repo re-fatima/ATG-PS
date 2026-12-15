@@ -534,9 +534,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         """Grant [(item_id, count)] (currency/exp -> balances/progress, others
         -> backpack) and return the granted `item` blobs for a reward toast.
 
-        RewardItem.UpdateItem dereferences a REAL ItemData row for every ID,
-        so anything that is neither a currency/exp token nor a real row is
-        dropped (and logged) instead of leaking into the backpack."""
+        The CLIENT crashes on an unknown id: `RewardItem.UpdateItem` ->
+        `new GameItem(id, ...)` -> `GetItemDataByID(id).Type` (NullReference),
+        so anything that is neither a granted token nor a REAL ItemData row
+        is dropped AND excluded from the returned toast blobs. Currency rows
+        (1001..1004) and exp/honor tokens (2001/2002) are ItemData rows in
+        this bundle, so toasts carry only ids the client can dereference.
+        """
         db = self.server.db
         granted = []
         for item_id, count in items:
@@ -552,6 +556,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             else:
                 log.warning("reward grant: dropping id %s (no ItemData row)",
                             item_id)
+                continue
             granted.append(P._enc.encode_object(
                 {0: str(item_id), 1: count}))
         return granted
@@ -5308,10 +5313,20 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         """Day-scoped progress keys so missions reset on the daily roll."""
         return "daily_mission_%d_%s" % (mid, economy.day_key())
 
-    def _push_daily_missions(self, s: Session, char_id: int) -> None:
-        """Push every daily mission's current state via send_daily_mission(530)."""
+    def _push_daily_missions(self, s: Session, char_id: int,
+                             level: int = None) -> None:
+        """Push the character's REAL daily board via send_daily_mission(530).
+
+        The board is band-matched from the real DailyMissionData table
+        (economy.daily_mission_ids_for_level) — the client only learns each
+        daily from a send_daily_mission push (AcceptMissionSucess reads
+        request.mission), so every board row the panel shows must be pushed.
+        """
         db = self.server.db
-        for mid in economy.DAILY_MISSION_IDS:
+        if level is None:
+            crow = db.get_character(char_id)
+            level = int(crow["level"]) if crow else 1
+        for mid in economy.daily_mission_ids_for_level(level):
             state = int(db.get_progress(char_id,
                                         self._daily_mission_key(mid)) or 0)
             if state >= 3:
@@ -5325,12 +5340,19 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
 
     def _check_daily_mission_map(self, s: Session, char_id: int,
                                  map_id) -> None:
-        """Bump "visit"-type daily missions whose target map is `map_id`."""
-        for mid in economy.DAILY_MISSION_IDS:
-            mdef = economy.MISSIONS.get(mid)
-            if not mdef or mdef.get("type") != "visit":
+        """Bump daily missions whose MissionData row targets `map_id`.
+
+        The "visit local residents" dailies resolve to kill targets (NPC
+        4003 etc.) and advance via _bump_kill_missions; map-targeted rows
+        (if any) bump here instead.
+        """
+        crow = self.server.db.get_character(char_id)
+        level = int(crow["level"]) if crow else 1
+        for mid in economy.daily_mission_ids_for_level(level):
+            mrow = economy.mission_row(mid)
+            if mrow is None:
                 continue
-            if str(map_id) != str(mdef.get("map_id")):
+            if str(mrow.get("TargetMapId") or "") != str(map_id):
                 continue
             self._bump_daily_mission(s, char_id, mid)
 
@@ -5347,7 +5369,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         state = int(db.get_progress(char_id, self._daily_mission_key(mid)) or 0)
         if state >= 2:
             return
-        mdef = economy.MISSIONS.get(mid)
+        mdef = economy.mission_def(mid)
         if not mdef:
             return
         key = self._daily_mission_key(mid) + "_prog"
@@ -5365,7 +5387,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         COMPLETE (MissionManager.SetMissionState -> complete_mission), so the
         payout happens in h_complete_mission via grant_daily_mission_reward.
         """
-        mdef = economy.MISSIONS.get(mid)
+        mdef = economy.mission_def(mid)
         if not mdef:
             return
         db = self.server.db
@@ -5382,30 +5404,40 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                              mid: int) -> None:
         """Pay a completed daily mission when the client sends complete_mission.
 
-        The reward rides grant_daily_mission_reward(612) (MissionPass UI,
-        `grant_daily_mission_reward_handler`); state 3 = claimed for the day.
+        The rewards ride grant_daily_mission_reward(612) (MissionPass UI,
+        `grant_daily_mission_reward_handler`): field 0 = the normal tier
+        (_show_rhdh, AdaptData-resolved for the char's level) and field 1 =
+        the premium tier (_show_rhqh) — the panel's two reward tabs, both
+        granted. State 3 = claimed for the day.
         """
         db = self.server.db
         key = self._daily_mission_key(mid)
         state = int(db.get_progress(char_id, key) or 0)
-        mdef = economy.MISSIONS.get(mid)
+        mdef = economy.mission_def(mid)
         if state != 2 or mdef is None:
             s.push(P.RET_COMPLETE_MISSION, {0: str(mid), 1: 3})
             return
         db.set_progress(char_id, key, 3)          # 3 = claimed today
         s.push(P.RET_COMPLETE_MISSION, {0: str(mid), 1: 0})
-        reward = mdef.get("reward") or {}
-        items = ([(1001, reward.get("gold") or 0),
-                  (1003, reward.get("diamond") or 0)]
-                 + list((reward.get("items") or {}).items()))
-        items = [(i, c) for i, c in items if c > 0]
+        crow = db.get_character(char_id)
+        level = int(crow["level"]) if crow else 1
+        items = economy.daily_reward_items(level, 0)
+        items2 = economy.daily_reward_items(level, 1)
+        # every payout id must be a REAL ItemData row (the client crashes on
+        # an unknown item id when RewardItem.UpdateItem reads it); the SRD
+        # rows behind _show_rhdh/_show_rhqh are audited real, but guard the
+        # boundary in case the level has no AdaptData row.
+        self._grant_reward_items(char_id, items + items2)
+        body = {}
         if items:
-            self._grant_reward_items(char_id, items)
-            s.push(P.GRANT_DAILY_MISSION_REWARD,
-                   P.encode_reward_tips(items))
+            body[0] = P.encode_reward_item_list(items)
+        if items2:
+            body[1] = P.encode_reward_item_list(items2)
+        if body:
+            s.push(P.GRANT_DAILY_MISSION_REWARD, body)
         self._sync_backpack(s, char_id)
-        log.info("char %s claimed daily mission %s (reward %r)",
-                 char_id, mid, items)
+        log.info("char %s claimed daily mission %s (rewards %r/%r)",
+                 char_id, mid, items, items2)
 
     def _day_index(self) -> int:
         return int(time.time()) // 86400
@@ -5593,6 +5625,19 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
                 s.push(P.SET_MISSION_STATE, {0: str(mid), 1: 2})
                 log.info("char %d kill mission %d complete (kill target %s)",
                          char_id, mid, npc_data_id)
+        # The real daily board ("Defeat the Enemy" / "Visit local residents"
+        # rows) is auto-accepted CLIENT-side from the send_daily_mission push
+        # and never lands in the mission table, so advance those here too.
+        crow = self.server.db.get_character(char_id)
+        level = int(crow["level"]) if crow else 1
+        for mid in economy.daily_mission_ids_for_level(level):
+            if self.server.db.get_mission(char_id, mid) is not None:
+                continue          # tracked as a regular accept — loop above
+            mrow = economy.mission_row(mid)
+            if mrow is None or str(npc_data_id) not in \
+                    economy.mission_target_npcs(mrow):
+                continue
+            self._bump_daily_mission(s, char_id, mid)
 
     # -- sign-in state -------------------------------------------------------
     # Both panels were previously wired to `h_info_burst`/fire-and-forget with
