@@ -787,13 +787,16 @@ class GuildBattleHandlersMixin:
             s.respond(msg, {})
             return
         now = int(time.time())
-        if (now % 86400) in range(times[idx - 1],
-                                  times[idx - 1]
-                                  + int(danc.get("DurationTime") or 1800)):
-            # a dance is running in the selected slot (RefreshTimeStart >0 on
-            # the slot being changed) — block the swap
-            s.respond(msg, {})
-            return
+        # only block a swap while the *currently selected* daily dance is
+        # actually running; picking a slot whose window happens to be open
+        # (but is not the active selection) is allowed.
+        cur_idx = int((g.get("dance_index") if isinstance(g, dict) else 0) or 0)
+        if 0 < cur_idx <= len(times):
+            start = times[cur_idx - 1]
+            dur = int(danc.get("DurationTime") or 1800)
+            if (now % 86400) in range(start, start + dur):
+                s.respond(msg, {})
+                return
         db.set_guild_dance_index(g["id"], idx)
         log.info("char %s set guild %s dance time slot %d",
                  row["name"], g["name"], idx)

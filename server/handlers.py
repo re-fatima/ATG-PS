@@ -2283,10 +2283,17 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         attrs = db.get_item_attr(char_id, item_id)
         quality = attrs.get("quality") or \
             (economy.ITEMS.get(item_id, {}) or {}).get("quality") or 0
+        # listing level is what ConsignItemLogic shows/filters on: the badge
+        # Lv for badges, the ItemData Level otherwise (not the enhance level).
+        irow = GD.item_table().get(int(item_id)) or {}
+        if str(irow.get("ItemType")) == "6":
+            lv = self._int((GD.badge_rows().get(str(item_id)) or {}).get("Lv"), 0) or 0
+        else:
+            lv = self._int(irow.get("Level"), 0) or 0
         db.add_currency(char_id, economy.CURRENCY_CASH, -commission)
         db.add_item(char_id, item_id, -count)
         lid = db.create_consign(char_id, item_id, count, price, time_type,
-                                item_type, quality, attrs.get("level") or 0)
+                                item_type, quality, lv)
         s.respond(msg, {})
         left = db.get_item_count(char_id, item_id)
         if left > 0:
@@ -2346,24 +2353,59 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         db = self.server.db
         ftype = self._int(msg.body.get(0), -1)
+        sub_type = self._int(msg.body.get(1), -1)
         quality = self._int(msg.body.get(2), -1)
         levelrange = self._int(msg.body.get(3), -1)
+        use_now = bool(msg.body.get(4))
         profession = self._int(msg.body.get(6), -1)
         cur_page = max(1, self._int(msg.body.get(5, 1)))
+        char_level = int(row["level"] or 0)
+        char_prof = int(row["profession"] or 0)
+        item_table = GD.item_table()
         now = int(time.time())
         rows = []
         for r in db.list_consign_market():
             if self._consign_expired(r, now):
                 continue
+            item_id = int(r["item_id"] or 0)
+            irow = item_table.get(item_id) or {}
             if ftype >= 0 and r["item_type"] != ftype:
                 continue
+            # client tab subtype (ConsignBuyTabData.SubTypeId) == the item's
+            # real ItemData.SubType (equip slot, badge color, ...).
+            if sub_type >= 0:
+                raw_sub = str(irow.get("SubType") or "").strip()
+                if raw_sub != "" and self._int(raw_sub, -1) != sub_type:
+                    continue
             if quality >= 0 and r["quality"] != quality:
                 continue
-            if levelrange >= 0 and r["level"] != levelrange:
+            # levelRange: badge tabs send the badge Lv (1..8); other tabs
+            # send a band index (0:0-29 1:30-59 2:60-89 3:90+).
+            if levelrange >= 0:
+                if ftype == 6 or str(irow.get("ItemType")) == "6":
+                    bdef = GD.badge_rows().get(str(item_id)) or {}
+                    if self._int(bdef.get("Lv"), -1) != levelrange:
+                        continue
+                else:
+                    bands = ((0, 29), (30, 59), (60, 89), (90, 999))
+                    if levelrange < len(bands):
+                        lo, hi = bands[levelrange]
+                        lv = self._int(irow.get("Level"), 0) or 0
+                        if not (lo <= lv <= hi):
+                            continue
+            job = self._sell_to_profession(item_id)
+            if profession >= 0 and job not in (None, profession):
                 continue
-            if profession > 0:
-                idef = economy.ITEMS.get(r["item_id"], {}) or {}
-                if idef.get("profession") not in (None, profession):
+            if use_now:
+                lv = 0
+                if ftype == 6 or str(irow.get("ItemType")) == "6":
+                    bdef = GD.badge_rows().get(str(item_id)) or {}
+                    lv = self._int(bdef.get("Lv"), 0) or 0
+                else:
+                    lv = self._int(irow.get("Level"), 0) or 0
+                if lv > char_level:
+                    continue
+                if job is not None and job != char_prof:
                     continue
             rows.append(r)
         max_page = max(1, (len(rows) + self._CONSIGN_PAGE - 1)
@@ -2462,6 +2504,10 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
     async def h_ask_shop_list(self, s: Session, msg) -> None:
             shop_type = msg.body.get(0, 0)
             cur_page = max(1, int(msg.body.get(1, 1)))
+            # echo the client's requested subType so PopShop/PopTopShop (which
+            # send subType=1 and route the reply on it) actually receive the
+            # page they asked for instead of being dropped/mis-routed.
+            sub_type = int(msg.body.get(3, 0) or 0)
             if shop_type == 3:
                 goods = economy.GUILD_SHOP
             else:
@@ -2482,7 +2528,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 # The shop_list field (3) is OMITTED, not None: encode_object
                 # raises on None and the client reads an absent field as
                 # HasShop_list=false (see the type-4 note above).
-                s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1, 4: 0})
+                s.push(P.RET_ASK_SHOP_LIST, {0: shop_type, 1: 1, 2: 1, 4: sub_type})
                 return
             if shop_type == 1:
                 # EQUIP_SHOP has no client-side class filter (ShopTabRootLogic
@@ -2506,7 +2552,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             max_page = max(1, -(-len(goods) // page_size))
             s.push(P.RET_ASK_SHOP_LIST, {
                 0: shop_type, 1: cur_page, 2: max_page,
-                3: sproto.encode_object_array(blobs), 4: 0,
+                3: sproto.encode_object_array(blobs), 4: sub_type,
             })
 
     async def h_buy_shop_item(self, s: Session, msg) -> None:

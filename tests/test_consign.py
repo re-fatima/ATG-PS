@@ -287,3 +287,49 @@ async def test_consign_buy_failures(server):
         assert ret is not None and ret.body[0] == 999999 and ret.body[1] == 2
     finally:
         await _close([seller, buyer])
+
+@pytest.mark.asyncio
+async def test_consign_ask_filters_subtype_profession_and_level(server):
+    """Consign tab sub-type and popup filters actually filter the market."""
+    srv, _gate, game_port = server
+    seller = buyer = None
+    try:
+        seller, sid = await login_and_pick(game_port, "CFiltS")
+        await _give_money(srv, sid, cash=20000)
+        # two equipment subtypes + a class-locked weapon + two badges
+        for iid in (10002, 10003, 20001, 50001, 50002):
+            srv.db.add_item(sid, iid, 1)
+        for iid in (10002, 10003, 20001):
+            idx = _stack_index(srv, sid, iid)
+            resp = await seller.rpc(P.CONSIGN_SALE_ITEM,
+                                    {0: idx, 1: 1, 2: 10, 3: 0, 4: 2})
+            assert resp.body == {}
+            await seller.next_push(P.RET_CONSIGN_SALE_ITEM)
+        for iid in (50001, 50002):
+            idx = _stack_index(srv, sid, iid)
+            resp = await seller.rpc(P.CONSIGN_SALE_ITEM,
+                                    {0: idx, 1: 1, 2: 10, 3: 0, 4: 6})
+            assert resp.body == {}
+            await seller.next_push(P.RET_CONSIGN_SALE_ITEM)
+
+        buyer, _bid = await login_and_pick(game_port, "CFiltB",
+                                           account=fresh_account(srv))
+
+        async def ask(body):
+            resp = await buyer.rpc(P.CONSIGN_ASK_ITEMS_INFO, body)
+            assert resp.body == {}
+            ret = await buyer.next_push(P.RET_CONSIGN_ASK_ITEMS_INFO)
+            return [sproto.decode_typed(it, CONSIGN_ITEM_SPEC)
+                    for it in decode_object_array(ret.body[0])]
+
+        got = await ask({0: 2, 1: 1, 2: -1, 3: -1, 4: False, 5: 1})
+        assert [i[2] for i in got] == ["10002"], got
+        got = await ask({0: 2, 1: -1, 2: -1, 3: -1, 4: False, 5: 1,
+                        6: 0})
+        assert [i[2] for i in got] == ["10002", "10003"], got
+        got = await ask({0: 6, 1: 0, 2: -1, 3: 1, 4: False, 5: 1})
+        assert [i[2] for i in got] == ["50001"], got
+        got = await ask({0: 6, 1: 0, 2: -1, 3: 2, 4: False, 5: 1})
+        assert [i[2] for i in got] == ["50002"], got
+    finally:
+        await _close([seller, buyer])
