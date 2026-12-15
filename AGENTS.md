@@ -21,6 +21,12 @@ revival backend + on-device runtime redirect.
   `rank_pvp_start(547)`, `real_pvp_state(548)`, `real_pvp_start(549)` → `h_noop`
   (their client handlers return null; rank/real start only call
   SceneManager.StartGame locally). Coverage audit unhandled drops 8 → 4.
+- **Protocol coverage is complete**: `ask_confirm(601)` now has `h_ask_confirm`
+  (client handler is an empty stub; the server never pushes a prompt). The
+  audit reports 19/19 RPC tags handled, 0 client->server requests without a
+  handler, and the only remaining "no body/no handler" tags are the 4
+  legitimate fire-and-forget RPCs (gather_team, request_bar_fight,
+  login_max_count, guild_battle_start).
 - **LOCK1 box flow sim-verified**: `tools/sim_client/scenarios/lock_box_flow.json`
   buys 9403+9404, opens with indexId2, decodes through Assembly-CSharp.dll.
 

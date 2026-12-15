@@ -39,6 +39,10 @@ listed per commit.
   `h_noop`: their client handlers return null after (rank/real start) calling
   `SceneManager.StartGame()` locally, no request fields, no response class.
   Removes them from the coverage audit's unhandled list (8 → 4).
+- **Last coverage gap closed**: `ask_confirm(601)` gains `h_ask_confirm` (the
+  client's `ask_confirm_handler` is an empty stub — it returns null; the
+  server never pushes a prompt and the client never emits the `{state}`
+  reply). The audit now reports 19/19 RPC tags handled, 0 missing.
 
 ## 2026-12-10 (welfare wire-map sweep, original client)
 

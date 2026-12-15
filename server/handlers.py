@@ -137,6 +137,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             P.ACCEPT_DAMGE: self.h_accept_damage,
             P.RELIFE_PLAYER: self.h_relife_player,
             P.SYNC_SKILL_INFO: self.h_sync_skill_info,
+            P.ASK_CONFIRM: self.h_ask_confirm,
             P.SKILL_LEVEL_UP: self.h_skill_level_up,
             P.CHANGE_SKILL_POSITION: self.h_change_skill_position,
             P.CHANGE_SKILL_INDEX: self.h_change_skill_index,
@@ -680,6 +681,15 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # Client acks the server's sync_skill_info (540) push with
         # {isLevelUp(0)}. Nothing to do server-side; consume the ack so it is
         # not logged as an unhandled tag.
+        pass
+
+    async def h_ask_confirm(self, s: Session, msg) -> None:
+        # ask_confirm(601) is a server->client confirm prompt
+        # {type(0), id(1 STRING), parm1(2), param2(3)}. The client's wired
+        # handler (ask_confirm_handler) is an EMPTY STUB that returns null,
+        # so the server never pushes it and the client never replies with the
+        # {state} response class. Consume the inbound tag so the protocol
+        # coverage audit's RPC list is empty; no dialog state exists to drive.
         pass
 
     async def h_update_game_server(self, s: Session, msg) -> None:
