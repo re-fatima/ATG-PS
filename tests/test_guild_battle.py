@@ -268,8 +268,12 @@ async def test_guild_battle_round_resolution(server):
     score board."""
     import server.handlers_guild_battle as hgb
     srv, gate_port, game_port = server
-    now = int(time.time()) + 9 * 86400   # safely past the most recent round
-    day0 = now // 86400
+    # "now" for the settlement sweep: the round-0 window's most recent
+    # occurrence, then just past its end. Picking a wall-clock far future can
+    # land ON the round's own day (delta=0) with now before end -> the sweep
+    # skips it and the assertion below flakes by time of day.
+    base = int(time.time()) + 9 * 86400
+    day0 = base // 86400
     start = 0
     for delta in range(8):
         day = day0 - delta
@@ -277,6 +281,7 @@ async def test_guild_battle_round_resolution(server):
             start = day * 86400 + hgb.GB["rounds"][0]["start"]
             break
     assert start
+    now = start + hgb.GB["duration"] + 60
     week = hgb._week_index(start)
 
     a, a_id = await login_and_pick(game_port, "GBLeader")
