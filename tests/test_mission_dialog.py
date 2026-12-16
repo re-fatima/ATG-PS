@@ -23,7 +23,7 @@ from server import protocol as P
 from server import sproto
 
 from tests.test_e2e import _connect, server  # noqa: F401  (pytest fixture)
-from tests.test_economy import login_and_pick
+from tests.test_economy import decode_object_array, login_and_pick
 
 
 def _mission_row(db, char_id, mission_id):
@@ -231,5 +231,57 @@ async def test_kill_mission_ignores_other_npcs(server):
         row = _mission_row(srv.db, char_id, 50001)
         assert row["progress"] == 0, "unmatched kills must not count"
         assert not any(p.type == P.SET_MISSION_PARAM for p in c.pushes)
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_class8_time_limit_chain_pays_star_milestones(server):
+    """Class-8 time-limit mission: complete_mission.parm is the earned star
+    (GetTimeLimitMissionStar). The server pays the base TimeLimit
+    ShowRewardId bundle plus, per star, the Reward1/2/3 milestone bundles —
+    all real ShowRewardData / ItemData grants (client toast crash invariant).
+    """
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "TimeLimitDawn")
+    await c.drain(0.2)
+    try:
+        # accept the Class-8 chain mission and drive it to COMPLETE
+        assert srv.db.accept_mission(char_id, 46001)
+        srv.db.set_mission_progress(char_id, 46001, 1, state=1)
+        gold_before = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+        await c.send_request(P.COMPLETE_MISSION, {0: "46001", 1: 3})
+        resp = await c.next_push(P.RET_COMPLETE_MISSION, timeout=3.0)
+        assert resp is not None
+        assert sproto.as_str(resp.body[0]) == "46001"
+        assert resp.body[1] == 0
+        tip = await c.next_push(P.SHOW_REWARD_ITEMS_TIPS, timeout=3.0)
+        assert tip is not None
+        items = [sproto.decode_typed(e, {0: "s", 1: "i", 2: "i"})
+                 for e in decode_object_array(tip.body[0])]
+        ids = {e[0] for e in items}
+        assert "2001" in ids and "1001" in ids
+        # base (70001: 1 each) + R1 47101 (1500) + R2 47201 (2500) +
+        # R3 47301 (4000) -> 8001 cash total
+        gained = (srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+                  - gold_before)
+        assert gained == 1 + 1500 + 2500 + 4000
+        # only real ItemData ids may ride the toast
+        from server import game_data as GD
+        real = {int(x) for x in GD.item_table().keys() if str(x).isdigit()}
+        assert all(int(i) in real for i in ids) and all(
+            int(i) in economy.VALID_ITEM_IDS for i in ids)
+
+        # a Class-8 complete WITHOUT parm (starless client) must not crash:
+        # it defaults to star 0 and pays only the base bundle. 46002's handle
+        # is 46001's chain NextID, so it was auto-accepted on the completion.
+        cnt2 = economy.mission_def(46002)["count"]
+        srv.db.set_mission_progress(char_id, 46002, cnt2, state=1)
+        gold2 = srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+        await c.send_request(P.COMPLETE_MISSION, {0: "46002"})
+        resp2 = await c.next_push(P.RET_COMPLETE_MISSION, timeout=3.0)
+        assert resp2 is not None and resp2.body[1] == 0
+        assert (srv.db.get_currency(char_id, economy.CURRENCY_GOLD)
+                - gold2) == 1   # base 70001 cash only
     finally:
         await c.close()

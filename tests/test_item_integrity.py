@@ -130,6 +130,37 @@ def test_currency_pseudo_rows_never_bag():
             "currency id has no currency mapping")
 
 
+def test_class8_time_limit_missions_resolve_real_rewards():
+    """Class-8 (time-limit chain) missions carry NO reward columns themselves;
+    the client (ShowRewardManager REWARD_TYPE.MISSION) and the grant path both
+    derive the payout from the TimeLimitMissionData row (TimeLimitId ->
+    ShowRewardId). Every 460xx chain row must resolve to a real SRD id whose
+    items are all real ItemData rows, never the (1001, 0) placeholder."""
+    real_srd = {str(r.get("ID")) for r in
+                (GD.game_tables().get("ShowRewardData") or [])}
+    tl = {(str(r.get("ID"))): str(r.get("ShowRewardId") or "")
+          for r in (GD.game_tables().get("TimeLimitMissionData") or [])}
+    real = {int(x) for x in GD.item_table().keys() if str(x).isdigit()}
+    bad = []
+    for r in (GD.game_tables().get("MissionData") or []):
+        if str(r.get("Class")) != "8":
+            continue
+        mid = r.get("ID")
+        mdef = economy.mission_def(int(mid))
+        items = mdef.get("reward", {}).get("_items") or []
+        if not items or any(i == 1001 and c == 0 for i, c in items):
+            bad.append((mid, "placeholder"))
+            continue
+        tlsrid = tl.get(str(r.get("TimeLimitId") or ""), "")
+        expect = [tuple(x) for x in GD.show_reward_items(tlsrid)]
+        if items != expect:
+            bad.append((mid, "not the TimeLimit ShowRewardId"))
+        for iid, cnt in items:
+            if int(iid) not in real:
+                bad.append((mid, iid))
+    assert not bad, ("Class-8 mission rewards unresolved: " + repr(bad[:20]))
+
+
 def test_every_numeric_mission_row_resolves_and_pays_good_ids():
     """Full MissionData coverage: every numeric row is addressable through
     mission_def() AND its ShowReward payout contains only real ItemData rows

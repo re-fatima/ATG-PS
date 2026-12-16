@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-10 (Class-8 time-limit mission payouts + SRD count default)
+
+- **Class-8 (TimeLimit) chain missions now pay REAL rewards.** The 60
+  `MissionData` Class-8 rows (`46001`-`46060`) carry no reward columns of
+  their own — the client's `ShowRewardManager` (REWARD_TYPE.MISSION) resolves
+  a Class-8 mission's payout from its `TimeLimitMissionData` row
+  (`TimeLimitId` -> `ShowRewardId`). `economy._mission_show_reward_id` now
+  falls back to that row, so `mission_def(46001..46060)` pays the real
+  70001 exp+cash bundle instead of the `(1001,0)` placeholder.
+- **`complete_mission` star milestones:** the Class-8 client sends its earned
+  star score (`GetTimeLimitMissionStar`: rest >= Reward3/2/1Time -> 3/2/1) in
+  `complete_mission.parm`. `h_complete_mission` now stacks the
+  `TimeLimitMissionData` Reward1/Reward2/Reward3 bundles
+  (47101/47201/47301-family exp+cash) onto the base payout per star. The
+  accept-time already rides `parm[7]` in `encode_mission_state`, which drives
+  the client's TimeLimit countdown and rest-time star computation.
+- **`show_reward_items` defaults missing counts to 1** (matching
+  `economy._show_reward`). Drop-style SRD rows (e.g. 70001, the 302xx tool
+  packs — 183 item slots had empty counts) previously resolved to NO items
+  and silently dropped their grants from missions/levels/dailies/escorts.
+- New tests: `test_class8_time_limit_missions_resolve_real_rewards`
+  (item_integrity) + `test_class8_time_limit_chain_pays_star_milestones`
+  (mission_dialog, wire path).
+
 ## 2026-12-10 (protocol sweep — team-copy confirm relay)
 
 - **`notify_confirm_state` (603) is now emitted — the last reachable gap in

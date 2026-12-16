@@ -624,8 +624,13 @@ def show_reward_items(show_id) -> list:
             for k in range(1, 9):
                 iid = (r.get("Item%d" % k) or "").strip()
                 cnt = (r.get("ItemCount%d" % k) or "").strip()
-                if iid.isdigit() and cnt.isdigit():
-                    items.append((int(iid), int(cnt)))
+                # Drop-style rows (e.g. SRD 70001 exp+gold, the 302xx tool
+                # packs) and single-item rows omit ItemCount; the client's own
+                # ShowRewardData.CountList defaults to -1. The grant reads are
+                # count->1 (economy._show_reward already does this) so the
+                # server never silently drops an item from a payout.
+                if iid.isdigit():
+                    items.append((int(iid), int(cnt) if cnt.isdigit() else 1))
             _SHOW_REWARD[r["ID"]] = items
     return _SHOW_REWARD.get(str(show_id), [])
 

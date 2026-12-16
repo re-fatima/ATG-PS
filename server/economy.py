@@ -684,14 +684,47 @@ def mission_target_npcs(row: dict) -> set:
     return out
 
 
+def time_limit_mission_bonus(mission_id, star: int) -> list:
+    """Class-8 time-limit chain STAR-milestone payout (the base ShowRewardId
+    bundle is granted separately via the mission's own reward). star is what
+    the client sends in complete_mission.parm (GetTimeLimitMissionStar: rest
+    >= Reward3Time -> 3, >= Reward2Time -> 2, >= Reward1Time -> 1, else 0),
+    so faster completions stack Reward1/2/3 milestone bundles."""
+    row = mission_row(str(mission_id))
+    if row is None or str(row.get("Class")) != "8":
+        return []
+    tlid = str(row.get("TimeLimitId") or "")
+    tlr = next((r for r in (GD.game_tables()
+                            .get("TimeLimitMissionData") or [])
+                if str(r.get("ID")) == tlid), None)
+    if tlr is None:
+        return []
+    items = []
+    for col, need in (("Reward1", 1), ("Reward2", 2), ("Reward3", 3)):
+        if star < need:
+            continue
+        rid = str(tlr.get(col) or "")
+        if rid.isdigit():
+            items.extend(GD.show_reward_items(rid))
+    return items
+
+
 def _mission_show_reward_id(row: dict) -> str:
     """The ShowRewardData id for a mission: explicit ShowRewardId, else the
     XD/QJ/NQS column (the main chain's three difficulty variants all point
-    to the same bundle, so the first non-empty is used)."""
+    to the same bundle, so the first non-empty is used). Class-8 time-limit
+    chain rows carry no direct reward in the export — their payout comes from
+    the TimeLimitMissionData row (TimeLimitId -> ShowRewardId), e.g. the
+    460xx main line resolves to SRD 70001 (exp + gold)."""
     for k in ("ShowRewardId", "XDShowID", "QJShowID", "NQSShowID"):
         v = str(row.get(k) or "").strip()
         if v.isdigit():
             return v
+    tlid = str(row.get("TimeLimitId") or "").strip()
+    if tlid.isdigit():
+        for tlr in GD.game_tables().get("TimeLimitMissionData") or []:
+            if str(tlr.get("ID")) == tlid:
+                return str(tlr.get("ShowRewardId") or "").strip()
     return ""
 
 

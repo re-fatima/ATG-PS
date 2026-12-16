@@ -1931,6 +1931,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 3})
             return
         s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 0})
+        # Class-8 time-limit chain: complete_mission.parm is the earned star
+        # score (GetTimeLimitMissionStar); stack the milestone bundles (R1..R3)
+        # onto the base TimeLimit ShowRewardId payout before granting.
+        if int(mdef.get("class") or 0) == 8:
+            star = self._int(msg.body.get(1)) or 0
+            star = max(0, min(3, star))
+            bonus = economy.time_limit_mission_bonus(mission_id, star)
+            if bonus:
+                base = list(mdef.get("reward", {}).get("_items") or [])
+                mdef["reward"]["_items"] = base + bonus
         # pay out and remove the mission (rewards push after the response)
         self.server.db.finish_mission(char_id, mission_id)
         self._grant_mission_rewards(s, char_id, mdef.get("reward", {}))
