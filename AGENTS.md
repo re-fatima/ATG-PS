@@ -43,10 +43,35 @@ revival backend + on-device runtime redirect.
   (34001) chain through real SRD; 49001/503xx/323xx/333xx are drop-table
   pointers that resolve to nothing in the bundle and are server-computed.
 - `RankPVPLineReward.ShowRewardInfo` reads `LadderRewardData.ShowRewardID`
-  (33201..33210 → 1002 ingots×10-50 + 2002 honor×30-300) as the rank-band
-  preview; the per-fight ReputationWin/Lose SRDs (33001/33101) are ABSENT
-  from the Data.bundle, so the server's per-win cash/diamond reward is a
-  documented reconstruction, not table-derived.
+  — **all ten 33201..33210 `ShowRewardData` rows EXIST** (arena rank daily
+  settlement "竞技场排名_日结": 1002 ingots×10-50 + 2002 honor×30-300); the
+  rank panel is client-local (`RankPVPRewardRootLogic` reads the tables, no
+  RPC). `ReputationWin/Lose` (33001/33101) and `DropID` (33301) reference NO
+  exported table (33001/33101 unused by the panel; 33301 a drop-table
+  pointer) — the server's per-win cash/diamond reward is a documented
+  reconstruction, not table-derived. `LadderDailyReward` (100 rows,
+  RankPos 1..100, all `Rewards:'1'`) is a server-side daily-settlement table
+  with no client-visible claim/receipt push identifiable → documented gap.
+
+## Latest changes (2026-12-10, escort convoy 620/621 + level-seal fix)
+
+- **Escort/robbery runs are now server-visible.** Accepting a Class-4/5
+  mission spawns the real convoy NPC (NpcData 99999 "护送NPC/EscortNPC", map
+  = EscortData.MapId) and pushes `send_escort_info(621)` `{npcid, lineIndex,
+  mapInfoId}`; `complete_mission` pays the per-level payout AND pushes
+  `grant_activity_reward(620)` `{type = EscortData.Type (1/2), state 1, win
+  true, items}` so the real client's `grant_activity_reward_handler` shows
+  MissionPass/CopyFail with real ItemData blobs. The 620 item blobs are
+  asserted real-ItemData in `test_escort_convoy_spawn_and_activity_result`.
+- **Level seal reported inactive.** `sync_common_data(614)` now sends
+  `server_level = config.MAX_LEVEL` + a future `start_time` (next-seal
+  countdown). Without the tags the client's `ServerLevelSealRatio()` assumed
+  server level 0 → past level ~4 it INHIBITED displayed exp via
+  `LevelSealData[(level)]` (inhibit <1.0); with a future start_time it returns
+  1.0 across the whole level range (`test_sync_common_data_carries_seal_state`).
+- Rank-pvp `RANK_PVP` per-win values remain a documented reconstruction (no
+  per-win table exists; `LadderRewardData`/`LadderDailyReward` are the only
+  rank reward data).
 
 ## Latest changes (2026-12-10, full MissionData coverage + item-id guardrails)
 

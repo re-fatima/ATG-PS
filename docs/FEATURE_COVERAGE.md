@@ -247,8 +247,9 @@ guessed:
 - **`sample_copy_result` (613) / `sample_activity_result` (685)** — legacy
   end-of-run result pushes; `copy_scene_result` (552) already carries the
   live run's rewards.
-- **`send_escort_info` (621) / `grant_activity_reward` (620)** — escort/
-  robbery convoy, blocked on the spawn-trigger evidence gap (above).
+- **`send_escort_info` (621) / `grant_activity_reward` (620)** — *emitted
+  now* on escort/robbery accept + complete (see the Escort convoy gap bullet
+  above).
 - **`show_player_damage_board` (687)** — `DAMAGEBOARD_TYPE.PLAYER_HP_UP`
   (+heal) floating text; cosmetic. Healing already rides `aoi_update_attribute`.
 
