@@ -1802,6 +1802,27 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             return
         if mdef.get("type") == "escort":
             economy.escort_pool_consume(self.server.db, char_id, escort_did)
+            # Start the convoy: spawn the real EscortNPC (NpcData 99999) on the
+            # EscortData.MapId line and push send_escort_info(621) so the
+            # client's escort-mission params point at it and its camp flips to
+            # PLAYER_FRIEND_NPC (send_escort_info_handler sets params 1-3 and
+            # finds/refriends the scene obj). Harmless when the player is not
+            # on that map yet — the handler only SetParams + FindObjInScene.
+            import server.game_data as _GDA
+            erow = _GDA.escort_by_id(
+                mdef.get("reward", {}).get("escort", ""))
+            e_map = str((erow or {}).get("MapId") or "109")
+            try:
+                economy.npc_kind_for_row("99999")
+                convoy = self.server.world.spawn_npc(
+                    99999, e_map, {"x": 10.0, "y": 0.0, "z": 0.0, "o": 0.0})
+                self.server.world.broadcast_raw(
+                    e_map, P.NPC_CREATE,
+                    P.encode_npc_create(convoy.blob()))
+                s.push(P.SEND_ESCORT_INFO, {
+                    0: convoy.npc_id, 1: 1, 2: e_map})
+            except (KeyError, ValueError):
+                log.warning("escort accept: convoy spawn unavailable")
         # v235 (dataVersion >= 184) AcceptMissionSuccess(request.mission):
         # field 3 MUST carry the ownmission blob or the accept handler NREs.
         s.push(P.RET_ACCEPT_MISSION, {
@@ -1861,8 +1882,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if mdef.get("type") == "escort":
             s.push(P.RET_COMPLETE_MISSION, {0: str(mission_id), 1: 0})
             self.server.db.finish_mission(char_id, mission_id)
-            self._grant_escort_reward(
+            items = self._grant_escort_reward(
                 s, char_id, mdef.get("reward", {}).get("escort", ""))
+            # grant_activity_reward(620): the run's convoy-result push. The
+            # client's grant_activity_reward_handler shows MissionPass/CopyFail
+            # with these item blobs for type 1 (escort) / 2 (robbery), then
+            # marks the mission COMPLETE locally.
+            if items:
+                import server.game_data as _GD620
+                erow = _GD620.escort_by_id(
+                    mdef.get("reward", {}).get("escort", ""))
+                atype = 2 if int((erow or {}).get("Type") or 1) == 2 else 1
+                s.push(P.GRANT_ACTIVITY_REWARD, {
+                    0: atype, 1: 1, 2: True,
+                    3: sproto.encode_object_array(
+                        [P.encode_reward_item(i, c) for i, c in items])})
             self._sync_missions(s, char_id)
             self._sync_backpack(s, char_id)
             log.info("char %d completed escort/robbery mission %d",
@@ -1900,12 +1934,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         show_id = _GD.adapt_show_id(level, erow.get("ShowRewardId") or "")
         items = _GD.show_reward_items(show_id)
         if not items:
-            return
+            return items
         self._grant_reward_items(char_id, items)
         if any(iid == self._EXP_ITEM
                or _GD.currency_item_currency(iid) is not None
                for iid, _ in items):
             self._refresh_attr_push(s, char_id)
+        return items
 
     async def h_abandon_mission(self, s: Session, msg) -> None:
         row = self._require_char(s)

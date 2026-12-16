@@ -245,6 +245,49 @@ async def test_escort_mission_pool_and_claim(server):
 
 
 @pytest.mark.asyncio
+async def test_escort_convoy_spawn_and_activity_result(server):
+    """The convoy run is server-visible: accepting a Class-4/5 mission spawns
+    the real EscortNPC (NpcData 99999) on the EscortData.MapId and pushes
+    send_escort_info(621) {npcid, lineIndex, mapInfoId}; completing it pushes
+    grant_activity_reward(620) {type, state, win, items} whose item blobs all
+    carry real ItemData ids (the RewardItem box renders them)."""
+    ALLOWED = set(economy.ITEMS) | {1001, 1002, 1003, 1004, 2001, 2002, 2003}
+    REWARD_ITEM_SPEC = {0: "s", 1: "i", 2: "i"}
+    srv, _gate, game_port = server
+    c, char_id = await login_and_pick(game_port, "Conv")
+    try:
+        # accept a ROBBERY (EscortData row 30002, Type=2, MapId=109)
+        resp = await c.push_rpc(
+            P.ACCEPT_MISSION, {0: "30002"},
+            P.RET_ACCEPT_MISSION)
+        assert resp.body[2] == 0
+        esc = await c.next_push(P.SEND_ESCORT_INFO, 3)
+        assert esc is not None
+        assert esc.body[1] == 1 and esc.body[2] == "109"
+        npcid, map_id = esc.body[0], esc.body[2]
+        convoy = srv.world.get_npc(map_id, npcid)
+        assert convoy is not None and convoy.kind == 99999
+
+        # completing the run pushes grant_activity_reward now
+        resp = await c.push_rpc(
+            P.COMPLETE_MISSION, {0: "30002"},
+            P.RET_COMPLETE_MISSION)
+        assert resp.body[1] == 0
+        gar = await c.next_push(P.GRANT_ACTIVITY_REWARD, 3)
+        assert gar is not None
+        assert gar.body[0] == 2, "robbery -> activity type 2"
+        assert gar.body[1] == 1           # state
+        assert gar.body[2] is True        # win
+        blobs = gar.body[3]
+        assert blobs, "result box items present"
+        for b in blobs:
+            it = sproto.decode_typed(b, REWARD_ITEM_SPEC)
+            assert int(it[0]) in ALLOWED, "620 item id is real ItemData"
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_sign_and_enter_bar_fight(server):
     """sign_bar_fight(282) -> activity state 1->2 -> enter_bar_fight(207).
 
