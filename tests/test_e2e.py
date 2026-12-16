@@ -324,11 +324,13 @@ async def test_full_login_flow(server):
     assert general[0] == "TestGangster"
 
     # --- pick the character ---
-    # v235 success reply carries {0: 1} (a completion flag, not an errno —
-    # captured from the working server). An empty body would leave the
-    # client's PickResponse without the completion it waits for.
+    # v235 success reply carries the configured pick errno. The default
+    # errno=0 is the client's designed success flag (PickResponse then
+    # self-handoffs via LeaveGame + login-scene re-entry); the sim harness
+    # overrides ATG_PICK_ERRNO=1 to keep its single connection. An empty
+    # body would leave the client's PickResponse without its completion.
     resp = await g.rpc(P.CHARACTER_PICK, {0: char_id})
-    assert resp.body == {0: 1}
+    assert resp.body == {0: config.PICK_RESPONSE_ERRNO}
 
     # --- enter map ---
     resp = await g.rpc(P.ENTER_MAP, {0: "11", 1: 0, 2: 1})

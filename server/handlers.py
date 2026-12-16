@@ -1017,12 +1017,23 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.picked_character = row
         self.server.register_session(row["id"], s)
         self.server.db.set_current_character(row["account_id"], char_id)
-        # v235 pick response is {0: 1} (captured from the working server: a
-        # 16-byte success reply with field 0 = 1). An EMPTY body leaves the
-        # client's PickResponse without the completion it expects and the
-        # loading screen never finishes. (field 0 here is a flag, not errno —
-        # the real client proceeds past {0:1}.)
-        s.respond(msg, {0: 1})
+        # v235 pick success reply. errno=0 (default) is the client's designed
+        # handoff: PickResponse calls LeaveGame + LoadScene(0) and the client
+        # re-enters via the menu's auto login + auto re-pick — dialog-free.
+        # errno=1 keeps the client on this connection and world entry must
+        # complete here (sim harness). An EMPTY body leaves PickResponse
+        # without its completion and the loading screen never finishes.
+        s.respond(msg, {0: config.PICK_RESPONSE_ERRNO})
+        # Legacy saves created before the mission-seed fix have an EMPTY
+        # mission table, so the quest HUD/panel would show nothing (the main
+        # quest is driven by an accepted Class-1 mission). Backfill the
+        # chain start for low-level empty saves once, here at pick time (NOT
+        # in every _sync_missions — that would re-grant a just-completed
+        # mission before the completion handler accepts its successor).
+        # h_character_create already seeds 1001 for new characters.
+        if not self.server.db.list_missions(row["id"]) \
+                and int(row["level"] or 1) <= 5:
+            self.server.db.accept_mission(row["id"], 1001)
         # baseline syncs right after pick: skills + friends + storage
         self._sync_skills(s, row["id"])
         await self._push_friend_info(s)

@@ -31,6 +31,49 @@ def _mission_row(db, char_id, mission_id):
 
 
 @pytest.mark.asyncio
+async def test_pick_backfills_main_quest_for_empty_low_level_save(server):
+    """A legacy save with an EMPTY mission table gets the main-story chain
+    start re-granted at character_pick, so the quest HUD shows something
+    (the client only renders the panel from accepted Class-1 missions)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "DialogFaye")
+    try:
+        # wipe the seeded chain to emulate a pre-fix save
+        srv.db.finish_mission(char_id, 1001)
+        assert _mission_row(srv.db, char_id, 1001) is None
+        c.pushes.clear()
+
+        # re-picking the character must backfill 1001 (level 1, empty table)
+        await c.send_request(P.CHARACTER_PICK, {0: char_id})
+        await c.drain(0.3)
+        assert _mission_row(srv.db, char_id, 1001) is not None, \
+            "low-level empty save must regain the main quest on pick"
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
+async def test_pick_keeps_high_level_empty_save_chainless(server):
+    """High-level saves that have long finished the starter chain must NOT be
+    regressed to mission 1001 by the pick-time backfill (level gate)."""
+    srv, gate_port, game_port = server
+    c, char_id = await login_and_pick(game_port, "DialogGwen")
+    try:
+        srv.db.add_exp(char_id, 10 ** 18)   # farm straight to the level cap
+        srv.db.finish_mission(char_id, 1001)
+        assert _mission_row(srv.db, char_id, 1001) is None
+        assert srv.db.get_character(char_id)["level"] > 5
+        c.pushes.clear()
+
+        await c.send_request(P.CHARACTER_PICK, {0: char_id})
+        await c.drain(0.3)
+        assert _mission_row(srv.db, char_id, 1001) is None, \
+            "level-gated backfill must leave progressed saves chainless"
+    finally:
+        await c.close()
+
+
+@pytest.mark.asyncio
 async def test_update_misison_parm_advances_substeps(server):
     srv, gate_port, game_port = server
     c, char_id = await login_and_pick(game_port, "DialogBob")

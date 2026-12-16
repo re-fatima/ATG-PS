@@ -27,13 +27,22 @@ ADVERTISE_PORT = int(os.environ.get(
 
 DB_PATH = os.environ.get("ATG_DB_PATH", "atg_server.db")
 
-# v235 gate -> game handoff. After character_pick the client does NOT finish
-# the scene load on the gate connection; it opens a fresh game connection only
-# after the gate closes. The server arms a short close on the gate so the
-# client reconnects and map_readys there (world entry re-kicked by h_map_ready).
-# Disabled for the pytest/sim harness, which keeps a single connection alive
-# without ever entering the world.
+# v235 gate -> game handoff. When the pick response's errno is NOT 0 the
+# client keeps its connection open, so the server must close it to force the
+# fresh game connection (without the close the loading bar parks at 90-98%;
+# the strict boot-stuck case is when world entry is left half-done). With the
+# default PICK_RESPONSE_ERRNO=0 the client self-handoffs (PickResponse calls
+# LeaveGame + LoadScene(0) -> MenuScene auto-reconnect -> auto-pick), so this
+# close is normally a no-op (the session is already closed). Disabled for the
+# pytest/sim harness, which keeps a single connection alive.
 GATE_HANDOFF_CLOSE = os.environ.get("ATG_GATE_HANDOFF", "1") != "0"
+
+# character_pick success reply value. errno=0 is the v235 client's designed
+# "pick succeeded" flag: PickResponse then tears the connection down itself
+# (LeaveGame -> login scene -> auto reconnect + auto re-pick), which is the
+# original, dialog-free flow. errno=1 makes the client keep the connection and
+# wait for world entry on it (used by the single-connection sim harness).
+PICK_RESPONSE_ERRNO = int(os.environ.get("ATG_PICK_ERRNO", "0"))
 
 GAME_VERSION = "1.012.017"
 DATA_VERSION = os.environ.get("ATG_DATA_VERSION", "235")

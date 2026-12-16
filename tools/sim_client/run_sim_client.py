@@ -530,8 +530,12 @@ def main(argv=None):
     base_env["ATG_BIND_HOST"] = "127.0.0.1"
     base_env["ATG_ADVERTISE_IP"] = "127.0.0.1"
     # The harness keeps its single connection alive without entering the world,
-    # so the v235 gate->game handoff close must stay off here.
+    # so the v235 gate->game handoff close must stay off here. Scenarios also
+    # assert the pick reply errno=1 (the client keeps THIS connection and
+    # world entry must complete on it) — the shipped default errno=0 makes the
+    # client self-handoff to a fresh connection, which the harness can't do.
     base_env["ATG_GATE_HANDOFF"] = "0"
+    base_env["ATG_PICK_ERRNO"] = "1"
     # The scenarios were authored against the level-80 default world. Pin the
     # harness to that world explicitly; a scenario's top-level "env" block may
     # override any ATG_* server variable.

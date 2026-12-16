@@ -2250,6 +2250,26 @@ line_count). Session-acK replies with `i`/`oa` bodies are safe.
   `_ec_int` tolerates int cells. Regression tests added under
   `tests/test_equip_inhert.py` (fail pre-fix).
 
+## Latest changes (2026-12-10, dialog-free login handoff)
+
+- **`character_pick` replies `errno=0` by default** (`config.PICK_RESPONSE_ERRNO`
+  = `ATG_PICK_ERRNO`, default 0). The v235 client's `NetManager.PickResponse`
+  takes the errno==0 branch on SUCCESS: it closes the wait box, calls
+  `LeaveGame()` (client-initiated disconnect — never pops the "network
+  unstable / Reconnect" box), loads the Login scene, then the menu auto-login
+  re-verfies and auto-re-picks the current character on a fresh game
+  connection where world entry + `map_ready` run. THIS is the original,
+  dialog-free handoff. The old `{0:1}` reply matched no client branch, so the
+  server had to force-close the connection and the user saw the "Reconnect"
+  dialog after every account creation/login. The sim harness and pytest
+  single-connection paths set `ATG_PICK_ERRNO=1` so world entry completes on
+  one socket (scenarios assert errno 1); the shipped default is 0.
+- **Main-quest backfill at pick.** `h_character_pick` re-grants chain-start
+  mission 1001 for EMPTY mission tables on low-level (<=5) saves only, so
+  pre-seed characters show a main quest again. Deliberately NOT in
+  `_sync_missions` (that would re-grant a just-completed mission before
+  `h_update_misison_complete` accepts its successor 1002).
+
 ## Latest changes (2026-12-10, dev-canonical skill bar + runtime ready)
 
 - **Skill bar matches the dev template exactly (bar fixed).** The v235
