@@ -3,6 +3,51 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, real daily board + reward-id invariant pinned)
+
+- **The daily-mission board is now the REAL 144-row DailyMissionData.**
+  `DAILY_MISSION_IDS` was the legacy 2001 register: `daily_mission_ids_for_level`
+  returns the DailyMissionData daily ids whose `LevelMin..LevelMax` contain the
+  character's level (band 1 = 20001..20020 + 29001/29101..29103; band 80 =
+  20101..20120 + 29006/29116..29118). `daily_reward_items(level)` resolves the
+  per-level `_show_rhdh`/`_show_rhqh` AdaptData `DorpKeyDic` keys → real
+  ShowRewardData rows → real ItemData ids. `_claim_daily_mission` pays BOTH
+  tiers through `grant_daily_mission_reward(612)` (field 0 = rhdh value, 1 =
+  rhqh value as `encode_reward_item_list` object arrays).
+- **Daily objectives are actually completable in-world.** `_mission_npc_spawns`
+  registers + spawns the real NpcData rows that band-1 "Defeat the Enemy"
+  (LogicIDs 2001/2008 -> npc 602/605) and "Visit local residents" targets name,
+  on their `TargetMapId` maps; `_bump_kill_missions` advances the level-band
+  dailies (same set_mission_param(524)/set_mission_state(523) pushes as side
+  missions). Confirmed by an end-to-end kill→complete→claim test
+  (`test_game_systems.py: test_daily_kill_claim_pays_adapt_rewards`).
+- **Reward-id invariant verified across the WHOLE export, pinned by tests.**
+  `tests/test_item_integrity.py` now asserts (a) every `Item1..8` in every one
+  of the 1987 ShowRewardData rows is a real ItemData id, and (b) every
+  `ItemID*`/`ItemN` grant column in EVERY table is a real ItemData id. The only
+  offender in the whole export is the CopySceneRewardData dev-leftover row
+  (ID "1", Item1="1") — enumerated in `_UNUSED_TABLE_ARTIFACTS`; the server
+  never reads that table. SurviveBattle 323xx / WildBoss 503xx / ActivityBoss
+  49001 / LadderReward 33301+33001/33101 are server-side-computed drop-table
+  pointers in the original game (per Audited tables, not ItemData rows) — the
+  server never emits them as rewards (survive/wild pay scaled gold/exp;
+  `_grant_reward_items` drops+logs anything unresolvable and now EXCLUDES it
+  from the toast blobs so a future emitter can't crash RewardItem.UpdateItem).
+- **kill-mission pacing note**: the daily loop pushes a set_mission_param per
+  daily target too, so `test_kill_mission_progress_and_complete` polls the DB
+  for progress==4 instead of reading one param per kill.
+
+## Verified (do not re-audit)
+
+- All 1987 ShowRewardData rows' items are real ItemData; MultiTower boxes
+  (34001) chain through real SRD; 49001/503xx/323xx/333xx are drop-table
+  pointers that resolve to nothing in the bundle and are server-computed.
+- `RankPVPLineReward.ShowRewardInfo` reads `LadderRewardData.ShowRewardID`
+  (33201..33210 → 1002 ingots×10-50 + 2002 honor×30-300) as the rank-band
+  preview; the per-fight ReputationWin/Lose SRDs (33001/33101) are ABSENT
+  from the Data.bundle, so the server's per-win cash/diamond reward is a
+  documented reconstruction, not table-derived.
+
 ## Latest changes (2026-12-10, full MissionData coverage + item-id guardrails)
 
 - **All mission ids are now real MissionData rows.** `economy.MISSIONS` is
