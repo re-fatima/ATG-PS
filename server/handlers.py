@@ -1112,16 +1112,31 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
         # Without this push those buttons stay hidden even at level 80.
-        # server_level(12)/start_time(13) drive PlayerCommonData.
+        # server_level(13)/start_time(14) drive PlayerCommonData.
         # ServerLevelSealRatio(): the client assumes ServerLevel=0 when the
         # tags are absent, so past level ~4 it starts INHIBITING displayed exp
         # (LevelSealData ID = level diff, inhibit < 1.0). Send a future
         # start_time (next-seal countdown) so the seal reports inactive
         # (ratio 1.0) across the whole 1..MAX_LEVEL range.
+        #
+        # WIRE TAGS ARE OFFSET BY +1 for tags 2..14 (tag 1 is deprecated on
+        # the wire and the decompiled encode/decode both use 2..14): 2 =
+        # time_offset, 3 = daily_mission_refresh_time, 4 = pvp_scale, 9 =
+        # func_info (map), 12 = seed (InitRandom), 13 = server_level,
+        # 14 = start_time. The old spec used property numbers (1/2/3/12/13),
+        # which landed the pvp_scale value in daily_mission_refresh_time and
+        # the start_time in server_level — PvpScale read 0 in PvP damage and
+        # the seal never reported inactive.
         now = int(time.time())
         s.push(P.SYNC_COMMON_DATA, {
-            0: now, 1: 0, 2: 0, 3: 10000,
-            12: config.MAX_LEVEL, 13: now + 31536000})
+            0: now,
+            2: 0,                       # time_offset
+            3: 10000,                   # daily_mission_refresh_time (dev value)
+            4: 10000,                   # pvp_scale (1.0)
+            12: random.getrandbits(31),  # seed feeds the client LCG
+            13: config.MAX_LEVEL,       # server_level (no active seal)
+            14: now + 31536000,         # start_time in the future
+        })
         # populate the EQUIP_BACKPACK container (the Bag) with the character's
         # items; without this the bag is empty at spawn.
         self._sync_backpack(s, wp.char_id)

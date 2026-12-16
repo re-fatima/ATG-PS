@@ -196,6 +196,33 @@ def test_every_showreward_item_ref_is_a_real_itemdata_row():
                      + repr(bad[:20]))
 
 
+def test_reward_item_encoder_never_emits_unknown_ids():
+    """The toast choke point (encode_reward_item -- every show_reward_items
+    tips / grant_activity_reward / copy_scene_result / tiantti_result item
+    rides it) must return None for any id without a real ItemData row and a
+    blob for every real + currency/token id. encode_object_array skips None,
+    so a caller that forgets to filter still never emits a crashing blob."""
+    from server import protocol as P
+    from server import sproto
+    real = {int(x) for x in GD.item_table().keys() if str(x).isdigit()}
+    for iid in list(real)[:50] + [1001, 1002, 1003, 1004,
+                                  2001, 2002, 30001, 50001]:
+        assert P.encode_reward_item(iid, 1) is not None, iid
+    for iid in (999999, 33001, 33302):
+        assert P.encode_reward_item(iid, 1) is None, iid
+        # the array encoder must drop the None, not emit an empty element
+        blob = sproto.encode_object_array([P.encode_reward_item(iid, 1)])
+        assert blob == b"", "unknown reward id leaked into an object array"
+    # mixing valid + invalid drops only the invalid (no crash, no ghost blob)
+    mixed = sproto.encode_object_array([
+        P.encode_reward_item(1001, 5),
+        P.encode_reward_item(999999, 5),
+        P.encode_reward_item(2001, 10)])
+    assert mixed.count(b"\x00\x00\x00\x00") == 0, "empty elements emitted"
+    arr = P.encode_reward_item_list([(1001, 5), (999999, 5), (2001, 10)])
+    assert len(arr) >= 0
+
+
 def test_multitower_tower_slot_boxes_resolve_safely():
     """MultiTower box / Tower / Slot reward pointers must resolve to a
     ShowRewardData row (whose items the above test pins real) — OR be a raw

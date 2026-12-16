@@ -10,7 +10,10 @@ and arrays) are pre-encoded with the helpers in `sproto.py` and passed as
 from . import game_data as GD
 from . import sproto as _enc
 
+import logging
 import time
+
+log = logging.getLogger(__name__)
 
 # --- protocol tags (from Protocol.*.cs) ------------------------------------
 VISITOR = 2
@@ -1418,9 +1421,12 @@ RESPONSE_SPECS = {
     GUILD_BATTLE_FINISH_INFO: {0: "o"},   # guild_battle_score_info blob
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>
-    # serverTime(0), time_offset(1), daily_mission_refresh_time(2),
-    # pvp_scale(3), func_info(8), server_level(12), start_time(13)
-    SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i", 12: "i", 13: "i"},
+    # WIRE tags (client sync_common_data.request decode; tag 1 is deprecated):
+    #   serverTime(0) time_offset(2) daily_mission_refresh_time(3) pvp_scale(4)
+    #   func_info(9, map) push(10) guildId(11) seed(12) server_level(13)
+    #   start_time(14)
+    SYNC_COMMON_DATA: {0: "i", 2: "i", 3: "i", 4: "i", 9: "om", 10: "i",
+                       11: "i", 12: "i", 13: "i", 14: "i"},
     RET_GUILD_CREATE: {0: "o", 1: "i"},        # guild_info obj, state
     RET_GUILD_JOIN: {0: "i"},                  # guildId
     RET_GUILD_LEAVE: {0: "i", 1: "i"},         # guildId, dismissTime
@@ -1879,13 +1885,22 @@ def encode_update_item(container: int, index_id: int, gameitem=None) -> dict:
     return body
 
 
-def encode_reward_item(item_id, count: int, quality: int = 0) -> bytes:
+def encode_reward_item(item_id, count: int, quality: int = 0):
     """show_reward_items_tips item: SprotoType.item =
     {itemId(0) STRING, itemCount(1) int, quality(2) int}.
 
     NB itemId is a *string* here (DataManager.GetItemDataByID takes a string);
     sending it as an int makes the client's reward popup fail to parse.
+
+    Returns None (never a blob) for ids missing from the real ItemData table:
+    `RewardItem.UpdateItem` -> `new GameItem(id, ...)` -> GetItemDataByID
+    NullReference crashes the client on a close of the reward popup. Callers
+    must filter None out of their object arrays.
     """
+    from . import economy  # deferred: economy imports game_data
+    if int(item_id) not in economy.VALID_ITEM_IDS:
+        log.warning("reward item dropped: id %s has no ItemData row", item_id)
+        return None
     return _enc.encode_object({0: str(item_id), 1: int(count), 2: int(quality)})
 
 
@@ -1978,7 +1993,8 @@ def encode_reward_item_list(items) -> bytes:
     """The item object-array body for grant_daily_mission_reward's items/
     items2 fields (the same SprotoType.item class as reward tips)."""
     return _enc.encode_object_array(
-        [encode_reward_item(i, c) for i, c in items])
+        [blob for blob in (encode_reward_item(i, c) for i, c in items)
+         if blob is not None])
 
 
 def encode_acceptdamge(obj_id: int, damage: int, skill_id: str = "1",

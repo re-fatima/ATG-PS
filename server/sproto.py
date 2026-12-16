@@ -477,6 +477,8 @@ def encode_object_array(objs) -> bytes:
     u32 len + object stream. The u32 total prefix is added by encode_object."""
     parts = []
     for obj in objs:
+        if obj is None:
+            continue
         enc = encode_object(obj) if not isinstance(obj, (bytes, bytearray)) else bytes(obj)
         parts.append(struct.pack("<I", len(enc)) + enc)
     return b"".join(parts)

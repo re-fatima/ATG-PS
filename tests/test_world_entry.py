@@ -936,10 +936,14 @@ async def test_sync_common_data_carries_seal_state(server):
     try:
         scd = await c.next_push(P.SYNC_COMMON_DATA, timeout=5.0)
         assert scd is not None, "world entry must push sync_common_data"
-        assert scd.body[12] == config.MAX_LEVEL, \
+        # client wire tags: 12=seed, 13=server_level, 14=start_time
+        assert scd.body[13] == config.MAX_LEVEL, \
             "server_level reports the max open level (no active seal)"
-        assert scd.body[13] > now, \
+        assert scd.body[14] > now, \
             "start_time in the future keeps the seal countdown active"
+        assert scd.body[4] == 10000, \
+            "pvp_scale must ride wire tag 4 (1.0) -- not daily refresh (3)"
+        assert scd.body[12] is not None
         assert scd.body[0] > 0
     finally:
         await c.close()
