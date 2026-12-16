@@ -13,16 +13,18 @@ revival backend + on-device runtime redirect.
   `LoadScene(0)` in PickResponse never runs — the menu "ConnectSuccess"
   re-entry then sends `logintype=1` → role-select → the user is trapped in a
   create/pick loop and never world-enters).
-- **`login.response.type` drives auto re-entry.** `LoginResponse` branches:
-  `type>1` → character list / role-select; `type<=1` → AUTO `character_pick`
-  (auto-pick uses `PlayerData.MainPlayerServerId`, which is only set
-  in-memory by create/play and is -1 on a fresh app restart — that is why it
-  must NEVER be returned for a first login). `NetManager.ReConnectSuccess`
-  (reconnect/gate→game handoff) sends `login` with `logintype=0` and expects
-  `type<=1`. `h_login` answers `type=1` iff `logintype==0` AND the account has
-  a `current_character` (auto-pick), else `type=2` (role-select). This makes
-  the gate handoff re-entry auto-pick the picked character instead of bouncing
-  to the role-select screen.
+- **`login.response.type` drives auto re-entry.** `NetManager.LoginResponse`
+  branches: `type>=2` → character list / role-select (client on Login scene);
+  `type==1` → SAME role-select on the Login scene but AUTO `character_pick` +
+  `StartReconnecting` when the client is NOT on the Login scene —
+  `NetManager.ReConnectSuccess` (reconnect/gate→game handoff) sends `login`
+  with `logintype=0` and expects this value; `type==0` → connection-lost.
+  Auto-pick uses `PlayerData.MainPlayerServerId`, which is only set in-memory
+  by create/play and is -1 on a fresh app restart — so type=1 must NEVER be
+  returned for a first login. `h_login` answers `type=1` iff `logintype==0`
+  AND the account has a `current_character` (auto-pick), else `type=2`. This
+  makes the gate handoff re-entry auto-pick instead of bouncing to the
+  role-select screen.
 - **Fresh-account start level (user bug #3)** is `config.START_LEVEL` default 1,
   threaded through `h_character_create` → `create_character(level=…)`, with
   real `BaseLvData` exp curve (`db.add_exp`) and HP reset on level-up. Original

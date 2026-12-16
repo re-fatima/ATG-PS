@@ -793,15 +793,20 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             asyncio.create_task(self._close_after(s, 1.0))
             return
         # response {type(0), versionCode(1), dataVersionCode(2), serverLevel(3)}
-        # login.response.type drives the client's LoginResponse branch:
-        #   type > 1 -> character_list / role-select UI (initial login)
-        #   type <=1 -> AUTO character_pick (the NetManager.ReConnectSuccess
-        #               re-entry path sends logintype=0 and expects to jump
-        #               straight back into the world — PlayerData.
-        #               MainPlayerServerId is already set from the earlier
-        #               create/play tap). Normal logins go to the role
-        #               select; the reconnect path goes to auto-pick so the
-        #               "Reconnect" box is never needed again.
+        # login.response.type drives NetManager.LoginResponse:
+        #   type >= 2 -> CharacterListRequest / role-select UI in the Login
+        #                scene (normal initial login).
+        #   type == 1 -> IDENTICAL role-select behaviour when the client is on
+        #                the Login scene; when NOT on the Login scene (i.e. the
+        #                NetManager.ReConnectSuccess reconnect path, which
+        #                sends logintype=0) it AUTO character_picks
+        #                MainPlayerServerId + StartReconnecting and jumps
+        #                straight back into the world.
+        #   type == 0 -> treated as connection-lost (LeaveGame -> login reload).
+        # So the reconnect path needs type=1 (auto-pick); every normal login
+        # needs type>=2. A fresh login whose MainPlayerServerId is still -1
+        # must NEVER get type=1 (auto-picking -1 would hang the client), hence
+        # the current_character guard.
         logintype = int(msg.body.get(2, 0) or 0)
         auto_pick = (logintype == 0
                      and self.server.db.get_current_character(s.account_id)

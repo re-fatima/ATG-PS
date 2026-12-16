@@ -13,15 +13,16 @@
   "ConnectSuccess" re-entry sends `logintype=1` → role-select again). The
   previous "errno=0 dialog-free" reasoning is superseded by the audit below.
 - **`login.response.type` now drives the client's re-entry mode.** The client's
-  `LoginResponse` branches on `type`: `>1` → character list / role-select UI,
-  `<=1` → AUTO `character_pick`. `NetManager.ReConnectSuccess` (the reconnect /
-  gate→game handoff path) sends `login` with `logintype=0` expecting to jump
-  straight back into the world. `h_login` now answers `type=1` when
-  `logintype==0` AND the account has a current character (auto-pick), else
-  `type=2` (role-select). This is what makes the gate handoff genuinely
-  dialog-free: the reconnect login auto-picks instead of bouncing to the
-  role-select screen, and a fresh login whose `MainPlayerServerId` is not yet
-  set can never be auto-picked (the `current_character` guard).
+  `LoginResponse` branches on `type`: `>=2` → character list / role-select UI
+  (normal login, client on the Login scene); `==1` → the SAME role-select
+  behaviour on the Login scene but, when the client is NOT on the Login scene
+  (the `NetManager.ReConnectSuccess` reconnect / gate→game handoff path, which
+  sends `logintype=0`), it auto `character_pick`s `MainPlayerServerId` and
+  `StartReconnecting`s straight back into the world; `==0` is treated as
+  connection-lost. `h_login` now answers `type=1` when `logintype==0` AND the
+  account has a current character (the reconnect auto-pick), else `type=2`
+  (role-select). A fresh login whose `MainPlayerServerId` is still -1 can never
+  be auto-picked (the `current_character` guard).
 - **Main-quest backfill at `character_pick`.** A save with an EMPTY mission
   table (pre-seed characters) showed no main quest because the client's quest
   HUD/panel is driven solely by accepted Class-1 missions. `h_character_pick`
