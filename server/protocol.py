@@ -1418,7 +1418,9 @@ RESPONSE_SPECS = {
     GUILD_BATTLE_FINISH_INFO: {0: "o"},   # guild_battle_score_info blob
     RET_CHAT: {0: "oa"},            # List<chat_item>
     RET_OFFLINE_CHAT: {0: "oa"},    # List<chat_item>
-    SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i"},
+    # serverTime(0), time_offset(1), daily_mission_refresh_time(2),
+    # pvp_scale(3), func_info(8), server_level(12), start_time(13)
+    SYNC_COMMON_DATA: {0: "i", 1: "i", 2: "i", 3: "i", 12: "i", 13: "i"},
     RET_GUILD_CREATE: {0: "o", 1: "i"},        # guild_info obj, state
     RET_GUILD_JOIN: {0: "i"},                  # guildId
     RET_GUILD_LEAVE: {0: "i", 1: "i"},         # guildId, dismissTime

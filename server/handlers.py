@@ -1112,7 +1112,16 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
         # Without this push those buttons stay hidden even at level 80.
-        s.push(P.SYNC_COMMON_DATA, {0: int(time.time()), 1: 0, 2: 0, 3: 10000})
+        # server_level(12)/start_time(13) drive PlayerCommonData.
+        # ServerLevelSealRatio(): the client assumes ServerLevel=0 when the
+        # tags are absent, so past level ~4 it starts INHIBITING displayed exp
+        # (LevelSealData ID = level diff, inhibit < 1.0). Send a future
+        # start_time (next-seal countdown) so the seal reports inactive
+        # (ratio 1.0) across the whole 1..MAX_LEVEL range.
+        now = int(time.time())
+        s.push(P.SYNC_COMMON_DATA, {
+            0: now, 1: 0, 2: 0, 3: 10000,
+            12: config.MAX_LEVEL, 13: now + 31536000})
         # populate the EQUIP_BACKPACK container (the Bag) with the character's
         # items; without this the bag is empty at spawn.
         self._sync_backpack(s, wp.char_id)

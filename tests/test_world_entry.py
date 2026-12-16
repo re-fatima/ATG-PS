@@ -21,6 +21,7 @@ import asyncio
 import os
 import struct
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -919,3 +920,26 @@ async def test_change_potion_persists_potion_index(server):
     char_blob = sproto.decode_typed(sproto.as_bytes(mpc[0]), {12: "i"})
     assert char_blob.get(12) == 40002
     await c.close()
+
+
+@pytest.mark.asyncio
+async def test_sync_common_data_carries_seal_state(server):
+    """sync_common_data(614) must send server_level + start_time so the
+    client's PlayerCommonData.ServerLevelSealRatio() does NOT start silently
+    inhibiting displayed exp: without the tags mServerLevel defaults to 0 and
+    past level ~4 the client looks up LevelSealData[(level-0)] (inhibit <1.0).
+    The revival server reports an INACTIVE seal: server_level = MAX_LEVEL and
+    a start_time in the future (next-seal countdown -> ratio 1.0)."""
+    now = int(time.time())
+    srv, _gate, game_port = server
+    c, char_id = await _login_and_create(game_port, "SealUser")
+    try:
+        scd = await c.next_push(P.SYNC_COMMON_DATA, timeout=5.0)
+        assert scd is not None, "world entry must push sync_common_data"
+        assert scd.body[12] == config.MAX_LEVEL, \
+            "server_level reports the max open level (no active seal)"
+        assert scd.body[13] > now, \
+            "start_time in the future keeps the seal countdown active"
+        assert scd.body[0] > 0
+    finally:
+        await c.close()
