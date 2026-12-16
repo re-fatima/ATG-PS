@@ -3,6 +3,26 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, vehicle/mount visuals + reward-token routing)
+
+- **Vehicle/mount wiring complete.** `WorldPlayer.mount_id`/`mount_color`
+  ride `encode_main_player_create`/`aoi_add`/`aoi_update_attribute` (via
+  `_visual_blob`/`_template_my_player`); all four mount handlers
+  (`h_mount_equip`, `change_mount_state`, `use_mount`, `unuse_mount`) update
+  DB + rebroadcast `aoi_add` so observers see the rider mount up/disappear.
+  Default color persisted at purchase (`MountData.DefaultColorId` in
+  `h_buy_car`); `h_mount_use_color` persists recolors. `_mounted_state` uses
+  `row["using_car"]` (sqlite3.Row has no `.get`). Tests:
+  `tests/test_mount_visual.py`.
+- **Reward tokens NEVER reach the backpack.** Real reward tables encode
+  progress payouts as non-bag ItemData rows (2001=EXP, 2002=honor,
+  1001/1002/1003=currencies). `_grant_reward_items` is the canonical router;
+  `_grant_copy_reward` (ShowRewardData copy rewards carry 2001 EXP lines),
+  `_grant_pack_items`, `_grant_reward_list` all route through it.
+  `GD.box_reward` returns exp/honor under their dedicated keys (never in
+  `items`), and the `h_use_item` box-grant loop normalizes string/int ids and
+  drops ids with no ItemData row. Tests: `tests/test_reward_token_routing.py`.
+
 ## Latest changes (2026-12-10, Class-8 time-limit mission payouts)
 
 - **Class-8 (TimeLimit) chain missions 46001-46060 now pay REAL rewards.**

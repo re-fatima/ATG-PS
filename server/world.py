@@ -24,7 +24,7 @@ class WorldPlayer:
                  "map_id", "line_index", "pos", "moving", "walk", "dead",
                  "weapon_item_id", "pk_mode", "potion_index",
                  "title_level", "title_exp", "dance_state", "dance_id",
-                 "equip")
+                 "equip", "mount_id", "mount_color")
 
     def __init__(self, conn, char_id: int, name: str, level: int = 1,
                  sex: int = 0, profession: int = 0) -> None:
@@ -48,6 +48,8 @@ class WorldPlayer:
         self.dance_state = 0
         self.dance_id = ""
         self.equip = None        # [(slot, item_id, quality)] worn set
+        self.mount_id = ""       # mounted car (MountData id) or "" when on foot
+        self.mount_color = ""    # selected color id for the mounted car
 
     def movement_blob(self) -> bytes:
         return P._enc.encode_object({
@@ -289,7 +291,7 @@ def _general_blob(name: str, profession: int, line_index: int = 0,
 
 
 def _visual_blob(profession: int, name: str, weapon_item_id: str = None,
-                 equip=None) -> bytes:
+                 equip=None, mount_id: str = "", mount_color: str = "") -> bytes:
     """characterVisual blob. The client loads the head/body/leg/weapon meshes
     from the EquipData rows named by the part tags (ObjManager.GetHeadId/...),
     so `equip` ([(slot, item_id, quality)]) overrides the base parts with the
@@ -304,7 +306,7 @@ def _visual_blob(profession: int, name: str, weapon_item_id: str = None,
         parts.update(_equip_visual_parts(equip, profession))
         # _equip_visual_parts keys 2/3/4/5 -> WeaponId is the model name.
     weapon = str(weapon_item_id) if weapon_item_id else parts[5]
-    return P._enc.encode_object({
+    vis = {
         0: name,
         1: model_id,          # ModeId -> CharacterModelData row
         2: parts[2],          # HeadId
@@ -317,7 +319,14 @@ def _visual_blob(profession: int, name: str, weapon_item_id: str = None,
         15: weapon,           # WeaponItemId (decode tag 15, NOT 14: the
                               #   property set_field says 14 but the DECODE
                               #   switch reads 14 as mount_color — tag drift)
-    })
+    }
+    if mount_id:
+        # Riding: the observer handlers read visual.mount_state==1 and pass
+        # MountId/mount_color to MountCar, so other players see the car.
+        vis[12] = str(mount_id)
+        vis[13] = 1
+        vis[14] = str(mount_color or "")
+    return P._enc.encode_object(vis)
 
 
 def _attribute_blob(hp: int, exp: int, atk: int = 10) -> bytes:
@@ -465,7 +474,9 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
                               pk_mode: int = 0,
                               title_level: int = 0,
                               title_exp: int = 0,
-                              equip=None) -> bytes:
+                              equip=None,
+                              mount_id: str = "",
+                              mount_color: str = "") -> bytes:
     """SprotoType.character_aoi blob for aoi_add (NOT SprotoType.character!).
 
     aoi_add_handler calls ObjInitPlayerData.InitData(character_aoi), which
@@ -474,13 +485,15 @@ def encode_character_aoi_blob(char_id: int, name: str, level: int,
     (the equipped weapon's item id) makes the visual blob render the real
     equipped weapon mesh on the in-world character, not the base model weapon;
     `equip` ([(slot, item_id, quality)]) additionally paints the worn
-    head/body/leg gear on the in-world model.
+    head/body/leg gear on the in-world model. Riding `mount_id`/`mount_color`
+    ride the visual so others spawn seeing the car.
     """
     if hp is None:
         hp, _ = _char_stats(level, exp)
     return P._enc.encode_object({
         0: char_id,
-        1: _visual_blob(profession, name, weapon_item_id, equip),
+        1: _visual_blob(profession, name, weapon_item_id, equip,
+                        mount_id=mount_id, mount_color=mount_color),
         2: _general_blob(name, profession, line_index, map_id),
         3: _attribute_other_blob(hp, exp, level, comb_value, refine=refine,
                                  pk_mode=pk_mode, title_level=title_level,
@@ -568,7 +581,8 @@ def encode_aoi_add(player: WorldPlayer) -> bytes:
         profession=player.profession, line_index=player.line_index,
         map_id=player.map_id, weapon_item_id=player.weapon_item_id,
         pk_mode=player.pk_mode, title_level=player.title_level,
-        title_exp=player.title_exp, equip=player.equip)
+        title_exp=player.title_exp, equip=player.equip,
+        mount_id=player.mount_id, mount_color=player.mount_color)
     return P._enc.encode_object({0: character})
 
 
@@ -683,7 +697,9 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
                         pk_mode: int = 0,
                         title_level: int = 0, title_exp: int = 0,
                         dance_state: int = 0, dance_id: str = "",
-                        potion_index: int = 0) -> bytes:
+                        potion_index: int = 0,
+                        mount_id: str = "",
+                        mount_color: str = "") -> bytes:
     """v235 `my_player` blob from the captured working-server template.
 
     The client's ObjInitPlayerData.InitData dereferences general/visual/
@@ -729,6 +745,10 @@ def _template_my_player(char_id: int, name: str, profession: int = 0,
     # list below and in aoi_update_attribute.
     vis = {0: name, 1: model_id}
     vis.update(_equip_visual_parts(equip, profession))
+    if mount_id:
+        vis[12] = str(mount_id)
+        vis[13] = 1                                              # riding
+        vis[14] = str(mount_color or "")
     fields[6] = patch_sub(fields[6], vis)                         # visual
     if pos is not None:
         p = P.encode_position(**pos)
@@ -812,7 +832,9 @@ def encode_main_player_create(player: WorldPlayer,
                               pk_mode: int = 0,
                               title_level: int = 0, title_exp: int = 0,
                               dance_state: int = 0, dance_id: str = "",
-                              potion_index: int = 0) -> bytes:
+                              potion_index: int = 0,
+                              mount_id: str = "",
+                              mount_color: str = "") -> bytes:
     """main_player_create.request {character(0), movement(1)}.
 
     character is a full SprotoType.character blob. A partial one crashes the
@@ -834,6 +856,7 @@ def encode_main_player_create(player: WorldPlayer,
                                pk_mode=pk_mode, title_level=title_level,
                                title_exp=title_exp, dance_state=dance_state,
                                dance_id=dance_id,
-                               potion_index=potion_index),
+                               potion_index=potion_index,
+                               mount_id=mount_id, mount_color=mount_color),
         1: movement,
     })

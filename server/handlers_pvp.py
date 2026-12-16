@@ -825,20 +825,17 @@ class PvpHandlersMixin:
                  row["name"], gpack["id"], cost, currency)
 
     def _grant_pack_items(self, s: Session, char_id: int, items) -> None:
-        """Deduct nothing; grant a reward list (currencies via add_currency)."""
-        db = self.server.db
+        """Deduct nothing; grant a reward list through the shared router
+        (currency/exp/honor tokens to balances, real rows to the bag, unknown
+        ids dropped)."""
+        granted = self._grant_reward_items(char_id,
+                                           [(i, c) for i, c in items])
         tips = []
-        for item_id, cnt in items:
-            if item_id == 1001:
-                db.add_currency(char_id, economy.CURRENCY_CASH, cnt)
-            elif item_id == 1002:
-                db.add_currency(char_id, economy.CURRENCY_INGOT, cnt)
-            elif item_id == 1003:
-                db.add_currency(char_id, economy.CURRENCY_DIAMOND, cnt)
-            else:
-                db.add_item(char_id, item_id, cnt)
-            tips.append((item_id, cnt))
-        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
+        for b in granted:
+            d = sproto.decode_typed(b, {0: "s", 1: "i"})
+            tips.append((int(d[0]), d[1]))
+        if tips:
+            s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
 
     # ------------------------------------------------------------------
@@ -910,20 +907,18 @@ class PvpHandlersMixin:
 
     def _grant_reward_list(self, s: Session, char_id: int,
                            reward_items) -> None:
-        """Grant [(itemId, count, quality)] — currencies via add_currency."""
-        db = self.server.db
+        """Grant [(itemId, count, quality)] through the shared router
+        (currency/exp/honor tokens to balances, real rows to the bag, unknown
+        ids dropped)."""
+        granted = self._grant_reward_items(
+            char_id, [(item_id, cnt)
+                      for item_id, cnt, _qual in reward_items])
         tips = []
-        for item_id, cnt, _qual in reward_items:
-            if item_id == 1001:
-                db.add_currency(char_id, economy.CURRENCY_CASH, cnt)
-            elif item_id == 1002:
-                db.add_currency(char_id, economy.CURRENCY_INGOT, cnt)
-            elif item_id == 1003:
-                db.add_currency(char_id, economy.CURRENCY_DIAMOND, cnt)
-            else:
-                db.add_item(char_id, item_id, cnt)
-            tips.append((item_id, cnt))
-        s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
+        for b in granted:
+            d = sproto.decode_typed(b, {0: "s", 1: "i"})
+            tips.append((int(d[0]), d[1]))
+        if tips:
+            s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
 
     async def h_request_first_buy(self, s: Session, msg) -> None:
@@ -984,21 +979,20 @@ class PvpHandlersMixin:
         if row is None:
             return
         char_id = row["id"]
-        db = self.server.db
-        if reward.get("gold"):
-            db.add_currency(char_id, economy.CURRENCY_GOLD, reward["gold"])
-        if reward.get("diamond"):
-            db.add_currency(char_id, economy.CURRENCY_DIAMOND,
-                            reward["diamond"])
-        for item_id, cnt in reward.get("items", {}).items():
-            db.add_item(char_id, item_id, cnt)
-        if reward.get("exp"):
-            db.add_exp(char_id, reward["exp"])
-        tips = ([(1001, reward.get("gold", 0))]
-                if reward.get("gold") else []) + \
-               ([(1003, reward.get("diamond", 0))]
-                if reward.get("diamond") else []) + \
-               [(int(k), v) for k, v in reward.get("items", {}).items()]
+        # Route every grant line through the shared router: the real reward
+        # tables store the EXP line as item id 2001 (an ItemData row, not a
+        # bag item) and cash/ingot as 1001/1003, so a naive add_item on the
+        # raw `items` dict used to push the EXP token into the backpack.
+        granted = self._grant_reward_items(
+            char_id,
+            ([(1001, reward["gold"])] if reward.get("gold") else []) +
+            ([(1003, reward["diamond"])] if reward.get("diamond") else []) +
+            ([(self._EXP_ITEM, reward["exp"])] if reward.get("exp") else []) +
+            list((reward.get("items") or {}).items()))
+        tips = []
+        for b in granted:
+            d = sproto.decode_typed(b, {0: "s", 1: "i"})
+            tips.append((int(d[0]), d[1]))
         s.push(P.SHOW_REWARD_ITEMS_TIPS, P.encode_reward_tips(tips))
         self._sync_backpack(s, char_id)
 
@@ -1011,7 +1005,9 @@ class PvpHandlersMixin:
         if reward.get("diamond"):
             blobs.append(P.encode_reward_item(1003, reward["diamond"]))
         for item_id, cnt in reward.get("items", {}).items():
-            blobs.append(P.encode_reward_item(item_id, cnt))
+            blob = P.encode_reward_item(item_id, cnt)
+            if blob is not None:
+                blobs.append(blob)
         if reward.get("exp"):
             blobs.append(P.encode_reward_item(2001, reward["exp"]))
         return blobs

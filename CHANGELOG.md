@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-10 (vehicle/mount visuals + reward-token routing)
+
+- **Vehicle/mount wiring completed end-to-end.** `WorldPlayer.mount_id` /
+  `mount_color` now ride every character blob that carries visuals
+  (`encode_main_player_create`, `aoi_add`/`aoi_update_attribute`,
+  `_visual_blob`, `_template_my_player`); `h_mount_equip` /
+  `change_mount_state` / `use_mount` / `unuse_mount` re-broadcast a fresh
+  `aoi_add` after the DB update so nearby observers see the rider mount up. The
+  default mount color is persisted at purchase (`h_buy_car` reads
+  `MountData.DefaultColorId`) and `h_mount_use_color` persists recolors.
+  `_mounted_state` was hardened against `sqlite3.Row` (`row["using_car"]`, not
+  `(row or {}).get(...)`). New `tests/test_mount_visual.py` (self visual,
+  dismount, observer `aoi_add`).
+- **Reward tokens no longer leak into the backpack.** The real reward tables
+  encode progress payouts as ItemData rows that are not bag items — 2001 =
+  character EXP, 2002 = honor/title exp, 1001/1002/1003 = currencies. Two
+  grant paths used to `add_item` them straight into the bag (and double-grant
+  EXP via the `exp` key): ShowRewardData-derived **copy rewards** (copies
+  101/1201/223-229 carry a 2001 EXP line; `_grant_copy_reward` now routes via
+  `_grant_reward_items`) and the **exp/honor course boxes** 5011-5013 /
+  5021-5023 (`GD.box_reward` now returns them under `exp`/`honor`, never in
+  `items`). The `h_use_item` box-grant loop is now defensive (string/int id
+  normalization, tokens to balances, unknown ids dropped with a warning) and
+  `_grant_pack_items` / `_grant_reward_list` are unified on the router. New
+  `tests/test_reward_token_routing.py`.
+
 ## 2026-12-10 (Class-8 time-limit mission payouts + SRD count default)
 
 - **Class-8 (TimeLimit) chain missions now pay REAL rewards.** The 60

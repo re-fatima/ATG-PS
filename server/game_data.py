@@ -1410,15 +1410,16 @@ def box_reward(item_id: int) -> dict:
     # grant 5K / 20K / 60K character EXP (Localization 505011-505013).
     exp_course = {5011: 5000, 5012: 20000, 5013: 60000}
     if int(item_id) in exp_course:
-        return {"items": [(2001, exp_course[int(item_id)])],
-                "exp": exp_course[int(item_id)], "honor": 0}
+        # exp/honor are granted as progress in h_use_item — NEVER as a bag
+        # row (putting 2001 into `items` used to drag the EXP token into the
+        # backpack AND double-grant it via the exp key).
+        return {"items": [], "exp": exp_course[int(item_id)], "honor": 0}
     # citizen certificate boxes: 居民的感谢信 (5021) / 最佳市民勋章 (5022) /
     # 慈善家认证书 (5023) grant 250 / 1000 / 3000 honor (Localization
     # 505021-505023).
     honor_course = {5021: 250, 5022: 1000, 5023: 3000}
     if int(item_id) in honor_course:
-        return {"items": [(2002, honor_course[int(item_id)])],
-                "exp": 0, "honor": honor_course[int(item_id)]}
+        return {"items": [], "exp": 0, "honor": honor_course[int(item_id)]}
     fn = str(row.get("Function") or "").strip()
     if not fn:
         return None

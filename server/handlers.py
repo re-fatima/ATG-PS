@@ -1096,7 +1096,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             pk_mode=wp.pk_mode, title_level=wp.title_level,
             title_exp=wp.title_exp, dance_state=wp.dance_state,
             dance_id=wp.dance_id,
-            potion_index=wp.potion_index if wp.potion_index else None))
+            potion_index=wp.potion_index if wp.potion_index else None,
+            mount_id=wp.mount_id, mount_color=wp.mount_color))
         # the HUD's MaxHP/ATK come from attribute_all, not the spawn blob, so
         # sync the character's real hp/max_hp/level right after spawn, plus
         # the weapon item id so the in-world character shows the equipped gun
@@ -1107,7 +1108,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         weapon_id = next((iid for s, iid, _q in equip if s == 0), None)
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, P.encode_aoi_update_attribute(
             wp.char_id, hp, 0, wp.level, hp, gold, diamond, power, weapon_id,
-            W._equip_visual_parts(equip, wp.profession), ingot=ingot))
+            W._equip_visual_parts(equip, wp.profession), ingot=ingot,
+            mount_id=wp.mount_id, mount_color=wp.mount_color))
         # sync_common_data -> PlayerCommonData.SyncCommonData ->
         # ResetFunctionUnlockData(): populates the per-function unlock state that
         # the Bag/Gang/Ranking buttons read (PlayerCommonData.IsFunctionUnlock).
@@ -1201,6 +1203,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
                 wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
                 wp.equip = self.server.db.list_equipped_quality(row["id"])
                 wp.pk_mode = int(row["pk_mode"] or 0)
+                wp.mount_id, wp.mount_color = self._mounted_state(row["id"])
                 _t = self.server.db.get_title(row["id"])
                 wp.title_level, wp.title_exp = _t["level"], _t["exp"]
         if wp is None:
@@ -1277,6 +1280,7 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         wp.weapon_item_id = self.server.db.get_equipped(row["id"], 0)
         wp.equip = self.server.db.list_equipped_quality(row["id"])
         wp.pk_mode = int(row["pk_mode"] or 0)
+        wp.mount_id, wp.mount_color = self._mounted_state(row["id"])
         _t = self.server.db.get_title(row["id"])
         wp.title_level, wp.title_exp = _t["level"], _t["exp"]
         s.pending_world_player = wp
@@ -1336,7 +1340,8 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             wp, refine=refine, guild_id=gm["id"] if gm else 0,
             pk_mode=wp.pk_mode, title_level=wp.title_level,
             title_exp=wp.title_exp,
-            potion_index=int(row["potion_index"] or 0))})
+            potion_index=int(row["potion_index"] or 0),
+            mount_id=wp.mount_id, mount_color=wp.mount_color)})
         for other in self.server.world.others(map_id, row["id"]):
             s.push_raw(P.AOI_ADD, W.encode_aoi_add(other))
         for npc in self.server.world.npcs_in(map_id):
@@ -2713,17 +2718,42 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.push(P.SYNC_FASHION_BACKPACK_ITEM,
                {0: sproto.encode_object_array(blobs)})
 
+    def _mounted_state(self, char_id: int) -> tuple:
+        """(mount_id, mount_color) the char is riding: characters.using_car
+        + that mount's selected color. Empty string when on foot."""
+        row = self.server.db.get_character(char_id)
+        if row is None:
+            return "", ""
+        mid = row["using_car"]
+        if not mid:
+            return "", ""
+        colors = (self.server.db.get_car_colors(char_id)
+                  or {}).get(str(mid)) or {}
+        select = str(colors.get("select") or "")
+        if not select:
+            # a never-visited car rides its MountData default color (the car
+            # UI selects it for free at purchase)
+            select = str((economy.mount_data(int(mid)) or {})
+                         .get("DefaultColorId") or "")
+        return str(mid), select
+
     def _refresh_attr_push(self, s: Session, char_id: int,
                            notify_comb: bool = False,
                            exp: int = None,
                            title_level: int = None,
                            title_exp: int = None,
-                           heal_broadcast: bool = False) -> tuple:
+                           heal_broadcast: bool = False,
+                           broadcast: bool = False,
+                           mount_id: str = None,
+                           mount_color: str = None) -> tuple:
         """Recompute the equipped-set combat value, persist it and push an
         aoi_update_attribute so the character panel's combValue and the
         in-world weapon model refresh after equipping/unequipping/appraising.
         `exp` / `title_level` / `title_exp` override the pushed values when
-        the caller granted experience/honor (use_item packs, mission rewards)."""
+        the caller granted experience/honor (use_item packs, mission rewards).
+        `mount_id`/`mount_color` paint the ridden car onto the visual (auto-
+        read from the DB when left None); `broadcast` relays the same frame to
+        every map observer so they see mount/gear changes live."""
         db = self.server.db
         row = db.get_character(char_id)
         equip = db.list_equipped_quality(char_id)
@@ -2749,6 +2779,11 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if wp is not None:
             wp.weapon_item_id = weapon_id
             wp.equip = equip
+        if mount_id is None:
+            mount_id, mount_color = self._mounted_state(char_id)
+        if wp is not None:
+            wp.mount_id = mount_id
+            wp.mount_color = mount_color
         if exp is None:
             exp = row["exp"]
         if title_level is None or title_exp is None:
@@ -2758,8 +2793,14 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         blob = P.encode_aoi_update_attribute(
             char_id, cur_hp, exp, row["level"], hp, gold, diamond, power,
             weapon_id, W._equip_visual_parts(equip, row["profession"]),
-            ingot=ingot, title_level=title_level, title_exp=title_exp)
+            ingot=ingot, title_level=title_level, title_exp=title_exp,
+            mount_id=mount_id, mount_color=mount_color)
         s.push_raw(P.AOI_UPDATE_ATTRIBUTE, blob)
+        if broadcast:
+            frame = P.encode_frame_raw(P.AOI_UPDATE_ATTRIBUTE, blob)
+            for other in self.server.world.others(wp.map_id, char_id) \
+                    if wp is not None else ():
+                other.conn.send_raw(frame)
         if heal_broadcast:
             # the healing char's own session got the aoi above; keep every
             # map observer's HP bar authoritative and play the HEALTH_UP
@@ -3733,12 +3774,30 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         if gold:
             stacks.append(P.encode_win_item(1001, gold * count))
         for iid, cnt in bag_grants:
-            db.add_item(char_id, iid, cnt * count)
-            stacks.append(P.encode_win_item(str(iid), cnt * count))
+            try:
+                iid = int(iid)
+            except (TypeError, ValueError):
+                log.warning("box grant: dropped non-numeric id %r", iid)
+                continue
+            if iid == self._EXP_ITEM:
+                exp += cnt
+            elif iid == 2002:
+                honor += cnt
+            elif GD.currency_item_currency(iid) is not None:
+                db.add_currency(char_id, GD.currency_item_currency(iid),
+                                cnt * count)
+                stacks.append(P.encode_win_item(str(iid), cnt * count))
+            elif iid in economy.ITEMS:
+                db.add_item(char_id, iid, cnt * count)
+                stacks.append(P.encode_win_item(str(iid), cnt * count))
+            else:
+                log.warning("box grant: dropped id %s (no ItemData row)", iid)
         if exp:
             _level, exp_left = db.add_exp(char_id, exp * count)
+            stacks.append(P.encode_win_item(self._EXP_ITEM, exp * count))
         if honor:
             t_level, t_exp = self._add_title_exp(char_id, honor * count)
+            stacks.append(P.encode_win_item(2002, honor * count))
         # exp boxes ride the aoi_update_attribute push too (the HUD exp bar
         # reads the same frame the item-panel exp icon shows).
         if exp or honor or gold:
@@ -5932,10 +5991,8 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
             return
         mount_id = self._int(msg.body.get(0))
         self.server.db.set_using_car(row["id"], mount_id)
-        wp = s.world_player
-        if wp is not None:
-            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
-                                        	W.encode_aoi_add(wp))
+        # repaint the rider's visual for self + every map observer
+        self._refresh_attr_push(s, row["id"], broadcast=True)
         # the equip wait box closes on ret_mount_equip(631) PUSH
         fresh = self.server.db.get_character(row["id"]) or row
         s.push(P.RET_MOUNT_EQUIP, {
@@ -5977,7 +6034,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
                 return
             db.add_currency(row["id"], currency, -price)
             owned.add(str(color_id))
-            self._refresh_attr_push(s, row["id"])
+            self._refresh_attr_push(s, row["id"], broadcast=True)
         state_map[str(mount_id)] = {"owned": sorted(owned), "select": str(color_id)}
         db.set_car_colors(row["id"], state_map)
         fresh = db.get_character(row["id"]) or row
@@ -5992,10 +6049,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         if row is None:
             return
         self.server.db.set_using_car(row["id"], self._int(msg.body.get(0)))
-        wp = s.world_player
-        if wp is not None:
-            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
-                                        	W.encode_aoi_add(wp))
+        self._refresh_attr_push(s, row["id"], broadcast=True)
 
     async def h_use_mount(self, s: Session, msg) -> None:
         db = self.server.db
@@ -6014,10 +6068,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
             car_id = db.get_character(row["id"])["using_car"] or int(cars[0])
         db.set_using_car(row["id"], car_id)
         s.respond(msg, {0: 0})
-        wp = s.world_player
-        if wp is not None:
-            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
-                                        	W.encode_aoi_add(wp))
+        self._refresh_attr_push(s, row["id"], broadcast=True)
 
     async def h_unuse_mount(self, s: Session, msg) -> None:
         db = self.server.db
@@ -6028,10 +6079,7 @@ missions are Repeat=1 so re-accepting restarts the same kill count."""
         # get off the mount but KEEP ownership (using_car -> 0, car_id intact)
         db.clear_using_car(row["id"])
         s.respond(msg, {0: 0})
-        wp = s.world_player
-        if wp is not None:
-            self.server.world.broadcast_raw(wp.map_id, P.AOI_ADD,
-                                           W.encode_aoi_add(wp))
+        self._refresh_attr_push(s, row["id"], broadcast=True)
 
     async def h_buy_car_shop(self, s: Session, msg) -> None:
         db = self.server.db

@@ -2275,7 +2275,9 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
                                 title_level: int = 0,
                                 title_exp: int = 0,
                                 dance_state: int = 0,
-                                dance_id: str = "") -> bytes:
+                                dance_id: str = "",
+                                mount_id: str = "",
+                                mount_color: str = "") -> bytes:
     """SprotoType.aoi_update_attribute.request {character(0)} where character
     is a character_aoi_attribute blob: id(0) attribute_other(1) attribute(2)
     attribute_all(3) visual(4) property(5). aoi_update_attribute_handler on
@@ -2307,9 +2309,10 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         # property money1=CASH(1001) money2=GOLD(1002) money3=DIAMOND(1003)
         5: _enc.encode_object({13: gold, 14: ingot, 15: diamond}),
     }
-    if visual_parts or weapon_item_id:
+    if visual_parts or weapon_item_id or mount_id:
         # visual: name(0) ModeId(1) HeadId(2) BodyId(3) LegId(4)
-        # WeaponId(5) showType(10) WeaponItemId(15)
+        # WeaponId(5) showType(10) MountId(12) mount_state(13)
+        # mount_color(14) WeaponItemId(15)
         vis = {0: "", 1: ""}
         if visual_parts:
             vis.update(visual_parts)
@@ -2318,6 +2321,10 @@ def encode_aoi_update_attribute(char_id: int, hp: int, exp: int,
         vis[10] = 0
         if weapon_item_id:
             vis[15] = str(weapon_item_id)
+        if mount_id:
+            vis[12] = str(mount_id)
+            vis[13] = 1
+            vis[14] = str(mount_color or "")
         character[4] = _enc.encode_object(vis)
     return _enc.encode_object({0: _enc.encode_object(character)})
 
