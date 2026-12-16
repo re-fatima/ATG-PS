@@ -30,7 +30,7 @@ not implemented / no evidence.
 | **Daily active (日环)** | ✔ server + original client | `request_daily_active(261)` → `ret_request_daily_active(649)` task map + reward-tier map + score; tasks count from real actions (equip upgrade, refine, skill upgrade, PvP, tower, survive); `require_daily_active_reward(265)` grants `DailyActiveRewardData` tiers. Original-client verified via `scenarios/welfare2_flow.json` `test_welfare2_scenario` (`daily_actives` 21-row + `daily_rewards` 16-row `read_map` by ID decodes clean) |
 | **Daily buy (特惠)** | ✔ server + original client | `request_daily_buy(258)` → `ret_request_daily_buy(646)` on real `DailyBuyData` (diamond-priced buys, purchase state persisted per day). Original-client verified via `scenarios/welfare2_flow.json` (`daily_buys` 3-row `read_map` decodes clean) |
 | **Invest pack (投资)** | ✔ server + original client | `request_invest_pack(257)`/`buy_invest_pack(271)`/`require_invest_reward(263)` on real `InvestData`; daily return claim ledged per day. Original-client verified via `scenarios/welfare2_flow.json` (`invest_pack` 17-row `read_map` decodes clean, all state -1) |
-| **Activity info (活动)** | ✔ server + original client | `request_activity_info(225)` → `ret_request_activity_info(619)` on real activity rows (sign-in/accumulate types) with time-window gating. Escort (30001/30002) rows now seed `CurNum` from `EscortData.MaxPlayNum` each day (2 escort / 1 robbery), so the panel shows a real attempt pool and `MissionManager.CanAcceptMission`'s `CurNum > 0` gate lets Class 4/5 escort/robbery missions through (the client never mints these attempts itself — ActivityData.cs:448). Row layout verified by the ORIGINAL client in `welfare.json` (`activity_info.30001.CurNum == 2`) and the ledger tracks accepts EXACTLY (`MaxPlayNum` minus today's accepted runs, `escort_accept_flow.json`: 30001 CurNum 2→1 through the real client). Only the `grant_activity_reward(620)`/`send_escort_info(621)` end-of-run convoy PUSH remains unwired (the server answers the client's `complete_mission` instead) |
+| **Activity info (活动)** | ✔ server + original client | `request_activity_info(225)` → `ret_request_activity_info(619)` on real activity rows (sign-in/accumulate types) with time-window gating. Escort (30001/30002) rows now seed `CurNum` from `EscortData.MaxPlayNum` each day (2 escort / 1 robbery), so the panel shows a real attempt pool and `MissionManager.CanAcceptMission`'s `CurNum > 0` gate lets Class 4/5 escort/robbery missions through (the client never mints these attempts itself — ActivityData.cs:448). Row layout verified by the ORIGINAL client in `welfare.json` (`activity_info.30001 CurNum == 2`) and the ledger tracks accepts EXACTLY (`MaxPlayNum` minus today's accepted runs, `escort_accept_flow.json`: 30001 CurNum 2→1 through the real client). The run is visible server-side: accepting a Class-4/5 mission spawns the real convoy NPC (NpcData 99999 "护送NPC/ EscortNPC", map = EscortData.MapId) and pushes `send_escort_info(621)` `{npcid, lineIndex, mapInfoId}`; `complete_mission` then pays the payout AND pushes `grant_activity_reward(620)` `{type = EscortData.Type (1/2), state 1, win true, items}` so the client's result box renders the real ItemData blobs — pinned in `test_escort_convoy_spawn_and_activity_result` |
 | **VIP / monthly card** | ✔ server + original client | `require_vip_info(299)` → `ret_require_vip_info(678)` nested `vip{id,count,state}` on real `MonthlyCardData`; `require_vip_reward(300)`/679 daily claim. Purchase is platform-IAP (`ProductId`) so cards start unowned; claim machinery dormant until a card is activated. Original-client verified via `scenarios/welfare2_flow.json` (single `vip` obj decodes, id "1", state -1; 300 on an unowned card stays dormant) |
 | **City dance** | ✔ server | `request_dance_info(227)` → `ret_request_dance_info(623)` `{curUse, map<ID,dance_info{ID,enable,useType,endTime}>, type}` from real `DanceData` (free 10001 / paid 10002 at 500 gold); `use_dance(229)` charges/persists the special dance (permanent) and pushes `start_participate_dance(624)` to trigger the dance; `pause_participate_dance(228)` clears it. `request_dance_state_info(313)` → `sync_dance_state_info(686)` with the four `CityDanceData` event rows |
 
@@ -194,8 +194,8 @@ client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
   killer's bag; `ObjDropItem` then auto-ferries the drop to the player and
   applies `ADD_COIN` rewards locally. No server behavior to guess. Spec
   registered `{0:"i"}` so a stray frame decodes cleanly and is logged.
-- **Escort/robbery convoy (620/621)** — *spawn trigger unresolved; the
-  accept/complete loop + daily pool ARE wired server-side*. `send_escort_info`
+- **Escort/robbery convoy (620/621)** — accept/complete loop + daily pool +
+  the pushes ARE wired server-side. `send_escort_info`
   (621) `{npcid(i,0), lineIndex(i,1), mapInfoId(s,2)}` + `grant_activity_reward`
   (620) are real server→client pushes (no request classes; the client READS
   them with `Protocol.send_escort_info` — the push sets the CurMission
@@ -203,11 +203,14 @@ client tags **409**, server handlers **222**, RPC tags **19**, RPC handlers
   friendly, and `grant_activity_reward` completes the ESCORT(4)/ROBBERY(5)
   class missions, type 1/2, to owner+robber). EscortData rows (30001-30010,
   MapId 109-111, Type 1/2, StartTime 73800, DurationTime 3540, MaxPlayNum 1-2)
-  drive the daily activity window. The convoy itself is **entirely
-  server-timed**: no `Send<Protocol.*escort*>` call site exists in the
-  decompiled client (the "Follow" button just walks to Params 4/5), and no
-  captured frame pins the convoy NpcData/spawn/travel-time, so faithfully
-  spawning one would be a guess. Revisit when a live multi-client capture
+  drive the daily activity window. Now emitted: **accept** spawns NpcData
+  99999 (UN_Export "护送NPC"/"EscortNPC" — the convoy row, from the APK
+  table) on `EscortData.MapId` and pushes 621; **complete** pays the payout
+  and pushes 620 `{type = EscortData.Type, state 1, win true, items}`.
+  Remaining guess: the convoy travel-time / success trigger (the run is
+  still client-authoritative — the server has no timed escort window; it
+  answers whichever `complete_mission` arrives). Revisit when a live
+  multi-client capture
   exists.
 
 ### Push tags the server (still) never emits — disposition
