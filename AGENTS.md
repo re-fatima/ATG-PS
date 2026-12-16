@@ -3,6 +3,21 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, Class-8 time-limit mission payouts)
+
+- **Class-8 (TimeLimit) chain missions 46001-46060 now pay REAL rewards.**
+  They carry no reward columns; client ShowRewardManager (REWARD_TYPE.MISSION)
+  resolves `MissionData.TimeLimitId -> TimeLimitMissionData.ShowRewardId`.
+  `economy._mission_show_reward_id` falls back to that row (70001 exp+cash),
+  and `h_complete_mission` stacks the TimeLimitMissionData Reward1/2/3 bundles
+  per `complete_mission.parm` = earned star (GetTimeLimitMissionStar uses rest
+  vs Reward3/2/1Time). Parm-less completes default star 0 (base only).
+- **`show_reward_items` defaults missing ItemCount to 1** (matching
+  `economy._show_reward`) — 183 drop-style SRD item slots had empty counts and
+  previously paid nothing. audit: copy(68), slot(31), tower(80), escort(10),
+  box(63), curated `contents`, guild-battle reward ids, first-buy/big-pack all
+  resolve to VALID_ITEM_IDS only.
+
 ## Latest changes (2026-12-10, real daily board + reward-id invariant pinned)
 
 - **The daily-mission board is now the REAL 144-row DailyMissionData.**
