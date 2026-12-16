@@ -3,6 +3,33 @@
 Repo knowledge for the Auto Theft Gangsters (`com.doodlemobile.vicecity` v1.19)
 revival backend + on-device runtime redirect.
 
+## Latest changes (2026-12-10, login re-entry fix)
+
+- **`character_pick` reply is `{0:1}`** (captured dev frame), NOT errno=0.
+  `NetManager.PickResponse` does not act on errno==1, so the client stays on
+  the connection and consumes the world-entry pushes; `errno=0` would make
+  `PickResponse` call `LeaveGame()` at once and DROP the pipelined pushes
+  (during create/pick the client is still on the Login scene, so the
+  `LoadScene(0)` in PickResponse never runs — the menu "ConnectSuccess"
+  re-entry then sends `logintype=1` → role-select → the user is trapped in a
+  create/pick loop and never world-enters).
+- **`login.response.type` drives auto re-entry.** `LoginResponse` branches:
+  `type>1` → character list / role-select; `type<=1` → AUTO `character_pick`
+  (auto-pick uses `PlayerData.MainPlayerServerId`, which is only set
+  in-memory by create/play and is -1 on a fresh app restart — that is why it
+  must NEVER be returned for a first login). `NetManager.ReConnectSuccess`
+  (reconnect/gate→game handoff) sends `login` with `logintype=0` and expects
+  `type<=1`. `h_login` answers `type=1` iff `logintype==0` AND the account has
+  a `current_character` (auto-pick), else `type=2` (role-select). This makes
+  the gate handoff re-entry auto-pick the picked character instead of bouncing
+  to the role-select screen.
+- **Fresh-account start level (user bug #3)** is `config.START_LEVEL` default 1,
+  threaded through `h_character_create` → `create_character(level=…)`, with
+  real `BaseLvData` exp curve (`db.add_exp`) and HP reset on level-up. Original
+ -client sims `mission_flow` + `kill_npc_flow` pass at `ATG_START_LEVEL=1`
+  (33/33, 26/26), so a level-1 character can fight, kill, gain XP and complete
+  the starter chain.
+
 ## Latest changes (2026-12-10, vehicle/mount visuals + reward-token routing)
 
 - **Vehicle/mount wiring complete.** `WorldPlayer.mount_id`/`mount_color`

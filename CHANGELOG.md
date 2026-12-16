@@ -1,19 +1,27 @@
 # Changelog
 
-## 2026-12-10 (dialog-free login handoff + main-quest backfill)
+## 2026-12-10 (login re-entry fix + main-quest backfill)
 
-- **`character_pick` now defaults to `errno=0`** (`config.PICK_RESPONSE_ERRNO`,
-  `ATG_PICK_ERRNO`). That is the v235 client's designed "pick succeeded"
-  value: `NetManager.PickResponse` (errno==0) closes the wait box, calls
-  `LeaveGame()` (a clean, CLIENT-initiated disconnect that never triggers the
-  "current network is unstable / Reconnect" box), loads the Login scene, and
-  the menu's auto-login re-verfies, re-logs-in, auto-re-picks the current
-  character and world-enters on the fresh game connection — the original,
-  dialog-free flow. The old `{0:1}` reply left the client silent (neither the
-  LeaveGame nor the errno==2 branch run), so the server HAD to force-close the
-  connection, which popped the "Reconnect" dialog the user reported after
-  account creation. The single-connection sim harness (which must world-enter
-  on one socket) sets `ATG_PICK_ERRNO=1`.
+- **`character_pick` reply is byte-faithful `{0:1}`** (`config.PICK_RESPONSE_ERRNO`
+  default back to 1). A captured dev frame is exactly `{0:1}` and the v235
+  `NetManager.PickResponse` does NOT act on errno==1 — it leaves the
+  connection open so the pipelined world-entry pushes are consumed and the map
+  scene starts loading. `errno=0` was WRONG for that: `PickResponse` (errno==0)
+  calls `LeaveGame()` immediately, which drops the world-entry pushes the
+  server pipelines right after the reply (the client is still on the Login
+  scene during create/pick, so `LoadScene(0)` does not even re-run and the menu
+  "ConnectSuccess" re-entry sends `logintype=1` → role-select again). The
+  previous "errno=0 dialog-free" reasoning is superseded by the audit below.
+- **`login.response.type` now drives the client's re-entry mode.** The client's
+  `LoginResponse` branches on `type`: `>1` → character list / role-select UI,
+  `<=1` → AUTO `character_pick`. `NetManager.ReConnectSuccess` (the reconnect /
+  gate→game handoff path) sends `login` with `logintype=0` expecting to jump
+  straight back into the world. `h_login` now answers `type=1` when
+  `logintype==0` AND the account has a current character (auto-pick), else
+  `type=2` (role-select). This is what makes the gate handoff genuinely
+  dialog-free: the reconnect login auto-picks instead of bouncing to the
+  role-select screen, and a fresh login whose `MainPlayerServerId` is not yet
+  set can never be auto-picked (the `current_character` guard).
 - **Main-quest backfill at `character_pick`.** A save with an EMPTY mission
   table (pre-seed characters) showed no main quest because the client's quest
   HUD/panel is driven solely by accepted Class-1 missions. `h_character_pick`
@@ -22,7 +30,9 @@
   and the pick-time placement (not `_sync_missions`) avoids re-granting a
   just-completed mission before the completion handler accepts its successor.
 - New `tests/test_mission_dialog.py::{test_pick_backfills_main_quest_for_empty_low_level_save,
-  test_pick_keeps_high_level_empty_save_chainless}`.
+  test_pick_keeps_high_level_empty_save_chainless}`, and
+  `tests/test_e2e.py::{test_login_type_flags_reconnect_autopick,
+  test_login_type_fresh_logintype0_noautopick, test_pick_sets_current_character}`.
 
 ## 2026-12-10 (vehicle/mount visuals + reward-token routing)
 

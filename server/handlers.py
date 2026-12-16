@@ -793,8 +793,21 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
             asyncio.create_task(self._close_after(s, 1.0))
             return
         # response {type(0), versionCode(1), dataVersionCode(2), serverLevel(3)}
+        # login.response.type drives the client's LoginResponse branch:
+        #   type > 1 -> character_list / role-select UI (initial login)
+        #   type <=1 -> AUTO character_pick (the NetManager.ReConnectSuccess
+        #               re-entry path sends logintype=0 and expects to jump
+        #               straight back into the world — PlayerData.
+        #               MainPlayerServerId is already set from the earlier
+        #               create/play tap). Normal logins go to the role
+        #               select; the reconnect path goes to auto-pick so the
+        #               "Reconnect" box is never needed again.
+        logintype = int(msg.body.get(2, 0) or 0)
+        auto_pick = (logintype == 0
+                     and self.server.db.get_current_character(s.account_id)
+                     is not None)
         s.respond(msg, {
-            0: P.LOGIN,
+            0: 1 if auto_pick else 2,
             1: config.GAME_VERSION,
             2: config.DATA_VERSION,
             3: 0,
@@ -1017,12 +1030,13 @@ class Handlers(PvpHandlersMixin, WildHandlersMixin,
         s.picked_character = row
         self.server.register_session(row["id"], s)
         self.server.db.set_current_character(row["account_id"], char_id)
-        # v235 pick success reply. errno=0 (default) is the client's designed
-        # handoff: PickResponse calls LeaveGame + LoadScene(0) and the client
-        # re-enters via the menu's auto login + auto re-pick — dialog-free.
-        # errno=1 keeps the client on this connection and world entry must
-        # complete here (sim harness). An EMPTY body leaves PickResponse
-        # without its completion and the loading screen never finishes.
+        # v235 pick success reply. The dev server's captured frame is {0:1}:
+        # PickResponse does NOT act on errno=1, so the client stays connected
+        # and consumes the world-entry pushes below, then the gate handoff
+        # close forces the fresh game connection (which auto-picks back in via
+        # the logintype=0 -> login.type=1 rule in h_login). errno=0 would make
+        # PickResponse LeaveGame() at once and DROP the pipelined pushes; an
+        # EMPTY body leaves PickResponse without its completion.
         s.respond(msg, {0: config.PICK_RESPONSE_ERRNO})
         # Legacy saves created before the mission-seed fix have an EMPTY
         # mission table, so the quest HUD/panel would show nothing (the main

@@ -27,22 +27,23 @@ ADVERTISE_PORT = int(os.environ.get(
 
 DB_PATH = os.environ.get("ATG_DB_PATH", "atg_server.db")
 
-# v235 gate -> game handoff. When the pick response's errno is NOT 0 the
-# client keeps its connection open, so the server must close it to force the
-# fresh game connection (without the close the loading bar parks at 90-98%;
-# the strict boot-stuck case is when world entry is left half-done). With the
-# default PICK_RESPONSE_ERRNO=0 the client self-handoffs (PickResponse calls
-# LeaveGame + LoadScene(0) -> MenuScene auto-reconnect -> auto-pick), so this
-# close is normally a no-op (the session is already closed). Disabled for the
-# pytest/sim harness, which keeps a single connection alive.
+# v235 gate -> game handoff. The dev server's CHARACTER_PICK reply carries
+# errno=1 (captured 16-byte frame), which the client's PickResponse does NOT
+# act on — it leaves the connection open and starts processing the world-entry
+# push burst. The server then closes the gate (GATE_HANDOFF_CLOSE) to force the
+# client's fresh GAME connection, where the reconnect login (ReConnectSuccess
+# sends logintype=0) is answered with type=1 -> the client auto-picks straight
+# back into the world. errno=0 would make PickResponse LeaveGame() immediately
+# and DROP the world-entry pushes that are pipelined right after the reply
+# (the client is still on the Login scene, so no scene reload re-enters it).
+# Disabled for the pytest/sim harness, which keeps a single connection alive.
 GATE_HANDOFF_CLOSE = os.environ.get("ATG_GATE_HANDOFF", "1") != "0"
 
-# character_pick success reply value. errno=0 is the v235 client's designed
-# "pick succeeded" flag: PickResponse then tears the connection down itself
-# (LeaveGame -> login scene -> auto reconnect + auto re-pick), which is the
-# original, dialog-free flow. errno=1 makes the client keep the connection and
-# wait for world entry on it (used by the single-connection sim harness).
-PICK_RESPONSE_ERRNO = int(os.environ.get("ATG_PICK_ERRNO", "0"))
+# character_pick success reply value (captured dev = {0:1}). errno=1 is the
+# byte-faithful reply: the client keeps the connection and consumes the
+# world-entry pushes. errno=1 is ALSO what the single-connection sim harness
+# uses, so the same value serves both the real client and the harness.
+PICK_RESPONSE_ERRNO = int(os.environ.get("ATG_PICK_ERRNO", "1"))
 
 GAME_VERSION = "1.012.017"
 DATA_VERSION = os.environ.get("ATG_DATA_VERSION", "235")

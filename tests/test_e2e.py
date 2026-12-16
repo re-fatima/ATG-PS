@@ -306,7 +306,9 @@ async def test_full_login_flow(server):
         3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345,
     })
     assert resp.body is not None
-    assert resp.body[0] == P.LOGIN
+    # login.response.type: >1 => role-select (no current character yet),
+    # <=1 => auto-pick. The e2e harness logs in before creating anything.
+    assert resp.body[0] == 2
 
     # --- game server: character list (empty) ---
     resp = await g.rpc(P.CHARACTER_LIST, {})
@@ -324,11 +326,9 @@ async def test_full_login_flow(server):
     assert general[0] == "TestGangster"
 
     # --- pick the character ---
-    # v235 success reply carries the configured pick errno. The default
-    # errno=0 is the client's designed success flag (PickResponse then
-    # self-handoffs via LeaveGame + login-scene re-entry); the sim harness
-    # overrides ATG_PICK_ERRNO=1 to keep its single connection. An empty
-    # body would leave the client's PickResponse without its completion.
+    # v235 success reply carries the captured-dev errno (field 0 = 1) so the
+    # client keeps the connection and consumes the world-entry pushes; the
+    # gate handoff close then drives the fresh game connection.
     resp = await g.rpc(P.CHARACTER_PICK, {0: char_id})
     assert resp.body == {0: config.PICK_RESPONSE_ERRNO}
 
@@ -380,6 +380,92 @@ async def test_full_login_flow(server):
 
 
 @pytest.mark.asyncio
+async def test_login_type_flags_reconnect_autopick(server):
+    """login.response.type must be >1 for a fresh (no current character)
+    login and <=1 for the reconnect path once a character is picked — the
+    client's LoginResponse uses it to decide role-select vs auto character_pick
+    (NetManager.ReConnectSuccess sends login logintype=0 and expects to jump
+    straight back into the world)."""
+    srv, gate_port, game_port = server
+    c = await _connect(gate_port)
+    resp = await c.rpc(P.VISITOR, {})
+    account_id = sproto.as_str(resp.body[0])
+    key = sproto.as_str(resp.body[1])
+    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    session_id = resp.body[1]
+
+    g = await _connect(game_port)
+    resp = await g.rpc(P.LOGIN, {
+        0: session_id, 1: account_id, 2: 1,
+        3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345,
+    })
+    assert resp.body[0] == 2, "fresh login must land on the role select"
+
+    general = sproto.encode_object({0: "AutopickAce", 2: 1})
+    resp = await g.rpc(P.CHARACTER_CREATE, {0: general})
+    char_id = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                                  CHAR_OVERVIEW_SPEC)[0]
+    await g.rpc(P.CHARACTER_PICK, {0: char_id})
+    # current character now persisted
+
+    # reconnect login (logintype=0) with a current character -> auto-pick
+    resp = await g.rpc(P.LOGIN, {
+        0: session_id, 1: account_id, 2: 0,
+        3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345,
+    })
+    assert resp.body[0] == 1, \
+        "reconnect login with a current character must auto-pick"
+    await c.close()
+    await g.close()
+
+
+@pytest.mark.asyncio
+async def test_login_type_fresh_logintype0_noautopick(server):
+    """A reconnect-style login (logintype=0) with NO picked character must still
+    land on the role select, not auto-pick a bogus id."""
+    srv, gate_port, game_port = server
+    c = await _connect(gate_port)
+    resp = await c.rpc(P.VISITOR, {})
+    account_id = sproto.as_str(resp.body[0])
+    key = sproto.as_str(resp.body[1])
+    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    session_id = resp.body[1]
+    g = await _connect(game_port)
+    resp = await g.rpc(P.LOGIN, {
+        0: session_id, 1: account_id, 2: 0,
+        3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 12345,
+    })
+    assert resp.body[0] == 2, \
+        "no current character => role select even on logintype=0"
+    await c.close()
+    await g.close()
+
+
+@pytest.mark.asyncio
+async def test_pick_sets_current_character(server):
+    srv, gate_port, game_port = server
+    c = await _connect(gate_port)
+    resp = await c.rpc(P.VISITOR, {})
+    account_id = sproto.as_str(resp.body[0])
+    key = sproto.as_str(resp.body[1])
+    resp = await c.rpc(P.VERFIY, {0: account_id, 1: key, 2: "14119"})
+    session_id = resp.body[1]
+    g = await _connect(game_port)
+    await g.rpc(P.LOGIN, {0: session_id, 1: account_id, 2: 1,
+                          3: "1.012.017", 4: "Unity4.7", 5: 1, 6: 0})
+    general = sproto.encode_object({0: "PickRoundtrip", 2: 0})
+    resp = await g.rpc(P.CHARACTER_CREATE, {0: general})
+    char_id = sproto.decode_typed(sproto.as_bytes(resp.body[0]),
+                                  CHAR_OVERVIEW_SPEC)[0]
+    resp = await g.rpc(P.CHARACTER_PICK, {0: char_id})
+    assert resp.body[0] == config.PICK_RESPONSE_ERRNO
+    row = srv.db.get_current_character(account_id)
+    assert row is not None and row["id"] == char_id
+    await c.close()
+    await g.close()
+
+
+@pytest.mark.asyncio
 async def test_real_client_dispatch_session_only_responses(server):
     """Regression: the real client's NetLogic.ProcessPack routes frames by
     Package header — HasType -> push, HasSession -> RPC response. Responses
@@ -415,9 +501,11 @@ async def test_real_client_dispatch_session_only_responses(server):
     session_id = resp.body[1]
 
     # verify the full dispatch contract: no frame may ever carry both a
-    # type and a session (that is what froze the real client)
+    # type and a session (that is what froze the real client). login reply
+    # type is 2 (role select): the harness sends logintype=0 but no character
+    # is picked yet, so auto-pick must NOT trigger.
     resp = await raw_roundtrip(P.LOGIN, {0: session_id, 1: account_id})
-    assert resp.type is None and resp.body[0] == P.LOGIN
+    assert resp.type is None and resp.body[0] == 2
     await c.close()
 
 
